@@ -85,6 +85,27 @@
     "thresholds": {"warning_age_seconds": 0, "max_age_seconds": 0}
   },
   {
+    "id": "setup.dns",
+    "name": "Connect custom DNS",
+    "description": "Check write access to the public DNS zone and DNS-validated management HTTPS.",
+    "enabled": true,
+    "severity": "info"
+  },
+  {
+    "id": "setup.second_host",
+    "name": "Add a second host",
+    "description": "Enroll a second host to use as a backup destination.",
+    "enabled": true,
+    "severity": "info"
+  },
+  {
+    "id": "setup.third_host",
+    "name": "Add a third host",
+    "description": "Enroll three voting hosts so the lab can keep quorum if one host is unavailable.",
+    "enabled": true,
+    "severity": "info"
+  },
+  {
     "id": "management.operation.failed",
     "name": "Management operation failed",
     "description": "Check confirmed lifecycle, failover and restore operation outcomes. A later successful operation of the same kind resolves the incident.",

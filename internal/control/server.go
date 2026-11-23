@@ -52,6 +52,7 @@ type Server struct {
 	stackLocks    [64]sync.Mutex
 	moveNames     sync.Mutex
 	moveReceives  sync.Mutex
+	labSetup      *labSetup
 }
 
 type Config struct {
@@ -127,6 +128,8 @@ func (s *Server) buildRouter() *chi.Mux {
 			r.Use(s.requireAdminJWT)
 			r.Get("/lab/status", s.serveLab)
 			r.Get("/lab/members", s.serveLab)
+			r.Get("/lab/dns", s.handleLabDNS)
+			r.Put("/lab/dns", s.handleLabDNS)
 			r.Post("/lab/invitations", s.serveLab)
 			r.Post("/lab/join", s.serveLab)
 			r.Post("/lab/members/{id}/remove", s.serveLab)
@@ -257,6 +260,10 @@ func (s *Server) labDatabase() *rqlite.Client {
 func (s *Server) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if s.labSetup != nil {
+		stopHTTPS := s.startManagementHTTPS()
+		defer stopHTTPS()
+	}
 	go s.runUpdateBackground(ctx)
 	// Bridge FSM events → broker so SSE clients get independent channels.
 	go s.bridgeFSMToBroker()

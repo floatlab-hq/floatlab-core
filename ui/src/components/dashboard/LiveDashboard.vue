@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget } from '@floatlab/client'
-import type { StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
+import type { Alert, AlertsApi, LabDNSApi, LabDNSStatus, StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
 import { appItem, auditEvent, hostItem, labEvent } from '../../dashboard/live'
 import { protectionStatus } from '../../dashboard/protection'
 import UiPlateCard from '../UiPlateCard.vue'
@@ -21,7 +21,8 @@ import UiNodePlate from './UiNodePlate.vue'
 import LiveHostDetail from './LiveHostDetail.vue'
 import ApplianceUpdates from './ApplianceUpdates.vue'
 import BackupTargets from './BackupTargets.vue'
-const props = defineProps<{ api: DashboardApi & FloatLabApi & Partial<UpdateApi & BackupApi & BackupRestoreApi & StackMoveApi & FailoverApi & HttpApi & Pick<HostNetworkApi, 'listNetworkPools'>> }>()
+import LabDNSSettings from './LabDNSSettings.vue'
+const props = defineProps<{ api: DashboardApi & FloatLabApi & Partial<UpdateApi & BackupApi & BackupRestoreApi & StackMoveApi & FailoverApi & HttpApi & Pick<HostNetworkApi, 'listNetworkPools'> & Pick<AlertsApi, 'listAlerts'> & LabDNSApi> }>()
 const updateApi = computed(() => props.api.listUpdateReleases && props.api.getUpdateStatus && props.api.runUpdateAction ? props.api as UpdateApi : undefined)
 const backupApi = computed(() => props.api.listBackupTargets && props.api.putBackupTarget && props.api.removeBackupTarget && props.api.triggerReplication && props.api.listReplication ? props.api as BackupApi & Partial<BackupRestoreApi> : undefined)
 const emit = defineEmits<{ logout: [] }>()
@@ -29,6 +30,9 @@ const nodes = ref<Node[]>([])
 const stacks = ref<Stack[]>([])
 const notifications = ref<Notification[]>([])
 const activity = ref<AuditEntry[]>([])
+const setupAlerts = ref<Alert[]>([])
+const labDNS = ref<LabDNSStatus>()
+const hasDNSAlert = computed(() => setupAlerts.value.some(alert => alert.rule_id === 'setup.dns'))
 const raft = ref<RaftHealth>()
 const stats = ref<Record<string, NodeStats>>({})
 const storage = ref<Record<string, StorageStats>>({})
@@ -146,6 +150,13 @@ async function read<T>(label: string, request: Promise<T>, save: (value: T) => v
     errors.value.push(`${label}: ${cause instanceof Error ? cause.message : 'Unavailable'}`)
   }
 }
+async function refreshLabDNS() {
+  if (!props.api.getLabDNS) return
+  await read('Lab DNS', props.api.getLabDNS().catch(cause => {
+    if (cause instanceof ApiError && (cause.code === 'lab_dns_unavailable' || cause.status === 404)) return undefined
+    throw cause
+  }), value => { labDNS.value = value })
+}
 async function refresh() {
   if (loading.value || !active) return
   loading.value = true; errors.value = []
@@ -156,6 +167,8 @@ async function refresh() {
     read('Events', props.api.listNotifications(), value => { notifications.value = value }),
     read('Activity', props.api.listAuditLog(), value => { activity.value = value }),
     read('Cluster', props.api.getRaftHealth(), value => { raft.value = value }),
+    ...(props.api.listAlerts ? [read('Setup alerts', props.api.listAlerts('active', 'setup'), value => { setupAlerts.value = value })] : []),
+    refreshLabDNS(),
   ])
   if (!active) return
   await refreshProtection()
@@ -367,6 +380,16 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
       <template #command><CommandConsole ref="commandConsole" :api="api" inline @completed="refresh" @mutation="acceptedMutation" /></template>
       <template #messages>
         <div v-if="errors.length" role="alert"><p v-for="error in errors" :key="error">{{ error }}</p></div>
+        <section v-if="setupAlerts.length" aria-labelledby="setup-heading" class="setup-alerts">
+          <h2 id="setup-heading">Lab setup</h2>
+          <ul>
+            <li v-for="alert in setupAlerts" :key="alert.id">
+              <span>{{ alert.message }}</span>
+              <UiButton v-if="alert.rule_id === 'setup.dns' && labDNS && api.configureLabDNS" variant="plain" @click="action('lab-dns')">DNS settings</UiButton>
+              <UiButton v-if="alert.rule_id === 'setup.second_host' || alert.rule_id === 'setup.third_host'" variant="plain" @click="action('add-host')">Invite a host</UiButton>
+            </li>
+          </ul>
+        </section>
         <template v-for="(move, id) in moves" :key="id">
           <div v-if="utility !== 'move' || selectedApp !== id" role="status">{{ moveMessage(move) }}<span v-if="move.error"> · {{ move.error }}</span></div>
         </template>
@@ -379,6 +402,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <p v-if="!hosts.length && !loading">{{ errors.some(error => error.startsWith('Hosts:')) ? 'Hosts unavailable' : 'No registered hosts' }}</p>
       </template>
       <template #detail>
+        <LabDNSSettings v-if="utility === 'lab-dns' && labDNS && api.configureLabDNS" :status="labDNS" :save="api.configureLabDNS" @close="close" @saved="labDNS = $event" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
         <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="events" readonly /></DetailPanel>
         <WorkloadDetail v-if="selectedStack && !['backups', 'replication', 'move', 'failover'].includes(utility)" :key="selectedStack.id" :app="selectedItem" :initial-tab="utility === 'logs' ? 'logs' : 'containers'" :stack="selectedStack" :api="api" @close="close" @action="name => action(`app-${name}`, selectedStack?.id)" @command="workloadCommand" @updated="refresh" />
@@ -435,7 +459,12 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <LiveHostDetail v-if="selectedNode" :key="selectedNode.id" :node="selectedNode" :apps="selectedApps" :storage="storage[selected]" :logs="logs[selected]" :loading="loading" @close="close" />
         <ApplianceUpdates v-if="selectedNode && updateApi" :key="selectedNode.id + '-updates'" :api="updateApi" :node-id="selectedNode.id" />
       </template>
-      <template #footer-actions><div class="dashboard-controls"><span v-if="raft?.dev_mode" role="status">Development mode</span></div></template>
+      <template #footer-actions>
+        <div class="dashboard-controls">
+          <span v-if="raft?.dev_mode" role="status">Development mode</span>
+          <UiButton v-if="labDNS && api.configureLabDNS && !hasDNSAlert" variant="plain" @click="action('lab-dns')">Lab DNS settings</UiButton>
+        </div>
+      </template>
     </LabDashboard>
     <CreateApp v-if="creating" :nodes="nodes" @close="creating = false" @create="createApp" />
   </main>
@@ -450,4 +479,8 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 .replication-history li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .move-form { display: grid; gap: 8px; justify-items: start; }
 [role="alert"] { color: var(--status-error); }
+.setup-alerts h2 { font-size: var(--text-control); margin-bottom: var(--space-2); }
+.setup-alerts ul { margin: 0; padding-left: var(--space-5); }
+.setup-alerts li { margin-bottom: var(--space-1); }
+.setup-alerts .button { margin-left: var(--space-2); }
 </style>

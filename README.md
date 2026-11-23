@@ -392,6 +392,14 @@ The suite preserves workload networking, persistence, snapshot and Compose recov
 
 Snapshot recovery is now `POST /api/v1/stacks/{id}/snapshots/{snapshotId}/restore`. `POST /api/v1/stacks/{id}/restore` performs failback to the primary. Clients of the old snapshot recovery path must migrate. Management requests require an administrator token, except login, public health routes, and the internal metrics webhook; deployments must restrict webhook ingress to trusted alert producers.
 
+## Initial lab setup
+
+The dashboard shows informational **Lab setup** alerts after a lab is created. Invite a second host to use as a destination for app backups. Invite a third voting host so the lab can keep quorum if one host is unavailable. Pending and removed members do not count toward either alert.
+
+Open **DNS settings** on the host that should serve the management hostname. Choose Cloudflare or DigitalOcean, enter the public DNS zone and a hostname in that zone, and supply an API token with permission to read the zone and manage its DNS records. Set an A or AAAA record for the hostname, or resolve it to the host's address through LAN DNS.
+
+FloatLab rotates `_floatlab.<domain>` daily in UTC with a TTL of 3600 seconds and verifies the TXT value through `1.1.1.1` and `8.8.8.8`. The DNS alert clears once both resolver checks and the Let's Encrypt DNS-01 certificate are ready. Management HTTPS uses TCP 8443 and the existing local HTTP recovery address remains on TCP 8080. On older appliance installations, expose TCP 8443 in the installed Compose definition and allow it through the host firewall before using the HTTPS address.
+
 ## Adding nodes to a lab
 
 Enrollment is part of the main `lab` CLI and [management API specification](api/openapi/openapi.yaml), with its endpoints defined in [lab.yaml](api/openapi/lab.yaml). The first appliance initializes a single-node lab. Add another empty appliance through an invitation:

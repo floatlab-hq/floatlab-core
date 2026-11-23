@@ -404,7 +404,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		query += " AND id=?"
 		args = append(args, id)
 	}
-	for _, field := range []string{"state", "severity", "stack_id", "node_id"} {
+	for _, field := range []string{"state", "severity", "stack_id", "node_id", "kind"} {
 		if value := r.URL.Query().Get(field); value != "" {
 			query += " AND " + field + "=?"
 			args = append(args, value)

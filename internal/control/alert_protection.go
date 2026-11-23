@@ -44,7 +44,7 @@ func (s *Server) evaluateProtection(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	checks, err := s.protectionChecks(ctx)
+	checks, err := s.monitoringChecks(ctx, protectionObserver)
 	if err != nil {
 		return err
 	}
@@ -310,8 +310,8 @@ func protectionTransition(rule, title string, resource monitoring.Resource, now 
 	return monitoring.Transition{Result: monitoring.Result{CheckID: rule + ":" + string(identity), Producer: protectionObserver, Kind: rule, Resource: resource, Labels: labels, EvaluatedAt: now}, RuleID: rule, Title: title, Severity: "warning"}
 }
 
-func (s *Server) protectionChecks(ctx context.Context) (map[string]monitoring.Check, error) {
-	rows, err := s.db.QueryStrong(ctx, rqlite.Statement{SQL: `SELECT state_json FROM monitoring_checks WHERE producer=?`, Params: []any{protectionObserver}})
+func (s *Server) monitoringChecks(ctx context.Context, producer string) (map[string]monitoring.Check, error) {
+	rows, err := s.db.QueryStrong(ctx, rqlite.Statement{SQL: `SELECT state_json FROM monitoring_checks WHERE producer=?`, Params: []any{producer}})
 	if err != nil {
 		return nil, err
 	}

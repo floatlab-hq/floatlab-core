@@ -11,6 +11,42 @@ import BackupTargets from './BackupTargets.vue'
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Live dashboard', () => {
+  it('shows active setup alerts with DNS and host invitation actions', async () => {
+    const api = {
+      ...interactiveFixtureApi([]),
+      listAlerts: vi.fn().mockResolvedValue([
+        { id: 'dns', rule_id: 'setup.dns', message: 'Connect DNS' },
+        { id: 'second', rule_id: 'setup.second_host', message: 'Add a second host for backups' },
+        { id: 'third', rule_id: 'setup.third_host', message: 'Add a third host for quorum' },
+      ]),
+      getLabDNS: vi.fn().mockResolvedValue({ state: 'unconfigured', message: 'Connect DNS' }),
+      configureLabDNS: vi.fn(),
+    }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    expect(api.listAlerts).toHaveBeenCalledWith('active', 'setup')
+    const setup = wrapper.get('[aria-labelledby="setup-heading"]')
+    expect(setup.findAll('li')).toHaveLength(3)
+    await setup.get('button').trigger('click')
+    expect(wrapper.get('[aria-label="Lab DNS"]').text()).toContain('Connect DNS')
+    await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
+    await setup.findAll('button')[1]!.trigger('click')
+    await flushPromises()
+    expect((wrapper.get('#palette-input').element as HTMLInputElement).value).toContain('invite')
+    api.listAlerts.mockResolvedValue([])
+    wrapper.getComponent(CommandConsole).vm.$emit('completed')
+    await flushPromises()
+    expect(wrapper.find('[aria-labelledby="setup-heading"]').exists()).toBe(false)
+    expect(wrapper.get('.dashboard-footer').text()).toContain('Lab DNS settings')
+  })
+  it('keeps the dashboard available before a lab is created', async () => {
+    const api = { ...fixtureApi(), getLabDNS: vi.fn().mockRejectedValue(new ApiError('Lab unavailable', 503, 'lab_dns_unavailable')) }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Lab unavailable')
+    expect(wrapper.find('[aria-labelledby="setup-heading"]').exists()).toBe(false)
+    expect(wrapper.get('.dashboard-footer').text()).not.toContain('Lab DNS settings')
+  })
   it('mounts the command palette in the navigation box instead of a floating overlay', async () => {
     const wrapper = mount(LiveDashboard, { props: { api: fixtureApi() } })
     await flushPromises()

@@ -38,6 +38,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lab/dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read lab DNS and management HTTPS status */
+        get: operations["getLabDNS"];
+        /** Configure a DNS provider and issue a management certificate on this host */
+        put: operations["configureLabDNS"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lab/invitations": {
         parameters: {
             query?: never;
@@ -1976,6 +1994,20 @@ export interface components {
             ssh_replication_key?: string;
             previous_ssh_replication_key?: string;
         };
+        /** @enum {string} */
+        LabDNSProvider: "cloudflare" | "digitalocean";
+        LabDNSStatus: {
+            provider?: components["schemas"]["LabDNSProvider"];
+            domain?: string;
+            hostname?: string;
+            /** @description Host responsible for DNS verification and management HTTPS */
+            node_id?: string;
+            /** Format: uri */
+            https_url?: string;
+            /** @enum {string} */
+            state: "unconfigured" | "checking" | "attention" | "ready";
+            message: string;
+        };
         JoinInvitation: {
             lab_id: string;
             /** Format: uri */
@@ -3295,6 +3327,68 @@ export interface operations {
                     };
                 };
             };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getLabDNS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lab DNS status without credentials */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabDNSStatus"];
+                };
+            };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    configureLabDNS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    provider: components["schemas"]["LabDNSProvider"];
+                    /** @description Provider-managed public DNS zone */
+                    domain: string;
+                    /** @description Management hostname in this DNS zone */
+                    hostname: string;
+                    /**
+                     * Format: password
+                     * @description Provider API token with permission to read the zone and write DNS records
+                     */
+                    api_token: string;
+                    /** @enum {boolean} */
+                    agree_to_lets_encrypt_terms: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Settings saved and scheduled for verification */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabDNSStatus"];
+                };
+            };
+            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
@@ -5946,6 +6040,8 @@ export interface operations {
     listAlerts: {
         parameters: {
             query?: {
+                /** @description Producer incident kind, such as setup. */
+                kind?: string;
                 state?: components["schemas"]["AlertState"];
                 severity?: components["schemas"]["AlertSeverity"];
                 stack_id?: string;

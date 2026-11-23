@@ -69,6 +69,8 @@ paths:
     $ref: './lab.yaml#/paths/~1lab~1status'
   /lab/members:
     $ref: './lab.yaml#/paths/~1lab~1members'
+  /lab/dns:
+    $ref: './lab.yaml#/paths/~1lab~1dns'
   /lab/invitations:
     $ref: './lab.yaml#/paths/~1lab~1invitations'
   /lab/join:

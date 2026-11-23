@@ -224,6 +224,7 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 		return peers, nil
 	}
 	admin := service.Handler()
+	srv.SetLabSetup(service.Snapshot, labDataDir)
 	srv.SetLabHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.Clone(r.Context())
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api/v1/lab")
