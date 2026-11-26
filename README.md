@@ -298,7 +298,7 @@ This scheduler is used for many core tasks:
 
 This is the main API that is by the Web UI SPA to manage your FloatLab.
 
-### FloatLab Compose  - docker-compose file reader/writer
+### FloatLab Compose
 
 FloatLab reads each published stack's desired configuration from its project
 dataset at `/floatlab/<stack>/docker-compose.yml`. The API writes that file, and
@@ -311,18 +311,55 @@ publication clears the old copy, management binaries that predate file authority
 reject the updated workload schema. Lab peers continue to receive compatible
 read-only copies for offline recovery.
 
-Contains extended docker-compose file format support, extensions include:
+Use `x-fl-stack.nodes` to declare placement and snapshot retention by registered
+node name. A stack policy has exactly one primary, at most one secondary, and
+any number of backup nodes.
 
-- ZFS Management
-  - Snapshot Schedule and Retention Policy
-  - Replication Schedules
-  - Backup Schedules
-  - ZFS Volume Size Limits
-- Application Metadata
-  - Icon
-  - Name
-  - HTTP Access URL
-- Networking Connection Details
+```yaml
+x-fl-stack:
+  nodes:
+    alpha:
+      type: primary
+      snapshots: "h/8"
+    server2:
+      type: secondary
+      snapshots: "h/48"
+    archive:
+      type: backup
+      snapshots: "h/48 d/60 2w/26"
+
+services:
+  app:
+    image: nginx:alpine
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        x-fl-snapshot:
+          alpha: "h/24"
+          archive: "d/90"
+```
+
+Writable managed mounts inherit each node's schedule. The primary keeps local
+snapshots, and the secondary and backup nodes receive replicas on their own
+schedules. Omit a node's `snapshots` field to leave it unscheduled. A mount's
+`x-fl-snapshot` replaces the primary schedule when given a string, or replaces
+only the listed nodes' schedules when given a mapping. An empty string clears
+an inherited schedule.
+
+Schedules are space-separated `<interval>/<keep>` tiers with time units
+`m`, `h`, `d`, `w`, `mo`, and `y`. For example, `h/8` keeps an
+eight-hour window of hourly snapshot buckets. Scheduling uses UTC.
+
+`x-fl-stack` also supports `failover.mode` (`manual` or `auto`),
+`failover.auto_trigger_after` (default `120s`), and `storage.pool`
+(default `floatlab` when creating a stack through the management API). Other top-level extensions are `x-fl-network-pool`,
+`x-fl-health-timeout`, and `x-fl-alert-rules`. Services support
+`x-fl-auto-upgrade` and `x-fl-one-shot`, and writable long-syntax mounts can
+set `x-fl-recordsize`, `x-fl-compression`, and `x-fl-quota`.
+
+This pre-release change requires updating old Compose files to the new schema.
+If a registered node is renamed, update its name in the affected Compose files.
 
 #### Installing catalog apps
 

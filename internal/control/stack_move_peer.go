@@ -212,7 +212,7 @@ func (s *Server) prepareStackMove(ctx context.Context, move stackMove) (string, 
 			return "", err
 		}
 	}
-	source, err := movedCompose(move.Stack.ComposeYAML, move.Destination, move.Stack.PrimaryNodeID, pool)
+	source, err := s.movedCompose(ctx, move.Stack.ComposeYAML, move.Destination, move.Stack.PrimaryNodeID, pool)
 	if err != nil {
 		return "", err
 	}
@@ -270,7 +270,7 @@ func (s *Server) acceptStackMove(ctx context.Context, move stackMove) error {
 	stack.PrimaryNodeID = move.Destination
 	stack.BackupNodeID = move.Stack.PrimaryNodeID
 	stack.UpdatedAt = time.Now().UTC()
-	stack.ComposeYAML, err = movedCompose(stack.ComposeYAML, stack.PrimaryNodeID, stack.BackupNodeID, move.NetworkPool)
+	stack.ComposeYAML, err = s.movedCompose(ctx, stack.ComposeYAML, stack.PrimaryNodeID, stack.BackupNodeID, move.NetworkPool)
 	if err != nil {
 		return err
 	}
@@ -413,26 +413,34 @@ func (s *Server) reverseMoveBackups(ctx context.Context, move stackMove, stack *
 	if err := s.store.SyncBackupTargets(ctx, stack); err != nil {
 		return err
 	}
+	secondary := spec.Extension.NodeName("secondary")
 	for _, mount := range spec.Mounts {
 		policy := "h/24 d/28"
-		origin := "api"
+		localPolicy := config.MountPolicy(mount)
+		composeSecondary := false
+		for _, target := range mount.Backups {
+			composeSecondary = composeSecondary || target.Node == secondary
+		}
 		for _, target := range move.Targets {
-			if !target.Enabled || target.Dataset != mount.Dataset {
+			if !target.Enabled || target.Dataset != mount.Dataset || target.Origin == "compose" {
 				continue
 			}
 			if target.NodeID == move.Destination {
 				policy = target.Schedule
-				origin = target.Origin
 				continue
 			}
 			target.SourceNodeID = move.Destination
+			target.LocalPolicy = localPolicy
 			if err := s.store.PutBackupTarget(ctx, target); err != nil {
 				return err
 			}
 		}
+		if composeSecondary {
+			continue
+		}
 		if err := s.store.PutBackupTarget(ctx, config.BackupTarget{
 			StackID: move.StackID, Dataset: mount.Dataset, NodeID: stack.BackupNodeID, SourceNodeID: stack.PrimaryNodeID,
-			Schedule: policy, LocalPolicy: config.MountPolicy(mount), Origin: origin,
+			Schedule: policy, LocalPolicy: localPolicy, Origin: "api",
 		}); err != nil {
 			return err
 		}

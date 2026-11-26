@@ -31,21 +31,9 @@ Legacy snapshots remain readable and are excluded from the new automatic pruning
 
 ## Backup policies and protection
 
-A managed Compose mount can declare local and destination policies:
-
-```yaml
-services:
-  app:
-    image: example/app
-    volumes:
-      - type: bind
-        source: ./data
-        target: /data
-        x-fl-snapshots: h/24 d/28
-        x-fl-backups:
-          - node_id: destination-node-id
-            schedule: h/24 d/28
-```
+Compose declares protection defaults by registered node name. Writable managed
+mounts inherit them, and an optional `x-fl-snapshot` on an individual mount can
+override a schedule. See the [Compose example](../../README.md#floatlab-compose).
 
 The source takes one snapshot at each UTC boundary required by any local or backup tier. `1h/24 1d/28` is equivalent to `h/24 d/28`. Policies describe elapsed windows, not counts of successful runs: missed runs do not extend retention. Tier selections overlap, so a daily point survives expiry from the hourly window. Each backup prunes its own received history only after successful replication.
 

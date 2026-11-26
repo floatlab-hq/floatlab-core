@@ -83,7 +83,17 @@ func TestBackupTargetsPreserveCleanupAndAPIPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := NewStore(db)
-	st := &Stack{ID: "app", Name: "demo", PrimaryNodeID: "source", ComposeYAML: `name: demo
+	for id, name := range map[string]string{"source": "alpha", "secondary-id": "server2", "compose-target": "archive"} {
+		if err := store.CreateNode(ctx, &Node{ID: id, Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := &Stack{ID: "app", Name: "demo", PrimaryNodeID: "source", BackupNodeID: "secondary-id", ComposeYAML: `name: demo
+x-fl-stack:
+  nodes:
+    alpha: {type: primary, snapshots: h/8}
+    server2: {type: secondary, snapshots: h/48}
+    archive: {type: backup, snapshots: h/24 d/28}
 services:
   web:
     image: nginx
@@ -91,19 +101,20 @@ services:
       - type: bind
         source: ./data
         target: /data
-        x-fl-snapshots: h/24
-        x-fl-backups:
-          - node_id: compose-target
-            schedule: h/24 d/28
+        x-fl-snapshot: {alpha: h/24, archive: '2w/26'}
 `}
 	if err := store.CreateStack(ctx, st); err != nil {
 		t.Fatal(err)
+	}
+	before, err := store.BackupTargets(ctx, st.ID)
+	if err != nil || len(before) != 2 || before[0].NodeID != "compose-target" || before[0].Schedule != "2w/26" || before[1].NodeID != "secondary-id" || before[1].Schedule != "h/48" {
+		t.Fatalf("node policies did not resolve to backup IDs: %+v, %v", before, err)
 	}
 	api := BackupTarget{StackID: "app", Dataset: "floatlab/demo/data", NodeID: "api-target", SourceNodeID: "source", Schedule: "d/90"}
 	if err := store.PutBackupTarget(ctx, api); err != nil {
 		t.Fatal(err)
 	}
-	st.ComposeYAML = "name: demo\nservices:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        x-fl-snapshots: d/28\n"
+	st.ComposeYAML = "name: demo\nservices:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        x-fl-snapshot: d/28\n"
 	if err := store.UpdateStackCompose(ctx, st.ID, st.ComposeYAML); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +122,7 @@ services:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(targets) != 2 {
+	if len(targets) != 3 {
 		t.Fatalf("targets: %+v", targets)
 	}
 	for _, target := range targets {

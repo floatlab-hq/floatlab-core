@@ -66,7 +66,16 @@ func TestStaleStartFailureDoesNotFinishLaterOperation(t *testing.T) {
 func TestStartUsesProjectComposeWithRemovedBackupTarget(t *testing.T) {
 	ctx := t.Context()
 	orch, generation := stopFixture(t)
+	for _, id := range []string{"node", "backup"} {
+		if err := orch.store.CreateNode(ctx, &config.Node{ID: id, Name: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const draft = `name: web
+x-fl-stack:
+  nodes:
+    node: {type: primary}
+    backup: {type: backup, snapshots: 1h/2}
 services:
   web:
     image: alpine
@@ -74,9 +83,6 @@ services:
       - type: bind
         source: ./data
         target: /data
-        x-fl-backups:
-          - node_id: backup
-            schedule: 1h/2
 `
 	var source string
 	orch.store = config.NewProjectStore(orch.db, nil, func(context.Context, *config.Stack) (string, error) {

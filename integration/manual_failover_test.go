@@ -37,8 +37,8 @@ func defineManualFailover(fixture *applianceFixture, nodeCount int) {
 		const name = "manual-failover-web"
 		const cloneName = "manual-failover-clone"
 		dataset := "floatlab/" + name + "/data"
-		sourceCompose := labWebCompose(name, primaryID, name, primary.pool)
-		sourceCompose = strings.Replace(sourceCompose, "  failover:", "  secondary_node: "+secondaryID+"\n  failover:", 1)
+		sourceCompose := labWebCompose(name, primary.client.nodeName, name, primary.pool)
+		sourceCompose = strings.Replace(sourceCompose, "  failover:", fmt.Sprintf("    %q: {type: secondary}\n  failover:", secondary.client.nodeName), 1)
 		sourceCompose = strings.Replace(sourceCompose, "    image:", "    restart: unless-stopped\n    image:", 1)
 		sourceCompose = strings.Replace(sourceCompose, "exec caddy", "echo boot >> /data/boot-count; exec caddy", 1)
 		created := primary.client.object(http.MethodPost, "/api/v1/stacks", map[string]string{"name": name, "compose_file": sourceCompose}, http.StatusCreated)

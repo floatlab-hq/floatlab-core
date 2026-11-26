@@ -2,10 +2,12 @@ package compose
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ var (
 )
 
 type LifecycleSpec struct {
+	Extension       StackExtension
 	Name            string
 	NetworkPool     string
 	HealthTimeout   time.Duration
@@ -39,18 +42,13 @@ type LifecycleAlert struct {
 
 type Mount struct {
 	Dataset, Source, Target, Type, RecordSize, Compression, Quota string
-	Snapshots                                                     []SnapshotTier
+	Snapshots                                                     []store.RetentionTier
 	Backups                                                       []BackupTarget
 }
 
 type BackupTarget struct {
-	NodeID   string `json:"node_id" yaml:"node_id"`
-	Schedule string `json:"schedule" yaml:"schedule"`
-}
-
-type SnapshotTier struct {
-	Interval string
-	Retain   int
+	Node     string
+	Schedule string
 }
 
 func Slug(name string) (string, error) {
@@ -80,7 +78,11 @@ func ParseLifecycleAt(source, requestedName, workingDir string) (*LifecycleSpec,
 	if project.Name != slug {
 		return nil, fmt.Errorf("compose: name must be %q", slug)
 	}
-	spec := &LifecycleSpec{Name: slug, HealthTimeout: DefaultHealthTimeout, Mounts: map[string]Mount{}, Project: project}
+	extension, err := decodeStackExtension(project.Extensions[stackExtKey])
+	if err != nil {
+		return nil, err
+	}
+	spec := &LifecycleSpec{Extension: extension, Name: slug, HealthTimeout: DefaultHealthTimeout, Mounts: map[string]Mount{}, Project: project}
 	if value, ok := project.Extensions["x-fl-network-pool"].(string); ok {
 		spec.NetworkPool = value
 	}
@@ -101,6 +103,9 @@ func ParseLifecycleAt(source, requestedName, workingDir string) (*LifecycleSpec,
 		return nil, err
 	}
 	for serviceName, service := range project.Services {
+		if _, present := service.Extensions["x-fl-volumes"]; present {
+			return nil, fmt.Errorf("compose: service %s: x-fl-volumes has been removed", serviceName)
+		}
 		policy, set := service.Extensions[UpgradePolicyKey]
 		value, _ := policy.(string)
 		if set && !validUpgradePolicy(value) {
@@ -113,6 +118,11 @@ func ParseLifecycleAt(source, requestedName, workingDir string) (*LifecycleSpec,
 			spec.HasPorts = true
 		}
 		for _, volume := range service.Volumes {
+			for _, key := range []string{"x-fl-snapshots", "x-fl-backups"} {
+				if _, present := volume.Extensions[key]; present {
+					return nil, fmt.Errorf("compose: service %s mount %s: %s has been removed", serviceName, volume.Target, key)
+				}
+			}
 			if volume.ReadOnly || volume.Type == "tmpfs" {
 				continue
 			}
@@ -120,6 +130,9 @@ func ParseLifecycleAt(source, requestedName, workingDir string) (*LifecycleSpec,
 				return nil, fmt.Errorf("compose: service %s uses writable external volume %s", serviceName, volume.Source)
 			}
 			mount, err := lifecycleMount(slug, workingDir, volume)
+			if err == nil {
+				err = applyMountPolicy(&mount, volume.Extensions["x-fl-snapshot"], extension)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("compose: service %s mount %s: %w", serviceName, volume.Target, err)
 			}
@@ -263,32 +276,46 @@ func lifecycleMount(stack, workingDir string, volume types.ServiceVolumeConfig) 
 	if !validRecordSize(m.RecordSize) || !validCompression[strings.ToLower(m.Compression)] || (m.Quota != "" && m.Quota != "none" && !zfsSizePattern.MatchString(m.Quota)) {
 		return Mount{}, fmt.Errorf("invalid ZFS properties")
 	}
-	var schedule string
-	if err := decodeString(volume.Extensions, "x-fl-snapshots", &schedule); err != nil {
-		return Mount{}, err
-	}
-	tiers, err := store.ParseSnapshotPolicy(schedule)
-	if err != nil {
-		return Mount{}, err
-	}
-	for _, tier := range tiers {
-		m.Snapshots = append(m.Snapshots, SnapshotTier{Interval: tier.Interval, Retain: tier.Retain})
-	}
-	if err := decodeExtension(volume.Extensions["x-fl-backups"], &m.Backups); err != nil {
-		return Mount{}, fmt.Errorf("invalid x-fl-backups: %w", err)
-	}
-	seen := map[string]bool{}
-	for _, backup := range m.Backups {
-		if backup.NodeID == "" || seen[backup.NodeID] {
-			return Mount{}, fmt.Errorf("invalid or duplicate backup node %q", backup.NodeID)
-		}
-		seen[backup.NodeID] = true
-		tiers, err := store.ParseSnapshotPolicy(backup.Schedule)
-		if err != nil || len(tiers) == 0 {
-			return Mount{}, fmt.Errorf("invalid backup schedule %q", backup.Schedule)
-		}
-	}
 	return m, nil
+}
+
+func applyMountPolicy(mount *Mount, override any, extension StackExtension) error {
+	primary := extension.NodeName("primary")
+	policies := make(map[string]string, len(extension.Nodes)+1)
+	for name, node := range extension.Nodes {
+		policies[name] = node.Snapshots
+	}
+	policies[primary] = extension.Nodes[primary].Snapshots
+	switch value := override.(type) {
+	case nil:
+	case string:
+		policies[primary] = value
+	case map[string]any:
+		for name, raw := range value {
+			if _, ok := extension.Nodes[name]; !ok {
+				return fmt.Errorf("x-fl-snapshot: unknown node %q", name)
+			}
+			schedule, ok := raw.(string)
+			if !ok {
+				return fmt.Errorf("x-fl-snapshot: schedule for %q must be a string", name)
+			}
+			policies[name] = schedule
+		}
+	default:
+		return fmt.Errorf("x-fl-snapshot must be a schedule string or a mapping of node names to schedules")
+	}
+	for _, name := range slices.Sorted(maps.Keys(policies)) {
+		tiers, err := store.ParseSnapshotPolicy(policies[name])
+		if err != nil {
+			return fmt.Errorf("x-fl-snapshot for %q: %w", name, err)
+		}
+		if name == primary {
+			mount.Snapshots = tiers
+		} else if len(tiers) > 0 {
+			mount.Backups = append(mount.Backups, BackupTarget{Node: name, Schedule: policies[name]})
+		}
+	}
+	return nil
 }
 
 func validRecordSize(value string) bool {

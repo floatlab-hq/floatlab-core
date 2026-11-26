@@ -109,7 +109,7 @@ func TestRemoteBackupManagementRoutesToWorkloadOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	st := &config.Stack{ID: "remote-app", Name: "remote", PrimaryNodeID: "node-b", ZFSDataset: "floatlab/remote", ComposeYAML: "name: remote\nservices:\n  app:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        x-fl-snapshots: h/24\n"}
+	st := &config.Stack{ID: "remote-app", Name: "remote", PrimaryNodeID: "node-b", ZFSDataset: "floatlab/remote", ComposeYAML: "name: remote\nservices:\n  app:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        x-fl-snapshot: h/24\n"}
 	if err := owner.store.CreateStack(ctx, st); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,14 @@ func TestPeerCreationAndOperationPollRouteBeforeLocalIdempotency(t *testing.T) {
 	if err := front.SetWorkloadPeers(replicas, endpoint.Client(), func(node string) (string, bool) { return endpoint.URL, node == "node-b" }); err != nil {
 		t.Fatal(err)
 	}
-	compose := strings.Replace(validStackCompose, "primary_node: node-a", "primary_node: node-b", 1)
+	for _, server := range []*Server{owner, front} {
+		for id, name := range map[string]string{"node-a": "alpha", "node-b": "beta"} {
+			if err := server.store.CreateNode(t.Context(), &config.Node{ID: id, Name: name}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	compose := strings.NewReplacer("node-a: {type: primary}", "beta: {type: primary}", "node-b: {type: secondary}", "alpha: {type: secondary}").Replace(validStackCompose)
 	response := peerRequest(t, front, http.MethodPost, "/api/v1/stacks", `{"name":"remote-web","compose_file":`+jsonString(compose)+`}`)
 	if response.Code != 201 {
 		t.Fatalf("forwarded create: %d %s", response.Code, response.Body.String())

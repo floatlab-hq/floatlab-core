@@ -109,7 +109,7 @@ func TestControlRestartDoesNotRedispatchCommittedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := config.NewStore(db)
-	source := "name: restored\nx-fl-stack:\n  schema_version: 1\n  primary_node: node\n  failover: {mode: manual}\n  storage: {pool: floatlab}\nservices:\n  app: {image: 'alpine:3.20'}\n"
+	source := "name: restored\nx-fl-stack:\n  nodes: {node: {type: primary}}\n  failover: {mode: manual}\n  storage: {pool: floatlab}\nservices:\n  app: {image: 'alpine:3.20'}\n"
 	if err := store.CreateStack(ctx, &config.Stack{ID: "restored", Name: "restored", PrimaryNodeID: "node", ZFSDataset: "floatlab/restored", ComposeYAML: source}); err != nil {
 		t.Fatal(err)
 	}

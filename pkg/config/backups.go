@@ -145,6 +145,16 @@ func (s *Store) SyncBackupTargets(ctx context.Context, st *Stack) error {
 	if err != nil {
 		return nil
 	}
+	destinations := map[string]compose.NodePolicy{}
+	for _, mount := range spec.Mounts {
+		for _, target := range mount.Backups {
+			destinations[target.Node] = spec.Extension.Nodes[target.Node]
+		}
+	}
+	nodes, err := s.ComposeNodes(ctx, destinations)
+	if err != nil {
+		return err
+	}
 	existing, err := s.BackupTargets(ctx, st.ID)
 	if err != nil {
 		return err
@@ -155,11 +165,12 @@ func (s *Store) SyncBackupTargets(ctx context.Context, st *Stack) error {
 			return err
 		}
 		for _, b := range mount.Backups {
-			if b.NodeID == st.PrimaryNodeID {
+			nodeID := nodes[b.Node].ID
+			if nodeID == st.PrimaryNodeID {
 				return fmt.Errorf("backup destination cannot be the source node")
 			}
-			desired[mount.Dataset+"\x00"+b.NodeID] = true
-			if err := s.PutBackupTarget(ctx, BackupTarget{Origin: "compose", StackID: st.ID, Dataset: mount.Dataset, NodeID: b.NodeID, SourceNodeID: st.PrimaryNodeID, Schedule: b.Schedule, LocalPolicy: MountPolicy(mount)}); err != nil {
+			desired[mount.Dataset+"\x00"+nodeID] = true
+			if err := s.PutBackupTarget(ctx, BackupTarget{Origin: "compose", StackID: st.ID, Dataset: mount.Dataset, NodeID: nodeID, SourceNodeID: st.PrimaryNodeID, Schedule: b.Schedule, LocalPolicy: MountPolicy(mount)}); err != nil {
 				return err
 			}
 		}

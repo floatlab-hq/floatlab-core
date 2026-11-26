@@ -93,25 +93,13 @@ sequence/name-based assumptions.
 
 ## Policy, scheduling, and recovery contents
 
-Add one stack-level `x-fl-protection` policy using the existing positive
-`<interval>/<keep>` grammar and `m`, `h`, `d`, `w`, `mo`, `y` units:
-
-```yaml
-x-fl-protection:
-  local: "15m/8 1h/24 1d/7"
-  destinations:
-    - node: backup-node
-      snapshots: "15m/8 1h/48 1d/30 1mo/12"
-```
-
-Resolve destination names to stable enrolled node IDs. The union of local and
-destination intervals determines capture times; each location has its own keep
-counts. An omitted local tier retains only transfer/dependency snapshots.
-Protection is disabled until explicitly configured.
-
-Preserve existing volume schedules for legacy stacks until explicitly migrated.
-Reject simultaneous legacy volume schedules and a new whole-stack policy, and
-preview the resulting schedule before migration.
+Read protection schedules from `x-fl-stack.nodes` and writable mount
+`x-fl-snapshot` overrides. The primary schedule controls local retention.
+Secondary and backup schedules control replica retention at each destination.
+Resolve the registered names to stable node IDs. The union of local and
+destination intervals determines capture times. An omitted local tier retains
+only transfer and dependency snapshots. Protection is disabled until explicitly
+configured.
 
 Use UTC. Minutes/hours/days use Unix-epoch interval boundaries; weeks use Monday
 UTC; months/years use calendar boundaries anchored to January 1970. The schedule

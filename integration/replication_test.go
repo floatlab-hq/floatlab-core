@@ -25,7 +25,7 @@ func defineReplication(fixture *applianceFixture) {
 		sourceID, backupID = source.nodeID(), backup.nodeID()
 		otherID = other.nodeID()
 		source.configurePool(1, sourceID)
-		compose := strings.Replace(labWebCompose("replication-data", sourceID, "replication-data", source.pool), `volumes: ["data:/data"]`, "volumes:\n      - type: volume\n        source: data\n        target: /data\n        x-fl-snapshots: h/24 d/28", 1)
+		compose := strings.Replace(labWebCompose("replication-data", source.client.nodeName, "replication-data", source.pool), `volumes: ["data:/data"]`, "volumes:\n      - type: volume\n        source: data\n        target: /data\n        x-fl-snapshot: h/24 d/28", 1)
 		started := source.client.startNewStack("replication-data", compose)
 		source.client.waitOperation(started.OperationID)
 		source.client.waitStackState(started.StackID, "RunningPrimary")

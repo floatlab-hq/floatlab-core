@@ -46,7 +46,7 @@ func defineLab(fixture *applianceFixture) {
 		first = newLabGuest(t, fixture, 1)
 		firstID = first.nodeID()
 		first.configurePool(1, firstID)
-		web = first.createWeb(firstID, "join-existing-web")
+		web = first.createWeb("join-existing-web")
 		second = newLabGuest(t, fixture, 2)
 	})
 	It("join-empty-node-to-populated-lab", func(ctx SpecContext) {
@@ -57,7 +57,7 @@ func defineLab(fixture *applianceFixture) {
 			t.Fatal("enrollment duplicated the source identity")
 		}
 		second.configurePool(2, second.nodeID())
-		secondWeb = second.createWeb(second.nodeID(), "joined-node-web")
+		secondWeb = second.createWeb("joined-node-web")
 		first.assertWeb(web, "join-existing-web")
 		assertLabCaughtUp(t, first, second)
 		var stacks []struct {
@@ -103,11 +103,10 @@ func defineLab(fixture *applianceFixture) {
 		second.assertSharedWritesUnavailable()
 		first.stopStart(web, "join-existing-web")
 		for index, node := range []*labGuest{first, second} {
-			owner := []string{firstID, secondID}[index]
 			name := fmt.Sprintf("two-node-partition-%d", index)
-			id := node.createWeb(owner, name)
+			id := node.createWeb(name)
 			node.stopStart(id, name)
-			deleted := node.createWeb(owner, name+"-deleted")
+			deleted := node.createWeb(name + "-deleted")
 			node.deleteStack(deleted)
 		}
 		if out, err := second.guest("control=$(docker ps -q --filter label=com.docker.compose.project=floatlab-system --filter label=com.docker.compose.service=floatlab-control); test -n \"$control\"; docker restart \"$control\""); err != nil {
@@ -138,7 +137,7 @@ func defineLab(fixture *applianceFixture) {
 			t.Fatalf("stop isolated local rqlite: %s %v", out, err)
 		}
 		t.Cleanup(func() { _, _ = second.guest("docker compose -f /floatlab/system/docker-compose.yml start rqlite") })
-		withoutRqlite := second.createWeb(secondID, "isolated-without-rqlite")
+		withoutRqlite := second.createWeb("isolated-without-rqlite")
 		second.stopStart(withoutRqlite, "isolated-without-rqlite")
 		second.deleteStack(withoutRqlite)
 		if out, err := second.guest("docker compose -f /floatlab/system/docker-compose.yml start rqlite"); err != nil {
@@ -159,11 +158,10 @@ func defineLab(fixture *applianceFixture) {
 		third.link(false)
 		third.assertSharedWritesUnavailable()
 		for index, node := range []*labGuest{first, second, third} {
-			owner := []string{firstID, secondID, thirdID}[index]
 			name := fmt.Sprintf("three-node-partition-%d", index)
-			id := node.createWeb(owner, name)
+			id := node.createWeb(name)
 			node.stopStart(id, name)
-			deleted := node.createWeb(owner, name+"-deleted")
+			deleted := node.createWeb(name + "-deleted")
 			node.deleteStack(deleted)
 		}
 		// A real shared configuration mutation must still commit on the majority.
@@ -440,14 +438,12 @@ func labWebCompose(name, owner, marker, pool string) string {
 x-fl-network-pool: %s
 x-fl-health-timeout: 90s
 x-fl-stack:
-  schema_version: 1
-  primary_node: %s
+  nodes:
+    %q: {type: primary}
   failover:
     mode: manual
   storage:
     pool: floatlab
-    compression: lz4
-    quota: 128M
 services:
   web:
     image: caddy:2-alpine
@@ -486,9 +482,9 @@ func (n *labGuest) configurePool(index int, owner string) {
 	}
 }
 
-func (n *labGuest) createWeb(owner, name string) string {
+func (n *labGuest) createWeb(name string) string {
 	n.t.Helper()
-	started := n.client.startNewStack(name, labWebCompose(name, owner, name, n.pool))
+	started := n.client.startNewStack(name, labWebCompose(name, n.client.nodeName, name, n.pool))
 	n.client.waitOperation(started.OperationID)
 	n.client.waitStackState(started.StackID, "RunningPrimary")
 	n.assertWeb(started.StackID, name)

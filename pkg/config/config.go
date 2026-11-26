@@ -183,13 +183,11 @@ func (s *Store) CreateStack(ctx context.Context, stack *Stack) error {
 func StackInsert(stack *Stack) rqlite.Statement {
 	return rqlite.Statement{
 		SQL: `INSERT INTO stacks(id, name, icon, primary_node_id, backup_node_id, compose_yaml,
-		      zfs_dataset, snapshot_schedule, replication_schedule, backup_schedule, backup_target,
-		      failover_mode, auto_trigger_after, created_at, updated_at)
-		      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		      zfs_dataset, failover_mode, auto_trigger_after, created_at, updated_at)
+		      VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		Params: []interface{}{
 			stack.ID, stack.Name, stack.Icon, stack.PrimaryNodeID, stack.BackupNodeID,
-			stack.ComposeYAML, stack.ZFSDataset, stack.SnapshotSchedule,
-			stack.ReplicationSchedule, stack.BackupSchedule, stack.BackupTarget,
+			stack.ComposeYAML, stack.ZFSDataset,
 			stack.FailoverMode, stack.AutoTriggerAfter,
 			stack.CreatedAt, stack.UpdatedAt,
 		},
@@ -311,7 +309,7 @@ func (s *Store) UpdateStackComposeAndSecondary(ctx context.Context, id, source, 
 	}
 	if stack.ComposeFile {
 		stack.ComposeYAML, stack.BackupNodeID = source, secondary
-		if err := stack.readComposePolicy(); err != nil {
+		if err := s.readComposePolicy(ctx, stack); err != nil {
 			return err
 		}
 		// Reserve placement before publishing so the old file is still readable after interruption.
@@ -401,10 +399,6 @@ func scanStack(row []interface{}) (*Stack, error) {
 	st.BackupNodeID, _ = row[4].(string)
 	st.ComposeYAML, _ = row[5].(string)
 	st.ZFSDataset, _ = row[6].(string)
-	st.SnapshotSchedule, _ = row[7].(string)
-	st.ReplicationSchedule, _ = row[8].(string)
-	st.BackupSchedule, _ = row[9].(string)
-	st.BackupTarget, _ = row[10].(string)
 	st.FailoverMode, _ = row[11].(string)
 	st.AutoTriggerAfter, _ = row[12].(string)
 	if t, ok := row[13].(string); ok {

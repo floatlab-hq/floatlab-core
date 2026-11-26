@@ -251,21 +251,15 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		}
 	}
 
-	spec, lifecycleErr := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
-	var datasets []ipc.DatasetCreatePayload
-	if lifecycleErr == nil {
-		datasets = append(datasets, ipc.DatasetCreatePayload{Dataset: stack.ZFSDataset, BlockSize: "32K", Compression: "lz4"})
-		for _, mount := range spec.Mounts {
-			datasets = append(datasets, ipc.DatasetCreatePayload{Dataset: mount.Dataset, BlockSize: mount.RecordSize, Compression: mount.Compression, Quota: mount.Quota})
-		}
-	} else {
-		parsed, err := compose.Parse(ctx, stack.ComposeYAML, stack.Name)
-		if err != nil {
-			log.Error("orchestrator: provision: parse compose", zap.Error(err))
-			fail(err)
-			return
-		}
-		datasets = append(datasets, buildDatasetCreate(stack.Name, parsed.Extension))
+	spec, err := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
+	if err != nil {
+		log.Error("orchestrator: provision: parse compose", zap.Error(err))
+		fail(err)
+		return
+	}
+	datasets := []ipc.DatasetCreatePayload{{Dataset: stack.ZFSDataset, BlockSize: "32K", Compression: "lz4"}}
+	for _, mount := range spec.Mounts {
+		datasets = append(datasets, ipc.DatasetCreatePayload{Dataset: mount.Dataset, BlockSize: mount.RecordSize, Compression: mount.Compression, Quota: mount.Quota})
 	}
 	restoreTasks, restoreErr := o.db.Query(ctx, rqlite.Statement{SQL: `SELECT id FROM tasks WHERE stack_id=? AND type=? LIMIT 1`, Params: []interface{}{stackID, worker.TaskBackupRestore}})
 	if restoreErr != nil {
@@ -274,7 +268,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		return
 	}
 	importProjectData := len(restoreTasks.Values) == 0
-	if lifecycleErr == nil && importProjectData {
+	if importProjectData {
 		if err := stageBindData(stack.Name, spec.Mounts); err != nil {
 			log.Error("orchestrator: provision: stage bind data", zap.Error(err))
 			fail(err)
@@ -288,7 +282,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 			return
 		}
 	}
-	if lifecycleErr == nil && importProjectData {
+	if importProjectData {
 		if err := restoreBindData(stack.Name, spec.Mounts); err != nil {
 			log.Error("orchestrator: provision: restore bind data", zap.Error(err))
 			fail(err)
@@ -305,17 +299,15 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		fail(err)
 		return
 	}
-	if lifecycleErr == nil && spec.HasPorts {
+	if spec.HasPorts {
 		if err := o.provisionNetwork(ctx, stack, spec); err != nil {
 			log.Error("orchestrator: provision: configure network", zap.Error(err))
 			fail(err)
 			return
 		}
 	}
-	if lifecycleErr == nil {
-		if err := SyncStackAlerts(ctx, o.db, stack.ID, spec.Alerts); err != nil {
-			log.Warn("orchestrator: provision: sync alerts", zap.Error(err))
-		}
+	if err := SyncStackAlerts(ctx, o.db, stack.ID, spec.Alerts); err != nil {
+		log.Warn("orchestrator: provision: sync alerts", zap.Error(err))
 	}
 
 	if stack.BackupNodeID != "" {
@@ -336,7 +328,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	// Only the start-new operation should start immediately after provisioning.
 	// Plain creation leaves the stack idle until the caller requests a start.
 	op, _ := o.ops.ActiveForStack(ctx, stackID)
-	if lifecycleErr == nil && op != nil && op.Action == "start" {
+	if op != nil && op.Action == "start" {
 		o.applyEvent(stack.PrimaryNodeID, stackID, run.EventStartStack, nextGeneration)
 	} else {
 		_ = o.ops.FinishForStack(context.Background(), stackID, "create", "succeeded", "")

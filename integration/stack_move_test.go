@@ -38,7 +38,7 @@ func defineStackMove(fixture *applianceFixture) {
 		func(ctx SpecContext, name string, preseed bool) {
 			t := integrationT()
 			dataset := "floatlab/" + name + "/data"
-			started := source.client.startNewStack(name, stackMoveWebDAVCompose(name, sourceID, source.pool))
+			started := source.client.startNewStack(name, stackMoveWebDAVCompose(name, source.client.nodeName, source.pool))
 			source.client.waitOperation(started.OperationID)
 			source.client.waitStackState(started.StackID, "RunningPrimary")
 			stackPath := "/api/v1/stacks/" + started.StackID
@@ -274,8 +274,8 @@ func stackMoveWebDAVCompose(name, node, pool string) string {
 	return fmt.Sprintf(`name: %s
 x-fl-network-pool: %s
 x-fl-stack:
-  schema_version: 1
-  primary_node: %s
+  nodes:
+    %q: {type: primary}
   storage:
     pool: floatlab
 services:

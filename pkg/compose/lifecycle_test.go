@@ -48,7 +48,7 @@ services:
         source: ./data
         target: /data
         x-fl-recordsize: 64K
-        x-fl-snapshots: 1h/2 1d/7
+        x-fl-snapshot: 1h/2 1d/7
 `
 	spec, err := ParseLifecycle(source, "Demo")
 	if err != nil {
@@ -134,6 +134,11 @@ services:
 
 func TestBackupPoliciesAndAliases(t *testing.T) {
 	source := `name: demo
+x-fl-stack:
+  nodes:
+    node-a: {type: primary, snapshots: h/24 d/28}
+    node-b: {type: secondary, snapshots: h/48 d/90}
+    node-c: {type: backup, snapshots: d/365}
 services:
   web:
     image: nginx
@@ -141,22 +146,24 @@ services:
       - type: bind
         source: ./data
         target: /data
-        x-fl-snapshots: h/24 d/28
-        x-fl-backups:
-          - node_id: node-b
-            schedule: h/48 d/90
-          - node_id: node-c
-            schedule: d/365
+        x-fl-snapshot: {node-a: h/8, node-c: d/42}
+      - type: bind
+        source: ./other
+        target: /other
 `
 	spec, err := ParseLifecycle(source, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
 	mount := spec.Mounts["floatlab/demo/data"]
-	if len(mount.Backups) != 2 || mount.Backups[1].NodeID != "node-c" || mount.Snapshots[0].Interval != "1h" {
+	if len(mount.Backups) != 2 || mount.Backups[0].Schedule != "h/48 d/90" || mount.Backups[1] != (BackupTarget{Node: "node-c", Schedule: "d/42"}) || len(mount.Snapshots) != 1 || mount.Snapshots[0].Interval != "1h" || mount.Snapshots[0].Retain != 8 {
 		t.Fatalf("unexpected policies: %+v", mount)
 	}
-	for _, bad := range []string{strings.Replace(source, "node-c", "node-b", 1), strings.Replace(source, "d/365", "invalid", 1), strings.Replace(source, "h/24 d/28", "h/24 h/48", 1)} {
+	other := spec.Mounts["floatlab/demo/other"]
+	if len(other.Snapshots) != 2 || other.Snapshots[0].Retain != 24 || len(other.Backups) != 2 || other.Backups[1].Schedule != "d/365" {
+		t.Fatalf("mount did not inherit stack policies: %+v", other)
+	}
+	for _, bad := range []string{strings.Replace(source, "x-fl-snapshot", "x-fl-snapshots", 1), strings.Replace(source, "node-a: h/8", "unknown: h/8", 1), strings.Replace(source, "node-c", "node-b", 1), strings.Replace(source, "d/365", "invalid", 1), strings.Replace(source, "h/24 d/28", "h/24 h/48", 1)} {
 		if _, err := ParseLifecycle(bad, "demo"); err == nil {
 			t.Fatal("accepted invalid backup/snapshot policy")
 		}

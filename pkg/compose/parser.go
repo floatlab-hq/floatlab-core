@@ -1,18 +1,18 @@
 package compose
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 
+	"github.com/compose-spec/compose-go/v2/interpolation"
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
+	"gopkg.in/yaml.v3"
 )
 
-const (
-	stackExtKey  = "x-fl-stack"
-	volumeExtKey = "x-fl-volumes"
-)
+const stackExtKey = "x-fl-stack"
 
 // Parse loads and validates a FloatLab-annotated docker-compose YAML.
 // projectName is used as a fallback when the compose file has no "name:" key.
@@ -22,7 +22,7 @@ func Parse(ctx context.Context, yamlContent, projectName string) (*ParsedStack, 
 		return nil, err
 	}
 
-	ext, err := extractStackExt(project)
+	ext, err := decodeStackExtension(project.Extensions[stackExtKey])
 	if err != nil {
 		return nil, err
 	}
@@ -33,9 +33,8 @@ func Parse(ctx context.Context, yamlContent, projectName string) (*ParsedStack, 
 	}
 
 	return &ParsedStack{
-		Extension:      ext,
-		ServiceVolumes: extractServiceVolumes(project),
-		ProjectName:    name,
+		Extension:   ext,
+		ProjectName: name,
 	}, nil
 }
 
@@ -68,38 +67,45 @@ func ParseAndValidate(ctx context.Context, yamlContent, projectName string) (*Pa
 	return ps, nil
 }
 
-func extractStackExt(p *types.Project) (StackExtension, error) {
-	raw, ok := p.Extensions[stackExtKey]
-	if !ok {
+// ReadStackExtension reads project metadata without loading service files.
+func ReadStackExtension(source string) (string, StackExtension, error) {
+	var project struct {
+		Name      string    `yaml:"name"`
+		Extension yaml.Node `yaml:"x-fl-stack"`
+	}
+	if err := yaml.Unmarshal([]byte(source), &project); err != nil {
+		return "", StackExtension{}, err
+	}
+	if project.Extension.Kind == 0 {
+		return project.Name, StackExtension{}, nil
+	}
+	var raw map[string]any
+	if err := project.Extension.Decode(&raw); err != nil {
+		return "", StackExtension{}, err
+	}
+	resolved, err := interpolation.Interpolate(raw, interpolation.Options{
+		LookupValue: func(string) (string, bool) { return "", false },
+	})
+	if err != nil {
+		return "", StackExtension{}, err
+	}
+	ext, err := decodeStackExtension(resolved)
+	return project.Name, ext, err
+}
+
+func decodeStackExtension(raw any) (StackExtension, error) {
+	if raw == nil {
 		return StackExtension{}, nil
 	}
-	b, err := json.Marshal(raw)
+	data, err := json.Marshal(raw)
 	if err != nil {
 		return StackExtension{}, fmt.Errorf("compose: marshal %s: %w", stackExtKey, err)
 	}
 	var ext StackExtension
-	if err := json.Unmarshal(b, &ext); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&ext); err != nil {
 		return StackExtension{}, fmt.Errorf("compose: decode %s: %w", stackExtKey, err)
 	}
-	return ext, nil
-}
-
-func extractServiceVolumes(p *types.Project) map[string]map[string]VolumeExtension {
-	out := make(map[string]map[string]VolumeExtension)
-	for name, svc := range p.Services {
-		raw, ok := svc.Extensions[volumeExtKey]
-		if !ok {
-			continue
-		}
-		b, err := json.Marshal(raw)
-		if err != nil {
-			continue
-		}
-		var vols map[string]VolumeExtension
-		if err := json.Unmarshal(b, &vols); err != nil {
-			continue
-		}
-		out[name] = vols
-	}
-	return out
+	return ext, ext.validate()
 }

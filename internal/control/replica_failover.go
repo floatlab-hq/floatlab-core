@@ -150,6 +150,11 @@ func (s *Server) handleReplicaFailover(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 	}
+	destination, err := s.store.GetNode(ctx, s.cfg.LocalNodeID)
+	if err != nil {
+		writeError(w, 409, err.Error())
+		return
+	}
 	stack := *preview.stack
 	stack.PrimaryNodeID = s.cfg.LocalNodeID
 	stack.UpdatedAt = time.Now().UTC()
@@ -161,9 +166,8 @@ func (s *Server) handleReplicaFailover(w http.ResponseWriter, r *http.Request, i
 		}
 		stack.ID, stack.Name, stack.ZFSDataset = uuid.NewString(), name, "floatlab/"+name
 		stack.BackupNodeID, stack.FailoverMode, stack.AutoTriggerAfter = "", "manual", ""
-		stack.SnapshotSchedule, stack.ReplicationSchedule, stack.BackupSchedule, stack.BackupTarget = "", "", "", ""
 		stack.CreatedAt = stack.UpdatedAt
-		stack.ComposeYAML, err = compose.RestoreSource(preview.stack.ComposeYAML, preview.stack.Name, name, stack.PrimaryNodeID)
+		stack.ComposeYAML, err = compose.RestoreSource(preview.stack.ComposeYAML, preview.stack.Name, name, destination.Name)
 		if err == nil && pool != "" {
 			stack.ComposeYAML, err = setFailoverNetworkPool(stack.ComposeYAML, pool)
 		}
@@ -177,7 +181,7 @@ func (s *Server) handleReplicaFailover(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 		stack.BackupNodeID = ""
-		stack.ComposeYAML, err = movedCompose(stack.ComposeYAML, stack.PrimaryNodeID, "", pool)
+		stack.ComposeYAML, err = compose.MoveSource(stack.ComposeYAML, destination.Name, "", pool)
 		if err != nil {
 			writeError(w, 409, err.Error())
 			return

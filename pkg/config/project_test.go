@@ -39,7 +39,8 @@ func TestComposeAuthorityMovesFromDraftToProject(t *testing.T) {
 	})
 	const source = `name: demo
 x-fl-stack:
-  primary_node: ${NODE:-local}
+  nodes:
+    alpha: {type: "${ROLE:-primary}"}
   failover:
     mode: ${MODE:-manual}
     auto_trigger_after: ${AFTER:-120s}
@@ -47,6 +48,11 @@ services:
   web:
     image: nginx
 `
+	for id, name := range map[string]string{"local": "alpha", "peer": "beta"} {
+		if err := project.CreateNode(ctx, &Node{ID: id, Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	stack := &Stack{ID: "stack", Name: "demo", PrimaryNodeID: "local", ZFSDataset: "floatlab/demo", ComposeYAML: source}
 	if err := db.Execute(ctx, []rqlite.Statement{{SQL: `ALTER TABLE stacks DROP COLUMN compose_file`}}); err != nil {
 		t.Fatal(err)
@@ -97,7 +103,7 @@ services:
 	if list, err := project.ListStacks(ctx); err != nil || len(list) != 1 || list[0].ComposeYAML != edited || list[0].FailoverMode != "auto" || list[0].AutoTriggerAfter != "20s" {
 		t.Fatalf("file edit was ignored: %+v, %v", list, err)
 	}
-	if err := project.UpdateStackCompose(ctx, stack.ID, strings.Replace(edited, "${NODE:-local}", "elsewhere", 1)); err == nil {
+	if err := project.UpdateStackCompose(ctx, stack.ID, strings.Replace(edited, "alpha:", "beta:", 1)); err == nil {
 		t.Fatal("file update changed the registered owner")
 	}
 	const broken = "services: ["
@@ -123,7 +129,7 @@ services:
 		t.Fatalf("repaired source: %q, %v", repaired, err)
 	}
 
-	secondarySource := strings.Replace(source, "  failover:", "  secondary_node: peer\n  failover:", 1)
+	secondarySource := strings.Replace(source, "  failover:", "    beta: {type: secondary}\n  failover:", 1)
 	failWrite = true
 	if err := project.UpdateStackComposeAndSecondary(ctx, stack.ID, secondarySource, "peer"); !errors.Is(err, writeFailure) {
 		t.Fatalf("secondary publication error: %v", err)
@@ -138,7 +144,7 @@ services:
 	if got, err := project.GetStack(ctx, stack.ID); err != nil || got.BackupNodeID != "peer" || got.ComposeYAML != secondarySource {
 		t.Fatalf("secondary assignment did not publish authoritative source: %+v, %v", got, err)
 	}
-	if err := project.UpdateStackComposeAndSecondary(ctx, stack.ID, strings.Replace(secondarySource, "peer", "other", 1), "other"); err == nil {
+	if err := project.UpdateStackComposeAndSecondary(ctx, stack.ID, strings.Replace(secondarySource, "beta:", "other:", 1), "other"); err == nil {
 		t.Fatal("established secondary assignment was overwritten")
 	}
 

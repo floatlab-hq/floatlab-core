@@ -259,9 +259,13 @@ func (s *Server) routeWorkloadOwner(next http.Handler) http.Handler {
 						writeComposeValidationError(w, slugErr)
 						return
 					}
-					_, parsed, e := validateCompose(r, request.ComposeFile, name)
+					_, spec, e := validateCompose(request.ComposeFile, name)
 					if e == nil {
-						owner = parsed.Extension.PrimaryNode
+						owner, _, e = s.composePlacement(r.Context(), spec.Extension)
+						if e != nil {
+							writeComposeValidationError(w, e)
+							return
+						}
 					}
 				}
 			}

@@ -47,7 +47,4 @@ networks:
 	if parsed.ProjectName != "caddy-stack" {
 		t.Fatalf("ProjectName = %q, want %q", parsed.ProjectName, "caddy-stack")
 	}
-	if parsed.ServiceVolumes == nil {
-		t.Fatal("ServiceVolumes is nil")
-	}
 }

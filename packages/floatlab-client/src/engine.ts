@@ -287,7 +287,7 @@ export class CommandEngine {
       if (!primaryValue && this.runtime.choose) primaryValue = await this.runtime.choose("Primary node", (await this.getNodes()).map((node) => ({ value: node.name, description: node.status })));
       const primary = await this.node(primaryValue ?? await this.ask("Primary node"));
       const secondary = typeof flags.secondary === "string" ? await this.node(flags.secondary) : undefined;
-      const source = `name: ${JSON.stringify(name)}\nservices: {}\nx-fl-stack:\n  schema_version: 1\n  primary_node: ${JSON.stringify(primary.id)}${secondary ? `\n  secondary_node: ${JSON.stringify(secondary.id)}` : ""}\n  failover:\n    mode: manual\n  storage:\n    pool: ${JSON.stringify(primary.zfs_pool ?? "floatlab")}\n`;
+      const source = `name: ${JSON.stringify(name)}\nservices: {}\nx-fl-stack:\n  nodes:\n    ${JSON.stringify(primary.name)}: {type: primary}${secondary ? `\n    ${JSON.stringify(secondary.name)}: {type: secondary}` : ""}\n  failover:\n    mode: manual\n  storage:\n    pool: ${JSON.stringify(primary.zfs_pool ?? "floatlab")}\n`;
       compose = await this.editValidated(source, { name });
     }
     if (compose === undefined) return { kind: "text", text: "Create cancelled." };

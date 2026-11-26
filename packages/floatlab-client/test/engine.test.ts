@@ -75,6 +75,20 @@ test("an aborted create-start exits without polling", async () => {
   expect(result.code).toBe(130); expect(polled).toBe(false);
 });
 
+test("editor-based creation writes registered names into the Compose node map", async () => {
+  const configured = {
+    ...api,
+    listNodes: async () => [{ id: "node-1", name: "alpha" }, { id: "node-2", name: "server 2" }],
+    validateCompose: async () => undefined,
+    createStack: async (body: { compose_file: string }) => {
+      expect(body.compose_file).toContain('  nodes:\n    "alpha": {type: primary}\n    "server 2": {type: secondary}');
+      return { name: "demo" };
+    },
+  } as unknown as FloatLabApi;
+  const result = await new CommandEngine(configured, runtime).dispatch(["create", "demo", "--primary", "node-1", "--secondary", "node-2"]);
+  expect(result.code).toBe(0);
+});
+
 test("config prints the saved Compose source", async () => {
   const source = "name: demo\nservices: {}\n";
   const configured = { ...api, getStackConfig: async () => source } as FloatLabApi;
@@ -83,7 +97,7 @@ test("config prints the saved Compose source", async () => {
 
 test("file creation validates the file and never opens an editor or asks for nodes", async () => {
   let created = "";
-  const source = "name: demo\nx-fl-stack:\n  primary_node: node\nservices: {}";
+  const source = "name: demo\nx-fl-stack:\n  nodes: {node: {type: primary}}\nservices: {}";
   const configured = { ...api, validateCompose: async (body: { compose_file: string }) => { expect(body.compose_file).toBe(source); }, createStack: async (body: { compose_file: string }) => { created = body.compose_file; return { name: "demo" }; } } as unknown as FloatLabApi;
   const fileRuntime = { ...runtime, readCompose: async (path: string) => { expect(path).toBe("compose.yaml"); return source; }, editCompose: async () => { throw new Error("unexpected editor"); } };
   expect((await new CommandEngine(configured, fileRuntime).dispatch("create demo --file compose.yaml")).code).toBe(0);

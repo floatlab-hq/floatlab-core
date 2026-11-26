@@ -26,7 +26,9 @@ func TestCreateAndStartPersistsNominatedSecondary(t *testing.T) {
 		}
 	}
 	response := peerRequest(t, server, http.MethodPost, "/api/v1/stacks/web/start", `x-fl-stack:
-  secondary_node: secondary
+  nodes:
+    primary: {type: primary}
+    secondary: {type: secondary}
 services:
   web: {image: alpine}
 `)
@@ -47,7 +49,7 @@ func TestComposeUpdateCanNominateAnUnassignedSecondary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stack := &config.Stack{ID: "workload", Name: "web", PrimaryNodeID: "node-a", ComposeYAML: strings.Replace(validStackCompose, "  secondary_node: node-b\n", "", 1)}
+	stack := &config.Stack{ID: "workload", Name: "web", PrimaryNodeID: "node-a", ComposeYAML: strings.Replace(validStackCompose, "    node-b: {type: secondary}\n", "", 1)}
 	if err := server.store.CreateStack(t.Context(), stack); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +66,7 @@ func TestComposeUpdateCanNominateAnUnassignedSecondary(t *testing.T) {
 	if err != nil || saved.BackupNodeID != "node-b" {
 		t.Fatalf("nomination not recorded: %+v %v", saved, err)
 	}
-	if response := peerRequest(t, server, http.MethodPut, path+"?change", strings.Replace(body, "secondary_node: node-b", "secondary_node: node-c", 1)); response.Code != http.StatusBadRequest {
+	if response := peerRequest(t, server, http.MethodPut, path+"?change", strings.Replace(body, "node-b: {type: secondary}", "node-c: {type: secondary}", 1)); response.Code != http.StatusBadRequest {
 		t.Fatalf("existing nomination was replaceable: %d %s", response.Code, response.Body.String())
 	}
 }

@@ -9,13 +9,11 @@ import (
 func TestRestoreSourceIsolatesIdentityAndPreservesManagedData(t *testing.T) {
 	source := `name: original
 x-fl-stack:
-  id: original-id
-  primary_node: source
-  secondary_node: backup
+  nodes:
+    source: {type: primary, snapshots: h/8}
+    backup: {type: secondary, snapshots: h/48}
   failover: {mode: auto}
-  replication: {enabled: true}
-  backup: {enabled: true, target: backup}
-  storage: {pool: floatlab, compression: lz4}
+  storage: {pool: floatlab}
 services:
   app:
     image: nginx:alpine
@@ -25,9 +23,7 @@ services:
       - type: bind
         source: /floatlab/original/content/data
         target: /data
-        x-fl-snapshots: h/24 d/28
-        x-fl-backups:
-          - {node_id: backup, schedule: h/48}
+        x-fl-snapshot: {source: 'h/24 d/28', backup: h/12}
       - cache:/cache
       - /etc/localtime:/etc/localtime:ro
 volumes:
@@ -59,10 +55,10 @@ volumes:
 		t.Fatal(err)
 	}
 	ext := parsed.Extension
-	if ext.PrimaryNode != "destination" || ext.ID != "" || ext.SecondaryNode != "" || ext.Failover.Mode != "" || ext.Replication.Enabled || ext.Backup.Enabled || ext.Storage.Pool != "floatlab" {
+	if len(ext.Nodes) != 1 || ext.NodeName("primary") != "destination" || ext.Nodes["destination"].Snapshots != "h/8" || ext.Failover.Mode != "" || ext.Storage.Pool != "floatlab" {
 		t.Fatalf("restored identity not isolated: %+v", ext)
 	}
-	if strings.Contains(result, "x-fl-backups") || strings.Contains(result, "/floatlab/original/") {
+	if strings.Contains(result, "backup:") || strings.Contains(result, "/floatlab/original/") {
 		t.Fatalf("original backup or mount references remain: %s", result)
 	}
 }

@@ -1,68 +1,32 @@
 package compose
 
 import (
+	"strings"
 	"testing"
 )
 
-func TestValidate_MissingPrimaryNode(t *testing.T) {
-	ps := &ParsedStack{
-		Extension: StackExtension{
-			Storage: StorageConfig{Pool: "floatlab"},
-		},
+func TestStackNodePolicyValidation(t *testing.T) {
+	const valid = "x-fl-stack:\n  nodes:\n    alpha: {type: primary, snapshots: h/8}\n    server2: {type: secondary, snapshots: h/48}\n    archive: {type: backup, snapshots: 'h/48 d/60 2w/26'}\nservices: {}"
+	for name, source := range map[string]string{
+		"legacy placement":    "x-fl-stack: {primary_node: alpha}\nservices: {}",
+		"legacy storage":      strings.Replace(valid, "  nodes:", "  storage: {block_size: 32k}\n  nodes:", 1),
+		"legacy backup":       strings.Replace(valid, "  nodes:", "  backup: {enabled: true}\n  nodes:", 1),
+		"missing primary":     strings.Replace(valid, "type: primary", "type: backup", 1),
+		"duplicate primary":   strings.Replace(valid, "type: secondary", "type: primary", 1),
+		"duplicate secondary": strings.Replace(valid, "type: backup", "type: secondary", 1),
+		"duplicate node name": strings.Replace(valid, "server2:", "alpha:", 1),
+		"invalid role":        strings.Replace(valid, "type: backup", "type: spare", 1),
+		"invalid schedule":    strings.Replace(valid, "h/8", "h/0", 1),
+		"invalid failover":    strings.Replace(valid, "  nodes:", "  failover: {mode: instant}\n  nodes:", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseLifecycle(source, "demo"); err == nil {
+				t.Fatal("accepted invalid Compose policy")
+			}
+		})
 	}
-	if err := Validate(ps); err == nil {
-		t.Error("expected error for missing primary_node")
-	}
-}
-
-func TestValidate_MissingPool(t *testing.T) {
-	ps := &ParsedStack{
-		Extension: StackExtension{PrimaryNode: "node-alpha"},
-	}
-	if err := Validate(ps); err == nil {
-		t.Error("expected error for missing storage.pool")
-	}
-}
-
-func TestValidate_InvalidBlockSize(t *testing.T) {
-	ps := &ParsedStack{
-		Extension: StackExtension{
-			PrimaryNode: "node-alpha",
-			Storage:     StorageConfig{Pool: "floatlab", BlockSize: "16k"},
-		},
-	}
-	if err := Validate(ps); err == nil {
-		t.Error("expected error for invalid block_size 16k")
-	}
-}
-
-func TestValidate_InvalidFailoverMode(t *testing.T) {
-	ps := &ParsedStack{
-		Extension: StackExtension{
-			PrimaryNode: "node-alpha",
-			Storage:     StorageConfig{Pool: "floatlab"},
-			Failover:    FailoverConfig{Mode: "instant"},
-		},
-	}
-	if err := Validate(ps); err == nil {
-		t.Error("expected error for invalid failover.mode")
-	}
-}
-
-func TestValidate_Valid(t *testing.T) {
-	ps := &ParsedStack{
-		Extension: StackExtension{
-			PrimaryNode: "node-alpha",
-			Storage: StorageConfig{
-				Pool:        "floatlab",
-				BlockSize:   "32k",
-				Compression: "lz4",
-			},
-			Failover: FailoverConfig{Mode: "manual"},
-		},
-	}
-	if err := Validate(ps); err != nil {
-		t.Errorf("unexpected error: %v", err)
+	if _, err := ParseLifecycle(valid, "demo"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -71,22 +35,5 @@ func TestDatasetPath(t *testing.T) {
 	want := "floatlab/my-app"
 	if got != want {
 		t.Errorf("DatasetPath = %q, want %q", got, want)
-	}
-}
-
-func TestValidate_ServiceVolumeInvalidBlockSize(t *testing.T) {
-	ps := &ParsedStack{
-		Extension: StackExtension{
-			PrimaryNode: "node-alpha",
-			Storage:     StorageConfig{Pool: "floatlab"},
-		},
-		ServiceVolumes: map[string]map[string]VolumeExtension{
-			"db": {
-				"data": {BlockSize: "999k"},
-			},
-		},
-	}
-	if err := Validate(ps); err == nil {
-		t.Error("expected error for invalid service volume block_size")
 	}
 }

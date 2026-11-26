@@ -29,7 +29,7 @@ func defineBackupRestore(fixture *applianceFixture) {
 		source.configurePool(1, sourceID)
 		backup.configurePool(2, backupID)
 		remote.configurePool(3, remoteID)
-		compose = strings.Replace(labWebCompose(original, sourceID, original, source.pool), `volumes: ["data:/data"]`, `volumes: ["./data:/data"]`, 1)
+		compose = strings.Replace(labWebCompose(original, source.client.nodeName, original, source.pool), `volumes: ["data:/data"]`, `volumes: ["./data:/data"]`, 1)
 		compose = strings.TrimSuffix(compose, "volumes:\n  data: {}\n")
 		started = source.client.startNewStack(original, compose)
 		source.client.waitOperation(started.OperationID)

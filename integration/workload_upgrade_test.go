@@ -47,7 +47,8 @@ docker push %s`, version, image, image))
 	source := fmt.Sprintf(`name: %s
 x-fl-health-timeout: 60s
 x-fl-stack:
-  primary_node: %s
+  nodes:
+    %q: {type: primary}
   storage: {pool: floatlab}
 services:
   app:
@@ -70,7 +71,7 @@ services:
     volumes: ["data:/data"]
 volumes:
   data: {}
-`, name, c.nodeID, repo)
+`, name, c.nodeName, repo)
 	created := c.object("POST", "/api/v1/stacks", map[string]string{"name": name, "compose_file": source}, 201)
 	id := created["id"].(string)
 	t.Cleanup(func() { c.cleanupStack(id) })

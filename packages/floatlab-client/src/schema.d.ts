@@ -2164,12 +2164,12 @@ export interface components {
             name: string;
             /**
              * @deprecated
-             * @description Deprecated compatibility field; derived from x-fl-stack.primary_node.
+             * @description Deprecated compatibility field; derived from the primary entry in x-fl-stack.nodes.
              */
             primary_node?: string;
             /**
              * @deprecated
-             * @description Deprecated compatibility field; derived from x-fl-stack.secondary_node.
+             * @description Deprecated compatibility field; derived from the secondary entry in x-fl-stack.nodes.
              */
             secondary_node?: string | null;
             compose_file: string;

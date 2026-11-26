@@ -9,7 +9,7 @@ import (
 )
 
 // RestoreSource isolates a restored workload while preserving its managed mount layout.
-func RestoreSource(source, oldName, newName, destNodeID string) (string, error) {
+func RestoreSource(source, oldName, newName, destination string) (string, error) {
 	oldSlug, err := Slug(oldName)
 	if err != nil {
 		return "", err
@@ -18,10 +18,10 @@ func RestoreSource(source, oldName, newName, destNodeID string) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	if oldSlug == newSlug || strings.TrimSpace(destNodeID) == "" {
+	if oldSlug == newSlug || strings.TrimSpace(destination) == "" {
 		return "", fmt.Errorf("compose: restore requires a new stack name and destination node")
 	}
-	root, services, _, err := readRestoreSource(source, oldSlug)
+	root, services, spec, err := readRestoreSource(source, oldSlug)
 	if err != nil {
 		return "", err
 	}
@@ -46,19 +46,7 @@ func RestoreSource(source, oldName, newName, destNodeID string) (string, error) 
 		}
 	}
 	root["name"] = newSlug
-	ext, ok := root[stackExtKey].(map[string]any)
-	if root[stackExtKey] != nil && !ok {
-		return "", fmt.Errorf("compose: invalid %s", stackExtKey)
-	}
-	if ext == nil {
-		ext = map[string]any{}
-		root[stackExtKey] = ext
-	}
-	ext["primary_node"] = destNodeID
-	for _, key := range []string{"id", "secondary_node", "failover", "replication", "backup"} {
-		delete(ext, key)
-	}
-	removeRestoreBackupTargets(root)
+	rewriteStackNodes(root, spec.Extension, destination, "", true)
 	data, err := yaml.Marshal(root)
 	if err != nil {
 		return "", err
@@ -133,18 +121,4 @@ func readRestoreSource(source, slug string) (map[string]any, map[string]map[stri
 func withinProject(directory, path string) bool {
 	relative, err := filepath.Rel(directory, path)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
-}
-
-func removeRestoreBackupTargets(value any) {
-	switch node := value.(type) {
-	case map[string]any:
-		delete(node, "x-fl-backups")
-		for _, child := range node {
-			removeRestoreBackupTargets(child)
-		}
-	case []any:
-		for _, child := range node {
-			removeRestoreBackupTargets(child)
-		}
-	}
 }

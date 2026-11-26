@@ -78,9 +78,10 @@ All mutation endpoints require `Authorization: Bearer <JWT>` and `Idempotency-Ke
 
 Use flat extensions, relying on Compose's specified behavior of preserving and ignoring `x-*` fields. Pin the official Compose v5 SDK rather than invoking the CLI.
 
-- Top-level: `x-fl-network-pool`, `x-fl-health-timeout`, and `x-fl-alert-rules`.
-- Each long-syntax writable service mount may define `x-fl-recordsize`, `x-fl-compression`, `x-fl-quota`, and `x-fl-snapshots`.
-- `x-fl-snapshots` is a whitespace-separated list of positive `<interval>/<retain>` tokens using `m`, `h`, `d`, `w`, `mo`, or `y`; malformed and duplicate tiers are invalid.
+- Top-level: `x-fl-stack`, `x-fl-network-pool`, `x-fl-health-timeout`, and `x-fl-alert-rules`.
+- Each long-syntax writable service mount may define `x-fl-recordsize`, `x-fl-compression`, `x-fl-quota`, and `x-fl-snapshot`.
+- `x-fl-stack.nodes` sets the default snapshot and replica schedules per node name. A mount can override the primary schedule with a string or individual schedules with a mapping in `x-fl-snapshot`.
+- A schedule is a whitespace-separated list of positive `<interval>/<retain>` tokens using `m`, `h`, `d`, `w`, `mo`, or `y`; malformed and duplicate tiers are invalid.
 - Defaults are `recordsize=32K`, `compression=lz4`, unlimited quota, no scheduled snapshots, and a two-minute health timeout unless overridden.
 - Validate recordsize as a ZFS-supported power-of-two size, compression against an allowlist, quota as a valid ZFS size or unlimited value, and snapshot counts and intervals before provisioning.
 - The first YAML occurrence of a shared mount defines its options. Later explicit options must match; conflicts are syntax errors.

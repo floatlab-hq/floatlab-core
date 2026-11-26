@@ -224,7 +224,7 @@ The create and update mutations must repeat validation because they remain the t
 Change `StackCreate` so only `name` and `compose_file` are required.
 
 - Canonicalize and validate the document in `POST /stacks`.
-- Derive primary node, secondary node, failover mode, and automatic failover duration from `x-fl-stack`.
+- Derive placement from the named entries in `x-fl-stack.nodes` and read failover mode and delay from `x-fl-stack.failover`.
 - Store the canonical Compose content.
 - Continue accepting the old duplicated request fields during the current API version. When supplied, reject a mismatch with the Compose values.
 - Mark those duplicated fields deprecated in OpenAPI and remove them only in a future API version.

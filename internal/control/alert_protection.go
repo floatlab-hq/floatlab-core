@@ -248,15 +248,10 @@ func (s *Server) hasSnapshotSchedule(ctx context.Context, resource monitoring.Re
 		return false, err
 	}
 	spec, err := compose.ParseLifecycle(source, stack.Name)
-	if err == nil {
-		return len(spec.Mounts[resource.Dataset].Snapshots) > 0, nil
+	if err != nil {
+		return false, err
 	}
-	legacy, err := compose.Parse(ctx, source, stack.Name)
-	if err != nil || resource.Dataset != stack.ZFSDataset {
-		return false, nil
-	}
-	schedule := legacy.Extension.Snapshots.Schedule
-	return schedule.Hourly.Keep > 0 || schedule.Daily.Keep > 0 || schedule.Weekly.Keep > 0 || schedule.Monthly.Keep > 0, nil
+	return len(spec.Mounts[resource.Dataset].Snapshots) > 0, nil
 }
 
 func (s *Server) recoveryPointTransition(ctx context.Context, t *monitoring.Transition, target config.BackupTarget, warning, maxAge time.Duration, initialDeadline, now time.Time) error {

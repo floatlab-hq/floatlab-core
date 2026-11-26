@@ -19,7 +19,6 @@ import (
 	"github.com/floatlab/floatlab-core/pkg/run"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"gopkg.in/yaml.v3"
 )
 
 type stackMoveRequest struct {
@@ -226,61 +225,20 @@ func (s *Server) moveNetworkPool(ctx context.Context, node, requested, current s
 	return selected.Name, nil
 }
 
-func movedCompose(source, destination, original, pool string) (string, error) {
-	var project map[string]any
-	if err := yaml.Unmarshal([]byte(source), &project); err != nil {
+func (s *Server) movedCompose(ctx context.Context, source, destinationID, originalID, pool string) (string, error) {
+	destination, err := s.store.GetNode(ctx, destinationID)
+	if err != nil {
 		return "", err
 	}
-	extension, ok := project["x-fl-stack"].(map[string]any)
-	if project == nil || (!ok && project["x-fl-stack"] != nil) {
-		return "", fmt.Errorf("invalid x-fl-stack")
-	}
-	if extension == nil {
-		extension = map[string]any{"schema_version": 1}
-		project["x-fl-stack"] = extension
-	}
-	extension["primary_node"] = destination
-	if original == "" {
-		delete(extension, "secondary_node")
-	} else {
-		extension["secondary_node"] = original
-	}
-	if pool != "" {
-		project["x-fl-network-pool"] = pool
-	}
-	reverseComposeTargets(project, destination, original)
-	raw, err := yaml.Marshal(project)
-	return string(raw), err
-}
-
-func reverseComposeTargets(value any, destination, original string) {
-	switch node := value.(type) {
-	case map[string]any:
-		if targets, ok := node["x-fl-backups"].([]any); ok {
-			keep := targets[:0]
-			for _, target := range targets {
-				if policy, ok := target.(map[string]any); ok && policy["node_id"] == destination {
-					if original == "" {
-						continue
-					}
-					policy["node_id"] = original
-				}
-				keep = append(keep, target)
-			}
-			if len(keep) == 0 {
-				delete(node, "x-fl-backups")
-			} else {
-				node["x-fl-backups"] = keep
-			}
+	original := ""
+	if originalID != "" {
+		node, err := s.store.GetNode(ctx, originalID)
+		if err != nil {
+			return "", err
 		}
-		for _, child := range node {
-			reverseComposeTargets(child, destination, original)
-		}
-	case []any:
-		for _, child := range node {
-			reverseComposeTargets(child, destination, original)
-		}
+		original = node.Name
 	}
+	return compose.MoveSource(source, destination.Name, original, pool)
 }
 
 func (s *Server) applyMoveState(id string, from, to run.State, event run.Event) error {

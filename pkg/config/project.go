@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/compose-spec/compose-go/v2/template"
+	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
-	"gopkg.in/yaml.v3"
 )
 
 func (s *Store) loadStackCompose(ctx context.Context, stack *Stack) error {
@@ -20,7 +19,7 @@ func (s *Store) loadStackCompose(ctx context.Context, stack *Stack) error {
 		return err
 	}
 	stack.ComposeYAML = source
-	return stack.readComposePolicy()
+	return s.readComposePolicy(ctx, stack)
 }
 
 // ReadStackCompose returns the source as recorded, including invalid edits an operator may need to repair.
@@ -65,7 +64,7 @@ func (s *Store) PublishStackCompose(ctx context.Context, stack *Stack) error {
 }
 
 func (s *Store) publishStackCompose(ctx context.Context, stack *Stack, reconcileTargets bool) error {
-	if err := stack.readComposePolicy(); err != nil {
+	if err := s.readComposePolicy(ctx, stack); err != nil {
 		return err
 	}
 	if err := s.writeCompose(ctx, stack); err != nil {
@@ -103,55 +102,67 @@ func (s *Store) publishStackCompose(ctx context.Context, stack *Stack, reconcile
 	return nil
 }
 
-func (stack *Stack) readComposePolicy() error {
-	var project struct {
-		Name      string `yaml:"name"`
-		Placement *struct {
-			Primary  string `yaml:"primary_node"`
-			Backup   string `yaml:"secondary_node"`
-			Failover struct {
-				Mode             string `yaml:"mode"`
-				AutoTriggerAfter string `yaml:"auto_trigger_after"`
-			} `yaml:"failover"`
-		} `yaml:"x-fl-stack"`
+// ComposeNodes resolves the names in a Compose policy to stable catalog identities.
+func (s *Store) ComposeNodes(ctx context.Context, names map[string]compose.NodePolicy) (map[string]*Node, error) {
+	resolved := make(map[string]*Node, len(names))
+	if len(names) == 0 {
+		return resolved, nil
 	}
+	nodes, err := s.ListNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, node := range nodes {
+		if _, wanted := names[node.Name]; wanted {
+			if resolved[node.Name] != nil {
+				return nil, fmt.Errorf("compose: node name %q is ambiguous", node.Name)
+			}
+			resolved[node.Name] = node
+		}
+	}
+	for name := range names {
+		if resolved[name] == nil {
+			return nil, fmt.Errorf("compose: unknown node %q", name)
+		}
+	}
+	return resolved, nil
+}
+
+func (s *Store) readComposePolicy(ctx context.Context, stack *Stack) error {
 	if stack.ComposeYAML == "" {
 		return fmt.Errorf("config: empty Compose for %s", stack.ZFSDataset)
 	}
-	if err := yaml.Unmarshal([]byte(stack.ComposeYAML), &project); err != nil {
+	name, policy, err := compose.ReadStackExtension(stack.ComposeYAML)
+	if err != nil {
 		return fmt.Errorf("config: invalid Compose for %s: %w", stack.ZFSDataset, err)
 	}
-	if project.Name != "" && project.Name != stack.Name {
-		return fmt.Errorf("config: Compose name %q does not match stack name %q", project.Name, stack.Name)
+	if name != "" && name != stack.Name {
+		return fmt.Errorf("config: Compose name %q does not match stack name %q", name, stack.Name)
 	}
-	if project.Placement == nil {
-		stack.FailoverMode, stack.AutoTriggerAfter = "manual", ""
+	stack.FailoverMode, stack.AutoTriggerAfter = "manual", ""
+	if len(policy.Nodes) == 0 {
 		return nil
 	}
-	placement := project.Placement
-	// Match the project loader's interpolation environment for FloatLab metadata.
-	for _, value := range []*string{&placement.Primary, &placement.Backup, &placement.Failover.Mode, &placement.Failover.AutoTriggerAfter} {
-		resolved, err := template.Substitute(*value, func(string) (string, bool) { return "", false })
-		if err != nil {
-			return fmt.Errorf("config: interpolate Compose metadata for %s: %w", stack.ZFSDataset, err)
+	placement := map[string]compose.NodePolicy{}
+	for name, node := range policy.Nodes {
+		if node.Type != "backup" {
+			placement[name] = node
 		}
-		*value = resolved
 	}
-	if placement.Primary != "" && placement.Primary != stack.PrimaryNodeID || placement.Backup != "" && placement.Backup != stack.BackupNodeID {
+	nodes, err := s.ComposeNodes(ctx, placement)
+	if err != nil {
+		return err
+	}
+	primary, secondary := nodes[policy.NodeName("primary")], nodes[policy.NodeName("secondary")]
+	if primary.ID != stack.PrimaryNodeID || (secondary != nil && secondary.ID != stack.BackupNodeID) {
 		return fmt.Errorf("config: Compose cannot change stack placement for %s", stack.Name)
 	}
-	stack.FailoverMode, stack.AutoTriggerAfter = placement.Failover.Mode, placement.Failover.AutoTriggerAfter
-	if stack.FailoverMode == "" {
-		stack.FailoverMode = "manual"
+	if policy.Failover.Mode != "" {
+		stack.FailoverMode = policy.Failover.Mode
 	}
-	if stack.FailoverMode != "manual" && stack.FailoverMode != "auto" {
-		return fmt.Errorf("config: invalid Compose failover mode %q for %s", stack.FailoverMode, stack.Name)
-	}
+	stack.AutoTriggerAfter = policy.Failover.AutoTriggerAfter
 	if stack.AutoTriggerAfter == "" {
 		stack.AutoTriggerAfter = "120s"
-	}
-	if delay, err := time.ParseDuration(stack.AutoTriggerAfter); err != nil || delay <= 0 {
-		return fmt.Errorf("config: invalid Compose failover delay %q for %s", stack.AutoTriggerAfter, stack.Name)
 	}
 	return nil
 }

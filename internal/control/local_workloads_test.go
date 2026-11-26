@@ -65,8 +65,12 @@ func TestLocalWorkloadCreateStartStopWithoutLabDatabase(t *testing.T) {
 	hosts := hostclient.NewPool(zap.NewNop())
 	hosts.Register("node-a", socket)
 	store := config.NewStore(db)
+	if err := store.CreateNode(ctx, &config.Node{ID: "node-a", Name: "alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	compose := strings.NewReplacer("node-a:", "alpha:", "    node-b: {type: secondary}\n", "").Replace(validStackCompose)
 	server := NewServer(&Config{LocalNodeID: "node-a", LabDB: rqlite.NewClient(unavailable.URL)}, db, store, lifecycle, hosts, notify.NewBroker(), nil, zap.NewNop())
-	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"offline-web","compose_file":`+jsonString(validStackCompose)+`}`))
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"offline-web","compose_file":`+jsonString(compose)+`}`))
 	response := httptest.NewRecorder()
 	server.handleCreateStack(response, request)
 	if response.Code != http.StatusCreated {

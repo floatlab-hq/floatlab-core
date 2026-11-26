@@ -33,7 +33,7 @@ func TestBackupTargetAPIValidationAndCleanupContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := cfg.CreateStack(ctx, &config.Stack{ID: "app", Name: "demo", PrimaryNodeID: "source", ZFSDataset: "floatlab/demo", ComposeYAML: "name: demo\nservices:\n  app:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        x-fl-snapshots: h/24\n"}); err != nil {
+	if err := cfg.CreateStack(ctx, &config.Stack{ID: "app", Name: "demo", PrimaryNodeID: "source", ZFSDataset: "floatlab/demo", ComposeYAML: "name: demo\nservices:\n  app:\n    image: nginx\n    volumes:\n      - type: bind\n        source: ./data\n        target: /data\n        x-fl-snapshot: h/24\n"}); err != nil {
 		t.Fatal(err)
 	}
 	s := NewServer(&Config{JWTSecret: "test-secret"}, db, cfg, nil, nil, notify.NewBroker(), nil, zap.NewNop())

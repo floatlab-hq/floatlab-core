@@ -112,11 +112,14 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "valid name and source_node_id required")
 		return
 	}
-	for _, id := range []string{req.BackupNodeID, req.DestinationNodeID} {
-		if _, err := s.store.GetNode(r.Context(), id); err != nil {
-			writeError(w, 400, "unknown backup or destination node")
-			return
-		}
+	destination, err := s.store.GetNode(r.Context(), req.DestinationNodeID)
+	if err != nil {
+		writeError(w, 400, "unknown destination node")
+		return
+	}
+	if _, err := s.store.GetNode(r.Context(), req.BackupNodeID); err != nil {
+		writeError(w, 400, "unknown backup node")
+		return
 	}
 	if s.cfg != nil && s.cfg.LocalNodeID != "" && req.DestinationNodeID != s.cfg.LocalNodeID {
 		writeError(w, 409, "restore must be accepted by its destination node")
@@ -129,7 +132,7 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "compose_file must contain the original stack name")
 		return
 	}
-	restored, err := compose.RestoreSource(req.ComposeFile, document.Name, name, req.DestinationNodeID)
+	restored, err := compose.RestoreSource(req.ComposeFile, document.Name, name, destination.Name)
 	if err != nil {
 		writeError(w, 400, err.Error())
 		return

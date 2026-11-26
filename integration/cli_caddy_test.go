@@ -115,7 +115,7 @@ func runCLICaddy(t testT, c *apiClient) {
 		}
 		c.cleanupStack(stackID)
 	})
-	source := caddyCompose(name, poolName, nodes[0].ID, marker)
+	source := caddyCompose(name, poolName, c.nodeName, marker)
 	file := filepath.Join(temporary, "compose.yaml")
 	if err := os.WriteFile(file, []byte(source), 0600); err != nil {
 		t.Fatal(err)
@@ -275,14 +275,12 @@ func caddyCompose(name, pool, node, marker string) string {
 x-fl-network-pool: %s
 x-fl-health-timeout: 90s
 x-fl-stack:
-  schema_version: 1
-  primary_node: %s
+  nodes:
+    %q: {type: primary}
   failover:
     mode: manual
   storage:
     pool: floatlab
-    compression: lz4
-    quota: 1G
 services:
   caddy:
     image: caddy:2-alpine

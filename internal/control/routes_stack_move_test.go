@@ -45,11 +45,22 @@ func TestStackMoveFencesSourceAndResumesAfterLostDestinationReply(t *testing.T) 
 	source, sourceDB := peerWorkloadServer(t, "node-a")
 	destination, destinationDB := peerWorkloadServer(t, "node-b")
 	source.cfg.LabDB, destination.cfg.LabDB = sourceDB, sourceDB
+	for _, server := range []*Server{source, destination} {
+		for id, name := range map[string]string{"node-a": "alpha", "node-b": "beta"} {
+			if err := server.store.CreateNode(ctx, &config.Node{ID: id, Name: name}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	const id = "5afb34d9-7fa4-46a7-a5eb-f4c073cda364"
 	const path = "/api/v1/stacks/" + id
 	const root = "floatlab/web"
 	const data = root + "/data"
 	const project = `name: web
+x-fl-stack:
+  nodes:
+    alpha: {type: primary, snapshots: h/8}
+    beta: {type: secondary, snapshots: h/48}
 services:
   init:
     image: alpine
@@ -64,7 +75,7 @@ services:
 volumes:
   data: {}
 `
-	if err := source.store.CreateStack(ctx, &config.Stack{ID: id, Name: "web", PrimaryNodeID: "node-a", ZFSDataset: root, ComposeYAML: project}); err != nil {
+	if err := source.store.CreateStack(ctx, &config.Stack{ID: id, Name: "web", PrimaryNodeID: "node-a", BackupNodeID: "node-b", ZFSDataset: root, ComposeYAML: project}); err != nil {
 		t.Fatal(err)
 	}
 	if err := source.raft.Apply(run.StackStateChanged{StackID: id, NodeID: "node-a", To: run.StateRunningPrimary, Timestamp: time.Now().UTC()}, time.Second); err != nil {
@@ -217,7 +228,7 @@ volumes:
 		t.Fatalf("original move response could not be replayed: %d %s", replay.Code, replay.Body.String())
 	}
 	targets, err := destination.store.BackupTargets(ctx, id)
-	if err != nil || len(targets) != 1 || targets[0].NodeID != "node-a" || targets[0].SourceNodeID != "node-b" || !targets[0].Enabled {
+	if err != nil || len(targets) != 1 || targets[0].NodeID != "node-a" || targets[0].SourceNodeID != "node-b" || !targets[0].Enabled || targets[0].Origin != "compose" || targets[0].Schedule != "h/8" || targets[0].LocalPolicy != "1h/48" {
 		t.Fatalf("reverse backup target: %+v %v", targets, err)
 	}
 }

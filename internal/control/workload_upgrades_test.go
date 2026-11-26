@@ -129,7 +129,10 @@ func TestWorkloadUpgradeAdmissionSkipsFailedBatchAndAlertsOnDisabledUpdate(t *te
 		t.Fatalf("unexpected upgrade: %+v", payload)
 	}
 
-	source := "x-fl-stack:\n  primary_node: node-a\n  storage: {pool: floatlab}\nservices:\n  web:\n    image: caddy:latest\n    x-fl-auto-upgrade: disabled\n"
+	if err := s.store.CreateNode(ctx, &config.Node{ID: "node-a", Name: "alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	source := "x-fl-stack:\n  nodes: {alpha: {type: primary}}\n  storage: {pool: floatlab}\nservices:\n  web:\n    image: caddy:latest\n    x-fl-auto-upgrade: disabled\n"
 	request, err := json.Marshal(createStackRequest{Name: "new-workload", ComposeFile: source})
 	if err != nil {
 		t.Fatal(err)

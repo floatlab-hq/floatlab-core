@@ -33,6 +33,7 @@ type apiClient struct {
 	vm       *integrationvm.Guest
 	coverage *coverageRun
 	nodeID   string
+	nodeName string
 }
 
 func runContainerManagementAPI(t testT, c *apiClient) {
@@ -170,7 +171,8 @@ func (c *apiClient) waitNodeReady() {
 	c.t.Helper()
 	waitFor(c.t, 2*time.Minute, func() error {
 		var nodes []struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 		}
 		if err := c.doJSON(http.MethodGet, "/api/v1/nodes", c.token, "", nil, &nodes); err != nil {
 			return err
@@ -178,7 +180,7 @@ func (c *apiClient) waitNodeReady() {
 		if len(nodes) != 1 {
 			return fmt.Errorf("expected one installed standalone node, got %d", len(nodes))
 		}
-		c.nodeID = nodes[0].ID
+		c.nodeID, c.nodeName = nodes[0].ID, nodes[0].Name
 		var health struct {
 			Status string `json:"status"`
 		}
@@ -584,7 +586,7 @@ func (c *apiClient) assertComposeUpdate(stackID, stackName, marker string) {
 		c.t.Fatalf("unexpected compose update response: %+v", stack)
 	}
 
-	resp, body, err := c.request(http.MethodPut, "/api/v1/stacks/"+stackID+"/compose", c.token, "bad-compose-"+time.Now().Format("150405000000000"), "application/json", bytes.NewReader(mustJSON(c.t, map[string]string{"compose_file": strings.Replace(updated, "primary_node: "+c.nodeID, "primary_node: other", 1)})))
+	resp, body, err := c.request(http.MethodPut, "/api/v1/stacks/"+stackID+"/compose", c.token, "bad-compose-"+time.Now().Format("150405000000000"), "application/json", bytes.NewReader(mustJSON(c.t, map[string]string{"compose_file": strings.Replace(updated, fmt.Sprintf("%q:", c.nodeName), "other:", 1)})))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -863,15 +865,12 @@ func (c *apiClient) composeFixture(name, marker, image, revision string) string 
 	return fmt.Sprintf(`name: %s
 x-fl-health-timeout: 90s
 x-fl-stack:
-  schema_version: 1
-  primary_node: %s
+  nodes:
+    %q: {type: primary}
   failover:
     mode: manual
   storage:
     pool: floatlab
-    block_size: 32k
-    compression: lz4
-    quota: 1G
 x-fl-alert-rules:
   - name: cpu-high
     metric: container_cpu_percent
@@ -892,8 +891,8 @@ services:
         x-fl-recordsize: 16K
         x-fl-compression: zstd
         x-fl-quota: 128M
-        x-fl-snapshots: 1h/2 1d/2
+        x-fl-snapshot: 1h/2 1d/2
 volumes:
   data: {}
-`, name, c.nodeID, image, marker, revision)
+`, name, c.nodeName, image, marker, revision)
 }

@@ -25,8 +25,9 @@ import (
 )
 
 const validStackCompose = `x-fl-stack:
-  primary_node: node-a
-  secondary_node: node-b
+  nodes:
+    node-a: {type: primary}
+    node-b: {type: secondary}
   storage:
     pool: floatlab
   failover:
@@ -35,7 +36,9 @@ const validStackCompose = `x-fl-stack:
 services: {}`
 
 func TestValidateStackRouteNeedsJWTButNotIdempotencyKey(t *testing.T) {
-	s := &Server{cfg: &Config{JWTSecret: "test-secret", JWTIssuer: "floatlab", JWTAudience: "management"}}
+	database := testDatabase(t, nil, nil)
+	defer database.Close()
+	s := &Server{store: config.NewStore(rqlite.NewClient(database.URL)), cfg: &Config{JWTSecret: "test-secret", JWTIssuer: "floatlab", JWTAudience: "management"}}
 	router := chi.NewRouter()
 	registerStackRoutes(router, s)
 
@@ -68,7 +71,9 @@ func TestValidateStackRejectsEditNodeChange(t *testing.T) {
 }
 
 func TestCreateStackRejectsLegacyMismatch(t *testing.T) {
-	s := &Server{}
+	database := testDatabase(t, nil, nil)
+	defer database.Close()
+	s := &Server{store: config.NewStore(rqlite.NewClient(database.URL))}
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"name":"demo","primary_node":"other-node","compose_file":`+jsonString(validStackCompose)+`}`))
 	response := httptest.NewRecorder()
 	s.handleCreateStack(response, request)
@@ -161,7 +166,12 @@ func testDatabase(t *testing.T, row []interface{}, executePayload *string) *http
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/db/query") {
 			values := [][]interface{}{}
-			if row != nil {
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), "FROM nodes ORDER BY name") {
+				for _, name := range []string{"node-a", "node-b", "node-c"} {
+					values = append(values, []interface{}{name, "", name, "[]", "", "", name, "", "floatlab"})
+				}
+			} else if row != nil {
 				values = append(values, row)
 			}
 			writeTestJSON(t, w, map[string]interface{}{"results": []interface{}{map[string]interface{}{"values": values}}})

@@ -24,23 +24,19 @@ type NodeAddress struct {
 }
 
 type Stack struct {
-	ID                  string    `json:"id"`
-	Name                string    `json:"name"`
-	Icon                string    `json:"icon,omitempty"`
-	PrimaryNodeID       string    `json:"primary_node_id"`
-	BackupNodeID        string    `json:"backup_node_id,omitempty"`
-	ComposeYAML         string    `json:"compose_yaml"`
-	ComposeFile         bool      `json:"-"`
-	ZFSDataset          string    `json:"zfs_dataset"`
-	SnapshotSchedule    string    `json:"snapshot_schedule,omitempty"`
-	ReplicationSchedule string    `json:"replication_schedule,omitempty"`
-	BackupSchedule      string    `json:"backup_schedule,omitempty"`
-	BackupTarget        string    `json:"backup_target,omitempty"`
-	FailoverMode        string    `json:"failover_mode,omitempty"`      // "manual" | "auto"
-	AutoTriggerAfter    string    `json:"auto_trigger_after,omitempty"` // e.g. "120s"
-	State               string    `json:"state,omitempty"`              // runtime FSM state (not persisted)
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	Name             string    `json:"name"`
+	Icon             string    `json:"icon,omitempty"`
+	PrimaryNodeID    string    `json:"primary_node_id"`
+	BackupNodeID     string    `json:"backup_node_id,omitempty"`
+	ComposeYAML      string    `json:"compose_yaml"`
+	ComposeFile      bool      `json:"-"`
+	ZFSDataset       string    `json:"zfs_dataset"`
+	FailoverMode     string    `json:"failover_mode,omitempty"`      // "manual" | "auto"
+	AutoTriggerAfter string    `json:"auto_trigger_after,omitempty"` // e.g. "120s"
+	State            string    `json:"state,omitempty"`              // runtime FSM state (not persisted)
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 type Network struct {

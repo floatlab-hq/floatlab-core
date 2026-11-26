@@ -1,7 +1,6 @@
 package control
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -10,9 +9,8 @@ import (
 )
 
 func TestValidateComposeCanonicalizesAndChecksLifecycle(t *testing.T) {
-	request := httptest.NewRequest("POST", "/", nil)
-	canonical, parsed, err := validateCompose(request, `x-fl-stack:
-  primary_node: node-a
+	canonical, parsed, err := validateCompose(`x-fl-stack:
+  nodes: {node-a: {type: primary}}
   storage:
     pool: floatlab
   failover:
@@ -21,7 +19,7 @@ services: {}`, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Extension.PrimaryNode != "node-a" || !strings.Contains(canonical, "name: demo") {
+	if parsed.Extension.NodeName("primary") != "node-a" || !strings.Contains(canonical, "name: demo") {
 		t.Fatalf("unexpected validation result: %#v\n%s", parsed.Extension, canonical)
 	}
 }
