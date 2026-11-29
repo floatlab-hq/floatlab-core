@@ -55,7 +55,7 @@ x-casaos: {title: Community}
 		t.Fatalf("unexpected community app: %+v", other)
 	}
 	communityTemplate, err := os.ReadFile(filepath.Join(output, index.Apps[1].Compose))
-	if err != nil || strings.Contains(string(communityTemplate), "labels:") {
+	if err != nil || !strings.Contains(string(communityTemplate), "homepage.name: Example") || !strings.Contains(string(communityTemplate), "glance.name: Example") {
 		t.Fatalf("unexpected community template: %v\n%s", err, communityTemplate)
 	}
 	template, err := os.ReadFile(filepath.Join(output, app.Compose))

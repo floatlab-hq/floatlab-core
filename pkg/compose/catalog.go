@@ -113,7 +113,13 @@ func sanitizeCatalogDocument(name string, source []byte, preserveMetadata bool) 
 		return nil, err
 	}
 	for _, name := range slices.Sorted(maps.Keys(spec.Project.Services)) {
-		for _, port := range spec.Project.Services[name].Ports {
+		service := spec.Project.Services[name]
+		for _, label := range slices.Sorted(maps.Keys(service.Labels)) {
+			if strings.HasPrefix(label, "com.docker.compose.") || strings.HasPrefix(label, "com.floatlab.") {
+				return nil, fmt.Errorf("services.%s.labels: reserved label %q", name, label)
+			}
+		}
+		for _, port := range service.Ports {
 			if port.HostIP != "" {
 				return nil, fmt.Errorf("services.%s.ports: host IP bindings are unsupported", name)
 			}
@@ -178,17 +184,7 @@ func sanitizeCatalogService(name string, service, namedVolumes map[string]any, v
 	if service["network_mode"] == "bridge" {
 		delete(service, "network_mode")
 	}
-	if labels, ok := service["labels"].(map[string]any); ok {
-		for label := range labels {
-			if strings.HasPrefix(label, "homepage.") || strings.HasPrefix(label, "glance.") {
-				delete(labels, label)
-			}
-		}
-		if len(labels) == 0 {
-			delete(service, "labels")
-		}
-	}
-	if err := catalogFields(service, "image command entrypoint environment ports expose volumes depends_on healthcheck restart init read_only shm_size user working_dir stop_grace_period stop_signal deploy x-casaos"); err != nil {
+	if err := catalogFields(service, "image command entrypoint environment labels ports expose volumes depends_on healthcheck restart init read_only shm_size user working_dir stop_grace_period stop_signal deploy x-casaos"); err != nil {
 		return err
 	}
 	image, _ := service["image"].(string)

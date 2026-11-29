@@ -22,6 +22,7 @@ services:
     container_name: example-web
     network_mode: bridge
     shm_size: 1gb
+    labels: {homepage.name: Example, traefik.enable: true}
     ports: ["8080:80"]
     depends_on: [db]
     environment: {TZ: Etc/UTC}
@@ -39,6 +40,7 @@ services:
     image: postgres:17
     container_name: example-db
     shm_size: 268435456
+    labels: [glance.name=Database, example.enabled]
     volumes:
       - {type: volume, source: db-data, target: /var/lib/postgresql/data}
 volumes:
@@ -74,6 +76,9 @@ volumes:
 		if len(app.Volumes) != 5 || len(spec.Mounts) != 5 || !app.Volumes[2].ReadOnly || !spec.HasPorts {
 			t.Fatalf("unexpected lifecycle settings: %+v", spec)
 		}
+		if app.Labels["homepage.name"] != "Example" || app.Labels["traefik.enable"] != "true" || spec.Project.Services["db"].Labels["glance.name"] != "Database" {
+			t.Fatalf("service labels did not survive: app=%+v db=%+v", app.Labels, spec.Project.Services["db"].Labels)
+		}
 		seen := map[string]bool{}
 		for _, service := range spec.Project.Services {
 			for _, mount := range service.Volumes {
@@ -101,7 +106,9 @@ volumes:
 		{name: "include", root: "include: [/other/compose.yml]\n", reason: "include"},
 		{name: "extends", service: "    extends: {file: /other/compose.yml, service: app}\n", reason: "extends"},
 		{name: "env file", service: "    env_file: [/other/env]\n", reason: "env_file"},
-		{name: "runtime labels", service: "    labels: {homepage.name: Sample, traefik.enable: true}\n", reason: "labels"},
+		{name: "reserved Compose label", service: "    labels: {com.docker.compose.project: system}\n", reason: "reserved label"},
+		{name: "reserved FloatLab label", service: "    labels: [com.floatlab.stack_id=system]\n", reason: "reserved label"},
+		{name: "label file", service: "    label_file: [/other/labels]\n", reason: "label_file"},
 		{name: "unknown extensions", root: "x-fl-stack: {}\n", reason: "x-fl-stack"},
 		{name: "implicit environment", service: "    environment: [SECRET]\n", reason: "explicit value"},
 		{name: "interpolation", service: "    command: '${COMMAND}'\n", reason: "interpolation"},
