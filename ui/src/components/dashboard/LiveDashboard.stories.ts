@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import LiveDashboard from './LiveDashboard.vue'
 import { fixtureApi, interactiveFixtureApi, stack, node, failoverTarget, failoverPoint } from '../../dashboard/live-fixtures'
-import { userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { Operation } from '@floatlab/client'
 const args = { api: interactiveFixtureApi() }
 const meta: Meta<typeof LiveDashboard> = { title: '2. Pattern/Live Dashboard', component: LiveDashboard, args, parameters: { layout: 'fullscreen', docs: { description: { component: 'Routine lifecycle, sync, snapshot, and backup actions execute directly from their controls. Requests disable duplicate actions while pending, errors appear inline, and the command palette draft is preserved.' } } }, render: args => ({ components: { LiveDashboard }, setup: () => ({ args }), template: '<LiveDashboard v-bind="args" />' }) }
@@ -21,6 +21,18 @@ export const PaletteInContext: StoryObj<typeof meta> = {
 }
 export const Empty: StoryObj<typeof meta> = { args: { api: interactiveFixtureApi([]) } }
 export const Running: StoryObj<typeof meta> = { args: { api: interactiveFixtureApi([stack]) } }
+export const NodeDetailOpen: StoryObj<typeof meta> = {
+  args: { api: interactiveFixtureApi([stack]) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Inspect lab-alpha' }))
+    await canvas.findByRole('tab', { name: 'Overview' })
+    const main = canvasElement.querySelector<HTMLElement>('.split-main')!
+    if (main.getClientRects().length) {
+      await waitFor(() => expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth))
+    }
+  },
+}
 export const AddApp: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([]) },
   play: async ({ canvasElement }) => {

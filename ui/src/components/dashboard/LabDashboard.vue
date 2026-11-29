@@ -82,8 +82,8 @@ const commands = [
 .lab-dashboard { container-type: inline-size; }
 .lab-dashboard.embedded { padding: 0; min-height: 0; }
 .dashboard-heading-area { position: relative; }
-.dashboard-directories { display: grid; gap: var(--space-section); }
-.dashboard-section-heading { display: flex; align-items: center; gap: 8px; min-height: var(--height-control); }
+.dashboard-directories { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-section); }
+.dashboard-section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--height-control); }
 .dashboard-section-heading h1, .dashboard-section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-heading); font-weight: var(--weight-ui); line-height: var(--line-heading); }
 .dashboard-section-heading svg { color: var(--omarchy-accent); }
 .section-action, .filter-action { margin-left: auto; }
