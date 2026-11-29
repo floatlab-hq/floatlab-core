@@ -5,6 +5,9 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/floatlab/floatlab-core/pkg/stats"
+	"go.uber.org/zap"
 )
 
 func (s *Server) superviseTelemetry(ctx context.Context) {
@@ -33,8 +36,15 @@ func (s *Server) superviseTelemetry(ctx context.Context) {
 			go func() {
 				defer close(done)
 				var wg sync.WaitGroup
-				wg.Add(1)
+				wg.Add(2)
 				go func() { defer wg.Done(); s.forwardJournal(child) }()
+				go func() {
+					defer wg.Done()
+					client := stats.NewClient(telemetryEnv("FLOATLAB_VMETRICS_URL", "http://127.0.0.1:8428"))
+					client.ForwardHost(child, telemetryEnv("FLOATLAB_NODE_ID", "node1"), func(err error) {
+						s.log.Warn("host system metrics unavailable", zap.Error(err))
+					})
+				}()
 				if s.dispatcher.docker != nil {
 					wg.Add(1)
 					go func() {

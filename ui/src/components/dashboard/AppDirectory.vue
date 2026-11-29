@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Container } from '@floatlab/client'
 import { IconArrowDown, IconArrowUp, IconChevronDown, IconBox, IconDotsVertical } from '@tabler/icons-vue'
+import { formatStorage } from '../../dashboard/format-storage'
 import type { DirectoryApp } from '../../dashboard/types'
 import UiButton from '../UiButton.vue'
 import UiDropdown from '../UiDropdown.vue'
@@ -37,16 +38,6 @@ const sortedApps = computed(() => [...props.apps].sort((a, b) => {
   const comparison = textColumns.includes(sortBy.value) ? av.localeCompare(bv, undefined, { numeric: sortBy.value !== 'App' }) : order.indexOf(av) - order.indexOf(bv)
   return (descending.value ? -comparison : comparison) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
 }))
-const storageUnits = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB']
-const storageNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
-function formatStorage(bytes: number) {
-  let unit = 0
-  while (bytes >= 1024 && unit < storageUnits.length - 1) {
-    bytes /= 1024
-    unit++
-  }
-  return `${storageNumber.format(bytes)} ${storageUnits[unit]}`
-}
 function sort(column: Column) {
   descending.value = sortBy.value === column ? !descending.value : false
   sortBy.value = column

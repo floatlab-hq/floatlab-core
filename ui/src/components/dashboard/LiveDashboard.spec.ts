@@ -394,6 +394,34 @@ describe('Live dashboard', () => {
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
     expect(wrapper.find('[aria-label="lab-alpha"]').exists()).toBe(false)
   })
+  it('shows node pool capacity even when the storage metrics series is empty', async () => {
+    const fixture = fixtureApi()
+    const poolPath = `/storage/pools/${node.id}/${node.zfs_pool}`
+    const datasetsPath = `/storage/datasets?node_id=${node.id}`
+    const dataset = { name: 'floatlab/plex/data', pool: node.zfs_pool, node_id: node.id, used_bytes: 2 ** 30, avail_bytes: 4 * 2 ** 30, quota_bytes: 5 * 2 ** 30, mountpoint: '/floatlab/plex/data' }
+    const request = vi.fn(async (path: string) => {
+      if (path === poolPath) return { name: node.zfs_pool, state: 'ONLINE', size_bytes: 32 * 2 ** 30, alloc_bytes: 2 * 2 ** 30, free_bytes: 30 * 2 ** 30 }
+      if (path === datasetsPath) return [dataset, { ...dataset, name: 'floatlab/other/data', node_id: 'other-node' }]
+      return fixture.request(path)
+    })
+    const wrapper = mount(LiveDashboard, { props: { api: { ...fixture, request } } })
+    await flushPromises()
+    await wrapper.get('[aria-label="Inspect lab-alpha"]').trigger('click')
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Storage')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="tabpanel"]').text()).toContain('32 GiB')
+    expect(wrapper.get('[role="tabpanel"]').text()).toContain('2 GiB')
+    expect(wrapper.get('[role="tabpanel"]').text()).toContain('30 GiB')
+    expect(wrapper.get('[role="tabpanel"]').text()).toContain('ONLINE')
+    const rows = wrapper.findAll('details.dataset-row')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.attributes('open')).toBeUndefined()
+    expect(rows[0]!.get('summary').text()).toContain('floatlab/plex/data')
+    expect(rows[0]!.get('dl').text()).toContain('5 GiB')
+    expect(rows[0]!.get('dl').text()).toContain('/floatlab/plex/data')
+    expect(request).toHaveBeenCalledWith(datasetsPath)
+    expect(request).toHaveBeenCalledWith(poolPath)
+  })
   it('keeps the dashboard available when metrics fail', async () => {
     const api = fixtureApi()
     api.getNodeStats = vi.fn().mockRejectedValue(new ApiError('Metrics down', 503))

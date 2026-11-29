@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
 import type { StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
 import { appItem, auditEvent, hostItem, labEvent, latest } from '../../dashboard/live'
+import type { PoolSummary, StorageDataset } from '../../dashboard/types'
 import { protectionStatus } from '../../dashboard/protection'
 import UiPlateCard from '../UiPlateCard.vue'
 import UiButton from '../UiButton.vue'
@@ -195,6 +196,22 @@ async function refresh() {
   const id = selected.value
   if (active && selectedNode.value) await read('Host logs', props.api.getNodeLogs(id), value => { logs.value[id] = value })
   if (active) loading.value = false
+}
+async function loadPool(node: Node) {
+  if (!props.api.request || !node.zfs_pool) return
+  const path = `/storage/pools/${encodeURIComponent(node.id)}/${encodeURIComponent(node.zfs_pool)}`
+  let pool: PoolSummary | undefined
+  await read(undefined, props.api.request(path) as Promise<PoolSummary>, value => { pool = value })
+  return pool
+}
+async function loadDatasets(node: Node) {
+  if (!props.api.request || !node.zfs_pool) return
+  const path = `/storage/datasets?node_id=${encodeURIComponent(node.id)}`
+  let datasets: StorageDataset[] | undefined
+  await read(undefined, props.api.request(path) as Promise<StorageDataset[]>, value => {
+    datasets = value.filter(dataset => dataset.node_id === node.id && dataset.pool === node.zfs_pool)
+  })
+  return datasets
 }
 async function inspect(id: string) {
   origin = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
@@ -461,7 +478,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
           <p v-if="!protection[selectedStack.id]?.jobs.length">No replication jobs</p>
           <ul class="replication-history"><li v-for="job in protection[selectedStack.id]?.jobs" :key="String(job.id)"><UiPlateCard kind="replication" :label="String(job.state)" :busy="['running', 'idle', 'pending'].includes(String(job.state))" :detail="String(job.error || job.started_at || job.created_at || '')" disabled /><span>{{ job.dataset }} → {{ nodes.find(node => node.id === job.dest_node_id)?.name ?? job.dest_node_id }}</span><p v-if="job.error" role="alert">{{ job.error }}</p></li></ul>
         </DetailPanel>
-        <LiveHostDetail v-if="selectedNode" :key="selectedNode.id" :node="selectedNode" :apps="selectedApps" :storage="storage[selected]" :logs="logs[selected]" :loading="loading" @close="close" />
+        <LiveHostDetail v-if="selectedNode" :key="selectedNode.id" :node="selectedNode" :apps="selectedApps" :load-pool="loadPool" :load-datasets="loadDatasets" :stats="stats[selected]" :logs="logs[selected]" :loading="loading" @close="close" />
         <ApplianceUpdates v-if="selectedNode && updateApi" :key="selectedNode.id + '-updates'" :api="updateApi" :node-id="selectedNode.id" />
       </template>
       <template #footer-actions><div class="dashboard-controls"><span v-if="raft?.dev_mode" role="status">Development mode</span></div></template>

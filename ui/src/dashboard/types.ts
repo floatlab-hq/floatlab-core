@@ -58,3 +58,8 @@ export interface LabEvent {
   source: string
   message: string
 }
+
+export type PoolSummary = Pick<import('@floatlab/client').components['schemas']['ZfsPool'],
+  'name' | 'state' | 'size_bytes' | 'alloc_bytes' | 'free_bytes'>
+
+export type StorageDataset = import('@floatlab/client').components['schemas']['ZfsDataset']

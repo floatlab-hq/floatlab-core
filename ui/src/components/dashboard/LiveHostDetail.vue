@@ -1,15 +1,87 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import type { Node, LogLine, StorageStats } from '@floatlab/client'
-import type { DirectoryApp } from '../../dashboard/types'
+import { computed, ref, useId, watch } from 'vue'
+import type { Node, LogLine, NodeStats, components } from '@floatlab/client'
+import { latest, percentage } from '../../dashboard/live'
+import { formatStorage } from '../../dashboard/format-storage'
+import type { DirectoryApp, PoolSummary, StorageDataset } from '../../dashboard/types'
 import DetailPanel from '../DetailPanel.vue'
 import UiTabs from '../UiTabs.vue'
 import AppDirectory from './AppDirectory.vue'
 import UiNodePlate from './UiNodePlate.vue'
-defineProps<{ node: Node; apps: DirectoryApp[]; storage?: StorageStats; logs?: LogLine[]; loading?: boolean }>()
+const props = defineProps<{
+  node: Node
+  apps: DirectoryApp[]
+  loadDatasets?: (node: Node) => Promise<StorageDataset[] | undefined>
+  loadPool?: (node: Node) => Promise<PoolSummary | undefined>
+  stats?: NodeStats
+  logs?: LogLine[]
+  loading?: boolean
+}>()
 defineEmits<{ close: [] }>()
 const tab = ref('overview')
-const tabs = ['overview', 'apps', 'storage', 'logs'].map(id => ({ id, label: id[0]!.toUpperCase() + id.slice(1) }))
+const tabs = ['overview', 'apps', 'storage', 'logs', 'metrics'].map(id => ({ id, label: id[0]!.toUpperCase() + id.slice(1) }))
+const pool = ref<PoolSummary>()
+const poolLoading = ref(false)
+watch(tab, async active => {
+  if (active !== 'storage' || !props.loadPool || poolLoading.value) return
+  poolLoading.value = true
+  try {
+    pool.value = await props.loadPool(props.node)
+  } catch {
+    pool.value = undefined
+  } finally {
+    poolLoading.value = false
+  }
+})
+const datasetGroup = useId()
+const datasets = ref<StorageDataset[]>()
+const datasetsLoading = ref(false)
+watch(tab, async active => {
+  if (active !== 'storage' || !props.loadDatasets || datasetsLoading.value) return
+  datasetsLoading.value = true
+  try {
+    datasets.value = await props.loadDatasets(props.node)
+  } catch {
+    datasets.value = undefined
+  } finally {
+    datasetsLoading.value = false
+  }
+})
+type MetricPoint = components['schemas']['MetricPoint']
+const metrics = computed(() => {
+  const series = props.stats?.series
+  if (!series) return []
+  const cpu = latest(series.cpu_usage_percent)
+  const used = latest(series.memory_used_bytes)
+  const total = latest(series.memory_total_bytes)
+  const capacity = new Map(series.memory_total_bytes?.points.map(point => [point.ts, point.value]))
+  const memoryPoints = (series.memory_used_bytes?.points ?? []).flatMap(({ ts, value }) => {
+    const usedPercent = percentage(value, capacity.get(ts))
+    return usedPercent === undefined ? [] : [{ ts, value: usedPercent }]
+  })
+  const result = []
+  if (cpu !== undefined) result.push({
+    label: 'CPU usage', summary: `${cpu.toFixed(1)}%`, trend: metricTrend(series.cpu_usage_percent?.points ?? []),
+  })
+  if (used !== undefined) result.push({
+    label: 'Memory used',
+    summary: total === undefined ? formatStorage(used) : `${formatStorage(used)} / ${formatStorage(total)}`,
+    trend: metricTrend(memoryPoints),
+  })
+  return result
+})
+const timeLabel = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+function metricTrend(points: MetricPoint[]) {
+  const samples = points.filter(point => Number.isFinite(point.value) && Number.isFinite(point.ts))
+  const start = samples[0]?.ts
+  const end = samples.at(-1)?.ts
+  if (start === undefined || end === undefined || start >= end) return
+  return {
+    points: samples.map(({ ts, value }) => `${(ts - start) / (end - start) * 320},${100 - Math.max(0, Math.min(100, value))}`).join(' '),
+    start: timeLabel.format(start),
+    end: timeLabel.format(end),
+  }
+}
 </script>
 <template>
   <DetailPanel :title="node.name" @close="$emit('close')">
@@ -23,9 +95,49 @@ const tabs = ['overview', 'apps', 'storage', 'logs'].map(id => ({ id, label: id[
         </dl>
         <AppDirectory v-else-if="active === 'apps'" :apps="apps" readonly />
         <template v-else-if="active === 'storage'">
-          <h2>{{ node.zfs_pool }}</h2>
-          <dl v-if="storage"><template v-for="(series, name) in storage.series" :key="name"><dt>{{ name }}</dt><dd>{{ series?.points.at(-1)?.value ?? '—' }}</dd></template></dl>
-          <p v-else>{{ loading ? 'Loading storage…' : 'Storage metrics unavailable' }}</p>
+          <h2>{{ pool?.name || node.zfs_pool || 'ZFS pool' }}</h2>
+          <dl v-if="pool">
+            <dt>Health</dt><dd>{{ pool.state }}</dd>
+            <dt>Capacity</dt><dd>{{ formatStorage(pool.size_bytes) }}</dd>
+            <dt>Used</dt><dd>{{ formatStorage(pool.alloc_bytes) }}</dd>
+            <dt>Free</dt><dd>{{ formatStorage(pool.free_bytes) }}</dd>
+          </dl>
+          <p v-else-if="poolLoading" role="status">Loading storage…</p>
+          <p v-else>Storage metrics unavailable</p>
+          <section aria-label="Datasets">
+            <h3>Datasets</h3>
+            <p v-if="datasetsLoading" role="status">Loading datasets…</p>
+            <p v-else-if="!datasets">Dataset inventory unavailable</p>
+            <p v-else-if="!datasets.length">No managed datasets on this pool.</p>
+            <details v-for="dataset in datasets" :key="dataset.name" :name="datasetGroup" class="dataset-row">
+              <summary>
+                <span>{{ dataset.name }}</span>
+                <small>{{ formatStorage(dataset.used_bytes) }} used</small>
+              </summary>
+              <dl>
+                <dt>Used</dt><dd>{{ formatStorage(dataset.used_bytes) }}</dd>
+                <dt>Available</dt><dd>{{ formatStorage(dataset.avail_bytes) }}</dd>
+                <dt v-if="dataset.quota_bytes != null">Quota</dt><dd v-if="dataset.quota_bytes != null">{{ formatStorage(dataset.quota_bytes) }}</dd>
+                <dt v-if="dataset.mountpoint">Mount point</dt><dd v-if="dataset.mountpoint">{{ dataset.mountpoint }}</dd>
+              </dl>
+            </details>
+          </section>
+        </template>
+        <template v-else-if="active === 'metrics'">
+          <p v-if="!metrics.length">{{ loading ? 'Loading metrics…' : 'No node metrics available' }}</p>
+          <template v-else>
+            <p>Last hour</p>
+            <figure v-for="metric in metrics" :key="metric.label" class="node-metric">
+              <figcaption><strong>{{ metric.label }}</strong><span>{{ metric.summary }}</span></figcaption>
+              <template v-if="metric.trend">
+                <svg viewBox="0 0 320 100" preserveAspectRatio="none" role="img" :aria-label="`${metric.label} history over the last hour`">
+                  <polyline :points="metric.trend.points" />
+                </svg>
+                <div class="metric-time"><span>{{ metric.trend.start }}</span><span>{{ metric.trend.end }}</span></div>
+              </template>
+              <p v-else>Not enough samples for a trend.</p>
+            </figure>
+          </template>
         </template>
         <template v-else>
           <pre v-if="logs?.length">{{ logs.map(line => `${line.ts} ${line.stream}: ${line.msg}`).join('\n') }}</pre>
@@ -38,4 +150,13 @@ const tabs = ['overview', 'apps', 'storage', 'logs'].map(id => ({ id, label: id[
 <style scoped>
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
 dd { margin: 0; } pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dataset-row { margin-block: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-default); }
+.dataset-row summary { cursor: pointer; overflow-wrap: anywhere; }
+.dataset-row summary small { margin-inline-start: var(--space-2); color: var(--text-secondary); white-space: nowrap; }
+.dataset-row dl { margin-bottom: 0; }
+.node-metric { margin: var(--space-3) 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); }
+.node-metric figcaption, .metric-time { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
+.metric-time { color: var(--text-secondary); font-size: var(--text-meta); }
+.node-metric svg { display: block; width: 100%; height: 64px; margin-top: var(--space-3); background: var(--surface-recessed); }
+.node-metric polyline { fill: none; stroke: var(--omarchy-accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 </style>
