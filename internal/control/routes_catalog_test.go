@@ -19,8 +19,12 @@ type catalogTransport func(*http.Request) (*http.Response, error)
 func (f catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
-	const source = "services:\n  app:\n    image: nginx:1.28\n    volumes: [/DATA/app:/data]\n"
-	const index = `{"apps":[{"id":"test-app","compose":"apps/test-app/docker-compose.yml"},{"id":"unsafe","compose":"apps/unsafe/docker-compose.yml"}]}`
+	const source = "services:\n  app:\n    image: nginx:1.28\n    volumes: [/DATA/app:/data]\nx-casaos: {title: Test App}\n"
+	const index = `{"apps":[
+		{"id":"test-app","compose":"apps/test-app/docker-compose.yml","title":"Test App","description":"Example description","tagline":"Example tagline","category":"Utilities","icon":"https://cdn.jsdelivr.net/gh/example/apps@commit/Apps/Test/icon.svg"},
+		{"id":"unsafe","compose":"apps/unsafe/docker-compose.yml","icon":"https://other.example/icon.svg"},
+		{"id":"legacy","compose":"apps/legacy/docker-compose.yml"}
+	]}`
 	repo := appCatalog{baseURL: "https://catalog.example/", client: &http.Client{Transport: catalogTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "catalog.example" || r.Header.Get("Authorization") != "" {
 			t.Errorf("unexpected catalog request: %s", r.URL)
@@ -60,8 +64,12 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	}
 
 	response := peerRequest(t, front, http.MethodGet, "/api/v1/app-catalog", "")
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "test-app") {
+	var listed []catalogApp
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &listed) != nil || len(listed) != 3 {
 		t.Fatalf("catalog listing: %d %s", response.Code, response.Body.String())
+	}
+	if got := listed[0]; got.ID != "test-app" || got.Title != "Test App" || got.Description != "Example description" || got.Tagline != "Example tagline" || got.Category != "Utilities" || !strings.HasSuffix(got.Icon, "/icon.svg") || listed[1].Icon != "" || listed[2].Title != "" {
+		t.Fatalf("unexpected catalog metadata: %+v", listed)
 	}
 
 	path := "/api/v1/app-catalog/test-app/node-b/start"
@@ -76,7 +84,7 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	}
 	id := result["stack_id"]
 	stack, err := owner.store.GetStack(t.Context(), id)
-	if err != nil || stack.Name != "my-test-app" || stack.PrimaryNodeID != "node-b" || !strings.Contains(stack.ComposeYAML, "source: ./vol-app-") {
+	if err != nil || stack.Name != "my-test-app" || stack.PrimaryNodeID != "node-b" || !strings.Contains(stack.ComposeYAML, "./nginx-data:/data") || strings.Contains(stack.ComposeYAML, "x-casaos") {
 		t.Fatalf("unexpected stack: %+v %v", stack, err)
 	}
 	parsed, err := compose.ParseAndValidate(t.Context(), stack.ComposeYAML, stack.Name)

@@ -1,9 +1,9 @@
 package compose
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -11,14 +11,38 @@ import (
 )
 
 var catalogVolumeKey = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
-var catalogVolumeName = regexp.MustCompile(`^vol-[a-z0-9][a-z0-9-]{0,62}-[a-f0-9]{16}$`)
+var catalogVolumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,199}$`)
 
 type catalogVolume struct {
 	kind, source, target string
 	readOnly             bool
 }
 
-func sanitizeCatalogVolume(service string, raw any, namedVolumes map[string]any, volumes map[string]string) (map[string]any, error) {
+type catalogVolumeNames struct {
+	bySource        map[string]string
+	usedDirectories map[string]bool
+}
+
+func checkCatalogDockerSockets(services map[string]any) error {
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		service, _ := services[name].(map[string]any)
+		mounts, _ := service["volumes"].([]any)
+		for i, raw := range mounts {
+			mount, err := parseCatalogVolume(raw)
+			if err == nil && (dockerSocketPath(mount.target) || (mount.kind == "bind" && dockerSocketPath(mount.source))) {
+				return fmt.Errorf("services.%s.volumes[%d]: Docker socket mounts are unsupported", name, i)
+			}
+		}
+	}
+	return nil
+}
+
+func dockerSocketPath(value string) bool {
+	name := strings.ToLower(path.Base(path.Clean(value)))
+	return name == "docker.sock" || name == "docker.sock.raw"
+}
+
+func sanitizeCatalogVolume(service, image string, raw any, namedVolumes map[string]any, volumes catalogVolumeNames) (*catalogVolume, error) {
 	volume, err := parseCatalogVolume(raw)
 	if err != nil {
 		return nil, err
@@ -31,17 +55,15 @@ func sanitizeCatalogVolume(service string, raw any, namedVolumes map[string]any,
 		return nil, errors.New("system and socket mount targets are unsupported")
 	}
 
-	var identity, label, local string
+	var identity, preferred string
 	switch {
 	case volume.kind == "volume" && volume.source == "":
 		identity = "anonymous:" + service + ":" + target
-		label = path.Base(target)
 	case volume.kind == "volume":
 		if _, declared := namedVolumes[volume.source]; !declared {
 			return nil, errors.New("named volume must have an empty local declaration")
 		}
 		identity = "named:" + volume.source
-		label = volume.source
 	default:
 		source := catalogAppDataPath(volume.source)
 		if (!path.IsAbs(source) && !strings.HasPrefix(source, "./")) || invalidCatalogPath(source) {
@@ -52,31 +74,53 @@ func sanitizeCatalogVolume(service string, raw any, namedVolumes map[string]any,
 			return nil, errors.New("system and socket bind sources are unsupported")
 		}
 		if strings.HasPrefix(source, "./") && catalogVolumeName.MatchString(clean) {
-			local = clean
+			preferred = clean
 		}
 		identity = "bind:" + clean
-		label = path.Base(clean)
 	}
-	if local == "" {
-		slug, err := Slug(label)
-		if err != nil {
-			slug = "data"
+	if preferred == "" {
+		preferred = catalogMountLabel(image, "app") + "-" + catalogMountLabel(path.Base(target), "data")
+	}
+	return &catalogVolume{kind: "bind", source: "./" + volumes.directory(identity, preferred), target: target, readOnly: volume.readOnly}, nil
+}
+
+func (volume catalogVolume) composeBind() any {
+	if !strings.Contains(volume.target, ":") {
+		mount := volume.source + ":" + volume.target
+		if volume.readOnly {
+			mount += ":ro"
 		}
-		digest := sha256.Sum256([]byte(identity))
-		local = fmt.Sprintf("vol-%s-%x", slug, digest[:8])
+		return mount
 	}
-	if previous, found := volumes[local]; found && previous != identity {
-		return nil, errors.New("mount sources resolve to the same project directory")
-	}
-	volumes[local] = identity
 	result := map[string]any{
-		"type": "bind", "source": "./" + local, "target": target,
+		"type": "bind", "source": volume.source, "target": volume.target,
 		"bind": map[string]any{"create_host_path": true},
 	}
 	if volume.readOnly {
 		result["read_only"] = true
 	}
-	return result, nil
+	return result
+}
+
+func catalogMountLabel(value, fallback string) string {
+	label, err := Slug(value)
+	if err != nil {
+		return fallback
+	}
+	return label
+}
+
+func (volumes catalogVolumeNames) directory(identity, preferred string) string {
+	if local := volumes.bySource[identity]; local != "" {
+		return local
+	}
+	local := preferred
+	for suffix := 2; volumes.usedDirectories[local]; suffix++ {
+		local = fmt.Sprintf("%s-%d", preferred, suffix)
+	}
+	volumes.bySource[identity] = local
+	volumes.usedDirectories[local] = true
+	return local
 }
 
 func parseCatalogVolume(raw any) (catalogVolume, error) {

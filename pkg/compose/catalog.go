@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -24,14 +25,23 @@ var ErrIncompatibleCatalogCompose = errors.New("incompatible catalog Compose")
 // workload name. Incompatible input returns no output and an error wrapping
 // ErrIncompatibleCatalogCompose.
 func SanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
-	result, err := sanitizeCatalogCompose(name, source)
+	return sanitizeCatalogCompose(name, source, false)
+}
+
+// SanitizeCatalogTemplate prepares a published template with its CasaOS metadata.
+func SanitizeCatalogTemplate(name string, source []byte) ([]byte, error) {
+	return sanitizeCatalogCompose(name, source, true)
+}
+
+func sanitizeCatalogCompose(name string, source []byte, preserveMetadata bool) ([]byte, error) {
+	result, err := sanitizeCatalogDocument(name, source, preserveMetadata)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrIncompatibleCatalogCompose, err)
 	}
 	return result, nil
 }
 
-func sanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
+func sanitizeCatalogDocument(name string, source []byte, preserveMetadata bool) ([]byte, error) {
 	if len(source) > MaxCatalogComposeSize {
 		return nil, errors.New("template exceeds 1 MiB")
 	}
@@ -54,6 +64,13 @@ func sanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
 	if err := doc.Decode(&root); err != nil {
 		return nil, errors.New("expected a Compose mapping")
 	}
+	services, err := catalogMapping(root, "services")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkCatalogDockerSockets(services); err != nil {
+		return nil, err
+	}
 	if err := catalogFields(root, "name version services volumes x-casaos"); err != nil {
 		return nil, err
 	}
@@ -68,25 +85,26 @@ func sanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
 			return nil, fmt.Errorf("volumes.%s: expected an empty local volume declaration", key)
 		}
 	}
-	services, err := catalogMapping(root, "services")
-	if err != nil {
-		return nil, err
-	}
 	if len(services) == 0 {
 		return nil, errors.New("services: expected at least one service")
 	}
-	volumes := make(map[string]string)
+	volumes := catalogVolumeNames{bySource: make(map[string]string), usedDirectories: make(map[string]bool)}
+	serviceMetadata := make(map[string]any)
 	for _, key := range slices.Sorted(maps.Keys(services)) {
 		service, ok := services[key].(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("services.%s: expected a mapping", key)
+		}
+		if metadata, ok := service["x-casaos"]; preserveMetadata && ok {
+			serviceMetadata[key] = metadata
 		}
 		if err := sanitizeCatalogService(key, service, namedVolumes, volumes); err != nil {
 			return nil, fmt.Errorf("services.%s: %w", key, err)
 		}
 	}
 
-	result, err := yaml.Marshal(map[string]any{"name": slug, "services": services})
+	template := map[string]any{"name": slug, "services": services}
+	result, err := yaml.Marshal(template)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +119,20 @@ func sanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
 			}
 		}
 	}
-	return result, nil
+	if !preserveMetadata {
+		return result, nil
+	}
+	if metadata, ok := root["x-casaos"]; ok {
+		template["x-casaos"] = metadata
+	}
+	for key, metadata := range serviceMetadata {
+		services[key].(map[string]any)["x-casaos"] = metadata
+	}
+	result, err = yaml.Marshal(template)
+	if len(result) > MaxCatalogComposeSize {
+		return nil, errors.New("published template exceeds 1 MiB")
+	}
+	return result, err
 }
 
 func checkCatalogYAML(node *yaml.Node, depth int) error {
@@ -142,13 +173,24 @@ func checkCatalogYAML(node *yaml.Node, depth int) error {
 	return nil
 }
 
-func sanitizeCatalogService(name string, service, namedVolumes map[string]any, volumes map[string]string) error {
+func sanitizeCatalogService(name string, service, namedVolumes map[string]any, volumes catalogVolumeNames) error {
 	delete(service, "container_name")
+	if labels, ok := service["labels"].(map[string]any); ok {
+		for label := range labels {
+			if strings.HasPrefix(label, "homepage.") || strings.HasPrefix(label, "glance.") {
+				delete(labels, label)
+			}
+		}
+		if len(labels) == 0 {
+			delete(service, "labels")
+		}
+	}
 	if err := catalogFields(service, "image command entrypoint environment ports expose volumes depends_on healthcheck restart init read_only user working_dir stop_grace_period stop_signal deploy x-casaos"); err != nil {
 		return err
 	}
 	image, _ := service["image"].(string)
-	if _, err := ParseImageReference(image); err != nil {
+	ref, err := ParseImageReference(image)
+	if err != nil {
 		return errors.New("image: expected a literal container image reference")
 	}
 	delete(service, "x-casaos")
@@ -163,16 +205,15 @@ func sanitizeCatalogService(name string, service, namedVolumes map[string]any, v
 		}
 		targets := make(map[string]bool)
 		for i, item := range list {
-			mount, err := sanitizeCatalogVolume(name, item, namedVolumes, volumes)
+			mount, err := sanitizeCatalogVolume(name, path.Base(ref.Repository), item, namedVolumes, volumes)
 			if err != nil {
 				return fmt.Errorf("volumes[%d]: %w", i, err)
 			}
-			target := mount["target"].(string)
-			if targets[target] {
-				return fmt.Errorf("volumes[%d]: duplicate mount target %q", i, target)
+			if targets[mount.target] {
+				return fmt.Errorf("volumes[%d]: duplicate mount target %q", i, mount.target)
 			}
-			targets[target] = true
-			list[i] = mount
+			targets[mount.target] = true
+			list[i] = mount.composeBind()
 		}
 	}
 	return checkCatalogLiterals(service)

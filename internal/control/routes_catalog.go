@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/floatlab/floatlab-core/pkg/compose"
@@ -18,8 +19,13 @@ import (
 const appCatalogURL = "https://raw.githubusercontent.com/floatlab-hq/floatlab-apps/main/"
 
 type catalogApp struct {
-	ID      string `json:"id"`
-	Compose string `json:"compose"`
+	ID          string `json:"id"`
+	Compose     string `json:"compose"`
+	Title       string `json:"title,omitempty"`
+	Tagline     string `json:"tagline,omitempty"`
+	Description string `json:"description,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Icon        string `json:"icon,omitempty"`
 }
 
 type appCatalog struct {
@@ -79,12 +85,16 @@ func (c appCatalog) list(ctx context.Context) ([]catalogApp, error) {
 		return nil, errors.New("invalid catalog index")
 	}
 	seen := make(map[string]bool, len(index.Apps))
-	for _, app := range index.Apps {
+	for i := range index.Apps {
+		app := &index.Apps[i]
 		slug, err := compose.Slug(app.ID)
 		if err != nil || slug != app.ID || app.Compose != "apps/"+app.ID+"/docker-compose.yml" || seen[app.ID] {
 			return nil, errors.New("invalid catalog app entry")
 		}
 		seen[app.ID] = true
+		if !strings.HasPrefix(app.Icon, "https://cdn.jsdelivr.net/gh/") {
+			app.Icon = ""
+		}
 	}
 	return index.Apps, nil
 }

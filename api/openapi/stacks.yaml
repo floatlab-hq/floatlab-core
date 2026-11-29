@@ -278,6 +278,18 @@ paths:
                     compose:
                       type: string
                       description: Compose path within the published catalog repository.
+                    title:
+                      type: string
+                    tagline:
+                      type: string
+                    description:
+                      type: string
+                    category:
+                      type: string
+                    icon:
+                      type: string
+                      format: uri
+                      description: HTTPS URL of the catalog app's icon.
         '502':
           description: The catalog is unavailable or invalid.
 

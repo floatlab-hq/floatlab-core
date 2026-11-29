@@ -94,10 +94,13 @@ volumes:
 		{name: "include", root: "include: [/other/compose.yml]\n", reason: "include"},
 		{name: "extends", service: "    extends: {file: /other/compose.yml, service: app}\n", reason: "extends"},
 		{name: "env file", service: "    env_file: [/other/env]\n", reason: "env_file"},
+		{name: "runtime labels", service: "    labels: {homepage.name: Sample, traefik.enable: true}\n", reason: "labels"},
 		{name: "unknown extensions", root: "x-fl-stack: {}\n", reason: "x-fl-stack"},
 		{name: "implicit environment", service: "    environment: [SECRET]\n", reason: "explicit value"},
 		{name: "interpolation", service: "    command: '${COMMAND}'\n", reason: "interpolation"},
-		{name: "docker socket", service: "    volumes: ['/var/run/docker.sock:/socket']\n", reason: "socket"},
+		{name: "Docker socket source", service: "    volumes: ['/var/run/docker.sock:/socket:ro']\n", reason: "Docker socket"},
+		{name: "Docker socket target in another service", service: "  sidecar:\n    image: busybox\n    privileged: true\n    volumes: [{type: bind, source: /DATA/socket, target: /run/docker.sock}]\n", root: "networks: {custom: {}}\n", reason: "services.sidecar.volumes[0]: Docker socket"},
+		{name: "Docker Desktop socket", service: "    volumes: ['./docker.sock.raw:/socket']\n", reason: "Docker socket"},
 		{name: "parent traversal", service: "    volumes: ['../config:/config']\n", reason: "project-relative"},
 		{name: "propagation", service: "    volumes: ['./config:/config:rshared']\n", reason: "ro or rw"},
 		{name: "external volume", root: "volumes: {data: {external: true}}\n", reason: "volumes.data"},
@@ -114,5 +117,81 @@ volumes:
 				t.Fatalf("expected incompatibility mentioning %q, got %q, %v", test.reason, clean, err)
 			}
 		})
+	}
+}
+
+func TestSanitizeCatalogTemplatePreservesMetadata(t *testing.T) {
+	const source = `
+services:
+  app:
+    image: nginx
+    x-casaos:
+      envs: [{container: TOKEN, description: 'Set $TOKEN'}]
+x-casaos:
+  title: {en_US: Example, en_GB: Example UK}
+  description: {en_US: A sample app}
+  icon: https://example.com/icon.png
+`
+	template, err := SanitizeCatalogTemplate("example", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"en_US: Example", "en_GB: Example UK", "A sample app", "https://example.com/icon.png", "Set $TOKEN"} {
+		if !strings.Contains(string(template), field) {
+			t.Errorf("missing %q in published template:\n%s", field, template)
+		}
+	}
+	installed, err := SanitizeCatalogCompose("example", template)
+	if err != nil || strings.Contains(string(installed), "x-casaos") {
+		t.Fatalf("unexpected workload Compose: %v\n%s", err, installed)
+	}
+}
+
+func TestCatalogMountNames(t *testing.T) {
+	const source = `
+services:
+  hugo:
+    image: ghcr.io/gohugoio/hugo:v0.161.1
+    volumes:
+      - /DATA/site:/project
+      - /DATA/cache:/cache:ro
+      - /DATA/other:/var/cache
+      - ./vol-config-0123456789abcdef:/config
+      - {type: bind, source: /DATA/output, target: '/local:output'}
+  sidecar:
+    image: busybox
+    volumes:
+      - /DATA/site:/project
+`
+	clean, err := SanitizeCatalogTemplate("hugo", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mount := range []string{"- ./hugo-project:/project", "- ./hugo-cache:/cache:ro", "target: /local:output"} {
+		if !strings.Contains(string(clean), mount) {
+			t.Errorf("missing %q in sanitized Compose:\n%s", mount, clean)
+		}
+	}
+	project, err := ParseLifecycle(string(clean), "hugo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for service, names := range map[string][]string{
+		"hugo":    {"hugo-project", "hugo-cache", "hugo-cache-2", "vol-config-0123456789abcdef", "hugo-local-output"},
+		"sidecar": {"hugo-project"},
+	} {
+		mounts := project.Project.Services[service].Volumes
+		if len(mounts) != len(names) {
+			t.Fatalf("%s got %d mounts, want %d", service, len(mounts), len(names))
+		}
+		for i, mount := range mounts {
+			if path.Base(mount.Source) != names[i] || mount.Bind == nil || !mount.Bind.CreateHostPath || mount.ReadOnly != (mount.Target == "/cache") {
+				t.Errorf("%s mount %d: got %+v, want a local bind using %s", service, i, mount, names[i])
+			}
+		}
+	}
+	installed, err := SanitizeCatalogCompose("hugo", clean)
+	if err != nil || !bytes.Equal(clean, installed) {
+		t.Fatalf("published mount names changed on install: %v\n%s", err, installed)
 	}
 }
