@@ -143,6 +143,7 @@ func checkCatalogYAML(node *yaml.Node, depth int) error {
 }
 
 func sanitizeCatalogService(name string, service, namedVolumes map[string]any, volumes map[string]string) error {
+	delete(service, "container_name")
 	if err := catalogFields(service, "image command entrypoint environment ports expose volumes depends_on healthcheck restart init read_only user working_dir stop_grace_period stop_signal deploy x-casaos"); err != nil {
 		return err
 	}

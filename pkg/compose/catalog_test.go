@@ -10,7 +10,7 @@ import (
 )
 
 func TestSanitizeCatalogCompose(t *testing.T) {
-	t.Run("adapts catalog mounts and preserves basic service settings", func(t *testing.T) {
+	t.Run("adapts catalog mounts and removes fixed container names", func(t *testing.T) {
 		const source = `
 name: original-name
 x-casaos:
@@ -19,6 +19,7 @@ x-casaos:
 services:
   app:
     image: nginx:1.28
+    container_name: example-web
     ports: ["8080:80"]
     depends_on: [db]
     environment: {TZ: Etc/UTC}
@@ -34,6 +35,7 @@ services:
       - /tmp-app
   db:
     image: postgres:17
+    container_name: example-db
     volumes:
       - {type: volume, source: db-data, target: /var/lib/postgresql/data}
 volumes:
@@ -44,8 +46,10 @@ volumes:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(clean), "x-casaos") || strings.Contains(string(clean), "/DATA/") {
-			t.Fatalf("catalog metadata or source paths survived:\n%s", clean)
+		for _, removed := range []string{"x-casaos", "/DATA/", "container_name"} {
+			if strings.Contains(string(clean), removed) {
+				t.Fatalf("%q survived catalog sanitization:\n%s", removed, clean)
+			}
 		}
 		roundTrip, err := SanitizeCatalogCompose("Example App", clean)
 		if err != nil || !bytes.Equal(clean, roundTrip) {
