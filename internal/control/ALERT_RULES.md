@@ -24,8 +24,12 @@ exercises the custom evaluator against VictoriaMetrics across a management resta
   count resets when a container is replaced.
 - [ ] Reconcile protection occurrences that fell entirely within scheduler
   downtime. Deadline checks currently use occurrences persisted by the scheduler.
-- [ ] Add PWA push and configured external delivery with failure and retry
-  handling. Local history and notifications can ship with the first rules.
+- [x] Add browser Web Push and node-local configured external delivery with
+  encrypted credentials, durable retries, and redacted delivery history. See
+  [notification delivery](../../pkg/notify/DELIVERY.md).
+- [ ] Validate delivery against configured real providers and browser push
+  services. Mock-provider, encryption, API, retry and restart tests are present;
+  the disposable-appliance delivery scenario still needs execution.
 - [ ] Implement broader maintenance and relationship-based inhibition policies.
 - [ ] Define and implement the deferred setup-alert lifecycle below.
 - [ ] Validate the full catalogue acceptance scenarios and external node-down

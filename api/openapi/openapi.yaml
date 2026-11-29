@@ -98,6 +98,10 @@ paths:
     $ref: './stacks.yaml#/paths/~1app-catalog'
   /app-catalog/{app}/{id}/start:
     $ref: './stacks.yaml#/paths/~1app-catalog~1{app}~1{id}~1start'
+  /stacks/import:
+    $ref: './archives.yaml#/paths/~1stacks~1import'
+  /stacks/{id}/export:
+    $ref: './archives.yaml#/paths/~1stacks~1{id}~1export'
   /stacks:
     $ref: './stacks.yaml#/paths/~1stacks'
   /stacks/validate:
@@ -106,12 +110,12 @@ paths:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}'
   /stacks/{id}/compose:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1compose'
+  /stacks/{id}/compose/apply:
+    $ref: './stacks.yaml#/paths/~1stacks~1{id}~1compose~1apply'
   /settings/workload-upgrades:
     $ref: './stacks.yaml#/paths/~1settings~1workload-upgrades'
   /stacks/{id}/start:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1start'
-  /stacks/{id}/compose/apply:
-    $ref: './stacks.yaml#/paths/~1stacks~1{id}~1compose~1apply'
   /stacks/{id}/stop:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1stop'
   /stacks/{id}/restart:
@@ -234,6 +238,18 @@ paths:
     $ref: './logs.yaml#/paths/~1logs~1audit'
 
   # Notifications
+  /notification-destinations:
+    $ref: './notify.yaml#/paths/~1notification-destinations'
+  /notification-destinations/{id}:
+    $ref: './notify.yaml#/paths/~1notification-destinations~1{id}'
+  /notification-destinations/{id}/test:
+    $ref: './notify.yaml#/paths/~1notification-destinations~1{id}~1test'
+  /notification-deliveries:
+    $ref: './notify.yaml#/paths/~1notification-deliveries'
+  /notification-push/key:
+    $ref: './notify.yaml#/paths/~1notification-push~1key'
+  /notification-push/subscriptions:
+    $ref: './notify.yaml#/paths/~1notification-push~1subscriptions'
   /notifications:
     $ref: './notify.yaml#/paths/~1notifications'
   /notifications/{id}:

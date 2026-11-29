@@ -15,7 +15,7 @@ const meta: Meta<typeof LabDashboard> = {
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
-export const Connected: StoryObj<typeof meta> = { args: { live: true, labName: 'My lab', catalogAvailable: true } }
+export const Connected: StoryObj<typeof meta> = { args: { live: true, labName: 'My lab', catalogAvailable: true }, parameters:{docs:{description:{story:'Connected labs expose archive import beside app creation and notification destinations in Settings.'}}} }
 export const Empty: StoryObj<typeof meta> = { args: { live: true, labName: 'My lab', hosts: [], apps: [], events: [] } }
 
 export const EventsStacking: StoryObj<typeof meta> = {

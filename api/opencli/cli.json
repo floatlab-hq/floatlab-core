@@ -1,6 +1,26 @@
 {
   "commands": [
     {
+      "name": "export",
+      "description": "Export a stopped stack and its data to a private compressed archive",
+      "arguments": [{ "name": "stack", "required": true, "metadata": [{ "name": "floatlab", "value": { "provider": "stacks" } }] }],
+      "options": [
+        { "name": "--file", "required": true, "description": "New archive file; existing files are never overwritten", "arguments": [{ "name": "path", "required": true, "metadata": [{ "name": "floatlab", "value": { "provider": "files" } }] }] },
+        { "name": "--compression", "description": "Defaults to the file extension, or gzip", "arguments": [{ "name": "compression", "required": true, "acceptedValues": ["gzip", "bzip2", "zstd"] }] }
+      ],
+      "metadata": [{ "name": "floatlab", "value": { "capability": "cli", "api": [{ "operationId": "exportStackArchive", "inputs": { "path/id": "argument:stack", "query/compression": "option:--compression" } }] } }]
+    },
+    {
+      "name": "import",
+      "description": "Import a stack archive into new local ZFS storage, leaving it stopped",
+      "options": [
+        { "name": "--file", "required": true, "arguments": [{ "name": "path", "required": true, "metadata": [{ "name": "floatlab", "value": { "provider": "files" } }] }] },
+        { "name": "--name", "required": true, "arguments": [{ "name": "name", "required": true }] },
+        { "name": "--network-pool", "arguments": [{ "name": "pool", "required": true }] }
+      ],
+      "metadata": [{ "name": "floatlab", "value": { "capability": "cli", "api": [{ "operationId": "importStackArchive", "inputs": { "query/name": "option:--name", "query/network_pool": "option:--network-pool", "header/Idempotency-Key": "runtime:uuid", "body": "option:--file" } }] } }]
+    },
+    {
       "name": "failover",
       "description": "Recover a stack on its nominated secondary",
       "commands": [

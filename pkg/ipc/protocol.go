@@ -86,10 +86,11 @@ type ComposeSourceReadResult struct {
 }
 
 type DatasetCreatePayload struct {
-	Dataset     string `json:"dataset"`
-	BlockSize   string `json:"block_size"`
-	Compression string `json:"compression"`
-	Quota       string `json:"quota,omitempty"`
+	ArchiveImportID string `json:"archive_import_id,omitempty"`
+	Dataset         string `json:"dataset"`
+	BlockSize       string `json:"block_size"`
+	Compression     string `json:"compression"`
+	Quota           string `json:"quota,omitempty"`
 }
 
 type DatasetDestroyPayload struct {

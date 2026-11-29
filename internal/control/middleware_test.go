@@ -36,6 +36,15 @@ func TestRequireAdminJWT(t *testing.T) {
 	}
 }
 
+func TestArchiveImportHasNoStackLaneUntilItsDestinationIsReserved(t *testing.T) {
+	if got := stackIDFromPath("/api/v1/stacks/import"); got != "" {
+		t.Fatalf("import claimed stack %q", got)
+	}
+	if got := stackIDFromPath("/api/v1/stacks/source/export"); got != "source" {
+		t.Fatalf("export lost source lane: %q", got)
+	}
+}
+
 func signedToken(t *testing.T, secret string, roles []string) string {
 	t.Helper()
 	claims := adminClaims{Roles: roles, RegisteredClaims: jwt.RegisteredClaims{

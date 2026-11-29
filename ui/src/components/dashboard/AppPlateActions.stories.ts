@@ -13,3 +13,4 @@ export const Restarting: StoryObj<typeof meta> = { args: { app: { ...meta.args!.
 export const Pending: StoryObj<typeof meta> = { args: { app: { ...meta.args!.app!, actionPending: true } } }
 
 export const StateColumn: StoryObj<typeof meta> = { args: { kind: 'runtime', hideRuntimeHost: true } }
+export const Exportable: StoryObj<typeof meta> = { args: { kind:'runtime',app:{...meta.args!.app!,state:'Idle',archiveAvailable:true} } }

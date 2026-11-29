@@ -11,18 +11,27 @@ import (
 
 // Task type constants match the tasks.type column in rqlite.
 const (
-	TaskBackupRestore   = "backup.restore"
-	TaskSnapshotCreate  = "snapshot.create"
-	TaskSnapshotDelete  = "snapshot.delete"
-	TaskReplTrigger     = "repl.trigger"
-	TaskStackUpgrade    = "stack.upgrade"
-	TaskStackApply      = "stack.apply"
-	TaskStackRestart    = "stack.restart"
-	TaskStackDelete     = "stack.delete"
-	TaskDatasetRollback = "dataset.rollback"
-	TaskStackRestore    = "stack.restore"
-	TaskStackMove       = "stack.move"
+	TaskStackArchiveImport = "stack.archive.import"
+	TaskBackupRestore      = "backup.restore"
+	TaskSnapshotCreate     = "snapshot.create"
+	TaskSnapshotDelete     = "snapshot.delete"
+	TaskReplTrigger        = "repl.trigger"
+	TaskStackUpgrade       = "stack.upgrade"
+	TaskStackApply         = "stack.apply"
+	TaskStackRestart       = "stack.restart"
+	TaskStackDelete        = "stack.delete"
+	TaskDatasetRollback    = "dataset.rollback"
+	TaskStackRestore       = "stack.restore"
+	TaskStackMove          = "stack.move"
 )
+
+type StackArchiveImportPayload struct {
+	OperationID string `json:"operation_id"`
+	StackID     string `json:"stack_id"`
+	NodeID      string `json:"node_id"`
+	Dataset     string `json:"dataset"`
+	Staging     string `json:"staging"`
+}
 
 type BackupRestoreSnapshot struct {
 	Dataset  string `json:"dataset"`

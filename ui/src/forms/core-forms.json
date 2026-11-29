@@ -203,6 +203,13 @@
         "label": "compose file",
         "type": "multiline",
         "required": true
+      },
+      {
+        "key": "deployment",
+        "label": "deployment",
+        "type": "boolean",
+        "required": false,
+        "description": "Require a deployable, single-file Compose project."
       }
     ]
   }

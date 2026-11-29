@@ -6,7 +6,7 @@ import DashboardNavigation from './DashboardNavigation.vue'
 const meta: Meta<typeof DashboardNavigation> = {
   title: '2. Pattern/Dashboard Navigation', component: DashboardNavigation,
   args: {},
-  argTypes: { onCommand: { action: 'command' }, onSettings: { action: 'settings' }, onLogout: { action: 'logout' }, onNodeKey: { action: 'node key' } },
+  argTypes: { onCommand: { action: 'command' }, onSettings: { action: 'settings' }, onNotifications: { action: 'notification destinations' }, onLogout: { action: 'logout' }, onNodeKey: { action: 'node key' } },
   parameters: { layout: 'padded' },
   render: (args) => ({ components: { DashboardNavigation }, setup: () => ({ args }), template: '<DashboardNavigation v-bind="args" />' }),
 }

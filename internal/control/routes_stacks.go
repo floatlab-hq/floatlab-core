@@ -88,7 +88,9 @@ func registerStackRoutes(r chi.Router, s *Server) {
 		r.Use(s.idempotency)
 		r.Get("/stacks", s.handleListStacks)
 		r.Post("/stacks", s.handleCreateStack)
+		r.Post("/stacks/import", s.handleImportStackArchive)
 		r.Get("/stacks/{id}", s.handleGetStack)
+		r.Get("/stacks/{id}/export", s.handleExportStackArchive)
 		r.Put("/stacks/{id}/compose", s.handleUpdateStackCompose)
 		r.Post("/stacks/{id}/compose/apply", s.handleApplyStackCompose)
 		r.Post("/stacks/{id}/start", s.handleStartStack)
@@ -522,11 +524,11 @@ func (s *Server) handleUpdateStackCompose(w http.ResponseWriter, r *http.Request
 func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var warnings []string
-	if tasks, err := s.db.Query(r.Context(), rqlite.Statement{SQL: `SELECT id FROM tasks WHERE stack_id=? AND type=? AND state!='done' LIMIT 1`, Params: []interface{}{id, worker.TaskBackupRestore}}); err != nil {
+	if tasks, err := s.db.Query(r.Context(), rqlite.Statement{SQL: `SELECT id FROM tasks WHERE stack_id=? AND type IN (?,?) AND state!='done' LIMIT 1`, Params: []interface{}{id, worker.TaskBackupRestore, worker.TaskStackArchiveImport}}); err != nil {
 		writeError(w, 500, err.Error())
 		return
 	} else if len(tasks.Values) > 0 {
-		writeError(w, 409, "backup restore data is incomplete; wait for recovery or remove the failed restored stack")
+		writeError(w, 409, "import or backup restore data is incomplete; wait for recovery or remove the failed restored stack")
 		return
 	}
 	st, err := s.store.CatalogStack(r.Context(), id)

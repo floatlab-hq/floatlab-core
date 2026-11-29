@@ -7,7 +7,7 @@ import UiAssetIcon from './UiAssetIcon.vue'
 
 const props = withDefaults(defineProps<{ errorCount?: number; warningCount?: number; eventsOpen?: boolean }>(), { errorCount: 0, warningCount: 0, eventsOpen: false })
 const eventSummary = computed(() => `${props.errorCount} recent errors, ${props.warningCount} recent warnings`)
-const emit = defineEmits<{ (event: 'command' | 'settings' | 'events' | 'nodeKey' | 'logout'): void }>()
+const emit = defineEmits<{ (event: 'command' | 'settings' | 'notifications' | 'events' | 'nodeKey' | 'logout'): void }>()
 const settingsOpen = ref(false)
 const settingsRoot = ref<HTMLElement>()
 const settingsId = useId()
@@ -21,7 +21,7 @@ function outside(event: globalThis.PointerEvent) {
 function focusOut(event: globalThis.FocusEvent) {
   if (!settingsRoot.value?.contains(event.relatedTarget as globalThis.Node)) closeSettings()
 }
-function selectSetting(action: 'settings' | 'nodeKey' | 'logout') {
+function selectSetting(action: 'settings' | 'notifications' | 'nodeKey' | 'logout') {
   closeSettings(true)
   emit(action)
 }
@@ -52,6 +52,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
         <UiButton variant="ghost" @click="selectSetting('settings')">Alert rules</UiButton>
         <UiButton variant="ghost" @click="selectSetting('nodeKey')">Node key</UiButton>
         <UiButton variant="ghost" @click="selectSetting('logout')">Sign out</UiButton>
+        <UiButton variant="ghost" @click="selectSetting('notifications')">Notification destinations</UiButton>
       </div>
     </div>
   </header>

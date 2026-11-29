@@ -68,7 +68,7 @@ func ExtractProject(stream io.Reader, dest string) error {
 }
 
 func CopyProject(source, dest string) error {
-	return filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -78,7 +78,17 @@ func CopyProject(source, dest string) error {
 		}
 		target := filepath.Join(dest, relative)
 		if entry.IsDir() {
-			return os.MkdirAll(target, 0755)
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(target, info.Mode().Perm()); err != nil {
+				return err
+			}
+			if err := PreserveArchiveOwnership(path, target); err != nil {
+				return err
+			}
+			return os.Chmod(target, info.Mode().Perm())
 		}
 		info, err := entry.Info()
 		if err != nil {
@@ -86,6 +96,17 @@ func CopyProject(source, dest string) error {
 		}
 		return copyFile(path, target, info.Mode().Perm())
 	})
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if err := PreserveArchiveOwnership(source, dest); err != nil {
+		return err
+	}
+	return os.Chmod(dest, info.Mode().Perm())
 }
 
 func copyFile(source, target string, mode os.FileMode) error {
@@ -107,5 +128,11 @@ func copyFile(source, target string, mode os.FileMode) error {
 	if inputErr != nil {
 		return inputErr
 	}
-	return outputErr
+	if outputErr != nil {
+		return outputErr
+	}
+	if err := PreserveArchiveOwnership(source, target); err != nil {
+		return err
+	}
+	return os.Chmod(target, mode.Perm())
 }

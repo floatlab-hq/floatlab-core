@@ -55,20 +55,21 @@ type Server struct {
 }
 
 type Config struct {
-	DevMode       bool
-	ListenAddr    string
-	UIDir         string
-	RaftConfig    floatraft.Config
-	RQLiteURL     string
-	VLogsURL      string
-	VMetricsURL   string
-	JWTSecret     string
-	JWTIssuer     string
-	JWTAudience   string
-	CredentialKey []byte
-	LabDB         *rqlite.Client
-	LocalNodeID   string
-	RefreshLab    func(context.Context) error
+	DevMode         bool
+	ListenAddr      string
+	UIDir           string
+	RaftConfig      floatraft.Config
+	RQLiteURL       string
+	VLogsURL        string
+	VMetricsURL     string
+	JWTSecret       string
+	JWTIssuer       string
+	JWTAudience     string
+	CredentialKey   []byte
+	NotificationKey []byte
+	LabDB           *rqlite.Client
+	LocalNodeID     string
+	RefreshLab      func(context.Context) error
 }
 
 func NewServer(
@@ -139,6 +140,7 @@ func (s *Server) buildRouter() *chi.Mux {
 		r.Group(func(r chi.Router) { r.Use(s.requireAdminJWT); r.Use(s.idempotency); registerNodeRoutes(r, s) })
 		registerStackRoutes(r, s)
 		registerCatalogRoutes(r, s, defaultAppCatalog)
+		registerNotificationDeliveryRoutes(r, s)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdminJWT)
 			r.Use(s.idempotency)
@@ -264,6 +266,9 @@ func (s *Server) labDatabase() *rqlite.Client {
 func (s *Server) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if err := s.db.Execute(ctx, []rqlite.Statement{{SQL: `UPDATE operations SET state='failed',checkpoint='interrupted',error='export interrupted by management restart' WHERE action='export' AND state IN ('pending','running')`}}); err != nil {
+		return fmt.Errorf("recover interrupted exports: %w", err)
+	}
 	go s.runUpdateBackground(ctx)
 	// Bridge FSM events → broker so SSE clients get independent channels.
 	go s.bridgeFSMToBroker()

@@ -27,6 +27,64 @@ Direct API commands accept `--body` for inline JSON or text and `--body-file` fo
 
 The web interface exposes the same commands through the command palette: press <kbd>Alt</kbd>+<kbd>/</kbd>.
 
+## Import and export stacks
+
+Stop a stack before exporting, then download its project and persistent data from
+the dashboard's Export action or the CLI:
+
+```bash
+lab export my-app --file my-app.tar.gz
+lab export my-app --file my-app.tar.bz2 --compression bzip2
+lab export my-app --file my-app.tar.zst --compression zstd
+lab import --file my-app.tar.zst --name restored-app --network-pool destination-pool
+```
+
+The archive's first file is `docker-compose.yml` at the root, followed by
+`floatlab-meta.toml`. Metadata version 1 records `format_version`, `exported_at`,
+`stack_id`, `stack_name`, `source_node`, `source_dataset`, and available
+`network_pool` and `network_addresses`. The remaining files contain the project,
+including dotfiles, file-backed secrets/configs, and managed volume data. Images
+and registry credentials are not bundled. **Archives contain application secrets
+and data; store and transfer them privately.**
+
+Import targets the node serving the selected API URL. It detects gzip, bzip2 or
+Zstandard compression, reserves a new stack name, and queues a durable operation.
+The worker creates an operation-owned ZFS project dataset, copies the staged
+project, and hands it to the normal provisioner to create local volume datasets.
+All persistent mounts, including read-only mounts, become project-local binds.
+Source node/backup assignments and fixed network addresses are discarded; the
+destination pool supplies fresh networking. Import leaves the stack **Idle** so
+its configuration can be reviewed before starting. Poll the returned operation
+until it succeeds before starting or exporting the imported stack.
+
+Existing names, paths and datasets are never overwritten. Ownership is recorded
+atomically in ZFS so an interrupted creation can resume safely; import requires
+an updated target host daemon that confirms this ownership. Transient failures
+retry through the task queue. Terminal failures discard private staging and leave
+the identifiable failed stack/data for explicit removal with purge before a new
+import. Repeating a request with the same idempotency key returns the same import.
+
+Compressed uploads and expanded archives are bounded to 1 TiB, with at most
+1,000,000 entries and 4 MiB per Compose/metadata file. Symlinks, hard links, special
+files, duplicate/traversing paths and FloatLab private state are rejected.
+Exports reject read-only host mounts outside the project, external secrets,
+configs and networks; move those assets into the project first. Imports reject
+interpolated mount paths, `volumes_from`, and external project file references.
+Quiesce external writers as well as stopping the stack before export.
+
+The authenticated API is `GET /api/v1/stacks/{id}/export?compression=gzip|bzip2|zstd`
+and `POST /api/v1/stacks/import?name=...&network_pool=...`, with a binary request
+body and `Idempotency-Key` on import. The appliance suite's `stack-archives` stage
+round-trips all three codecs and checks mounted ZFS data, collision safety, and
+request replay.
+
+## External notifications
+
+Configure HTTP webhooks, Google Chat, Home Assistant, browser Web Push, Discord,
+ntfy, Telegram, Slack, Pushover, Matrix, or Apprise from notification settings.
+See [notification delivery](pkg/notify/DELIVERY.md) for provider configuration,
+secret handling, testing, durable retries, and browser Push requirements.
+
 ## Workload image upgrades
 
 Choose an automatic upgrade policy for each service in the workload's **Upgrade images** tab. Use `x-fl-auto-upgrade: disabled`, `patch`, `minor`, or `major` under a service in Compose. Patch is the default. Disabled services report available updates without applying them.

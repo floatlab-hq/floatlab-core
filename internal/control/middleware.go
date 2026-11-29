@@ -6,12 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
@@ -97,7 +99,15 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 			return
 		}
 		requestDir := ""
-		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-tar") {
+		archiveImport := r.URL.Path == "/api/v1/stacks/import"
+		if r.Context().Value(privateNotificationPayloadKey) == true {
+			r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+		}
+		if archiveImport {
+			r.Body = http.MaxBytesReader(w, r.Body, compose.MaxStackArchiveBytes)
+			_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+		}
+		if archiveImport || strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-tar") {
 			requestDir = "/floatlab"
 			if err := os.MkdirAll(requestDir, 0755); err != nil {
 				writeError(w, http.StatusServiceUnavailable, "cannot stage project archive")
@@ -114,6 +124,11 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 		digest := sha256.New()
 		_, _ = io.WriteString(digest, r.URL.RawQuery+"\x00")
 		if _, err := io.Copy(io.MultiWriter(bodyFile, digest), r.Body); err != nil {
+			var limit *http.MaxBytesError
+			if errors.As(err, &limit) {
+				writeError(w, http.StatusRequestEntityTooLarge, "request body exceeds the supported size limit")
+				return
+			}
 			writeError(w, http.StatusBadRequest, "cannot read request body")
 			return
 		}
@@ -135,7 +150,7 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 		now := time.Now().UTC()
 		payload := ""
 		applyCompose := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/compose/apply")
-		if !applyCompose && (strings.Contains(r.Header.Get("Content-Type"), "json") || strings.Contains(r.Header.Get("Content-Type"), "yaml")) {
+		if !archiveImport && !applyCompose && r.Context().Value(privateNotificationPayloadKey) != true && (strings.Contains(r.Header.Get("Content-Type"), "json") || strings.Contains(r.Header.Get("Content-Type"), "yaml")) {
 			if bytes, err := io.ReadAll(bodyFile); err == nil {
 				payload = string(bytes)
 				_, _ = bodyFile.Seek(0, io.SeekStart)
@@ -260,6 +275,9 @@ func actionFromRequest(r *http.Request) string {
 	return strings.ToLower(r.Method)
 }
 func stackIDFromPath(path string) string {
+	if path == "/api/v1/stacks/import" {
+		return ""
+	}
 	// Abort must remain available while the failover owns the stack's lane.
 	if strings.HasPrefix(path, "/api/v1/failover/") && strings.HasSuffix(path, "/abort") {
 		return ""

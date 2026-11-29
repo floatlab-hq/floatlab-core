@@ -24,7 +24,12 @@ import UiNodePlate from './UiNodePlate.vue'
 import LiveHostDetail from './LiveHostDetail.vue'
 import ApplianceUpdates from './ApplianceUpdates.vue'
 import BackupTargets from './BackupTargets.vue'
-const props = defineProps<{ api: DashboardApi & FloatLabApi & Partial<UpdateApi & BackupApi & BackupRestoreApi & StackMoveApi & FailoverApi & HttpApi & Pick<HostNetworkApi, 'listNetworkPools'>> }>()
+import StackArchive from './StackArchive.vue'
+import NotificationDestinations from './NotificationDestinations.vue'
+import { notificationSettingsApi, type StackArchiveApi } from '@floatlab/client'
+const props = defineProps<{ api: DashboardApi & FloatLabApi & Partial<UpdateApi & BackupApi & BackupRestoreApi & StackMoveApi & FailoverApi & HttpApi & StackArchiveApi & Pick<HostNetworkApi, 'listNetworkPools'>> }>()
+const archiveApi = computed(() => props.api.exportStackArchive && props.api.importStackArchive ? props.api as StackArchiveApi & Partial<Pick<StackMoveApi, 'getOperation'>> : undefined)
+const notificationApi = computed(() => props.api.request ? notificationSettingsApi(props.api as HttpApi) : undefined)
 const updateApi = computed(() => props.api.listUpdateReleases && props.api.getUpdateStatus && props.api.runUpdateAction ? props.api as UpdateApi : undefined)
 const backupApi = computed(() => props.api.listBackupTargets && props.api.putBackupTarget && props.api.removeBackupTarget && props.api.triggerReplication && props.api.listReplication ? props.api as BackupApi & Partial<BackupRestoreApi> : undefined)
 const emit = defineEmits<{ logout: [] }>()
@@ -104,6 +109,7 @@ const apps = computed(() => stacks.value.map(stack => {
   const app = appItem(stack, nodes.value)
   return {
     ...app,
+    archiveAvailable: Boolean(archiveApi.value),
     storageUsedBytes: app.hostId && app.dataset ? appStorage.value.get(storageKey(app.hostId, app.dataset)) : undefined,
     hostSwitch: canFailover(stack) ? 'triggerFailover' as const : app.hostSwitch === 'restoreStack' ? app.hostSwitch : undefined,
     actionPending: pendingActions.value.has(stack.id) || operationPending(stack.id),
@@ -406,6 +412,7 @@ function action(name: string, id?: string) {
   if (id && name === 'app-snapshots') { commandConsole.value?.launch(['snapshot', 'list', id]); return }
   if (id && name === 'app-logs') { inspectApp(id); utility.value = 'logs'; return }
   if (id && name === 'app-move') { void openMove(id); return }
+  if (id && name === 'app-export') { inspectApp(id); utility.value = 'export'; return }
   if (id && name === 'app-triggerFailover') { void openFailover(id); return }
   if (id && name === 'app-delete') { commandConsole.value?.launch([name.slice(4), id]); return }
   if (id && name === 'app-host') { const host = apps.value.find(app => app.id === id)?.hostId; if (host) void inspect(host); return }
@@ -462,7 +469,10 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="catalogAccepted" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
         <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="events" readonly /></DetailPanel>
-        <WorkloadDetail v-if="selectedStack && !['backups', 'replication', 'move', 'failover'].includes(utility)" :key="selectedStack.id" :app="selectedItem" :initial-tab="utility === 'logs' ? 'logs' : 'containers'" :stack="selectedStack" :api="api" :nodes="nodes" @close="close" @action="name => action(`app-${name}`, selectedStack?.id)" @command="workloadCommand" @updated="refresh" />
+        <DetailPanel v-if="utility === 'notifications'" title="Notification destinations" @close="close"><NotificationDestinations v-if="notificationApi" :api="notificationApi" /><p v-else>Notification settings are unavailable from this client.</p></DetailPanel>
+        <DetailPanel v-if="utility === 'import-app'" title="Import app archive" @close="close"><StackArchive v-if="archiveApi" :api="archiveApi" @imported="refresh" /><p v-else>Archive import is unavailable from this client.</p></DetailPanel>
+        <DetailPanel v-if="utility === 'export' && selectedStack" title="Export app archive" @close="close"><StackArchive v-if="archiveApi" :key="selectedStack.id" :api="archiveApi" :stack="selectedStack" /><p v-else>Archive export is unavailable from this client.</p></DetailPanel>
+        <WorkloadDetail v-if="selectedStack && !['backups', 'replication', 'move', 'failover', 'export'].includes(utility)" :key="selectedStack.id" :app="selectedItem" :initial-tab="utility === 'logs' ? 'logs' : 'containers'" :stack="selectedStack" :api="api" :nodes="nodes" @close="close" @action="name => action(`app-${name}`, selectedStack?.id)" @command="workloadCommand" @updated="refresh" />
         <DetailPanel v-if="utility === 'move'" :title="`Move ${selectedMove?.name ?? selectedStack?.name ?? 'app'}`" @close="close">
           <template v-if="selectedMove">
             <p role="status">{{ moveMessage(selectedMove) }}</p>

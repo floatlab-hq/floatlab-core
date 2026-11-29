@@ -1,0 +1,20 @@
+import {expect,it} from 'bun:test';
+import {notificationSettingsApi} from '../src/notification-settings';
+it('uses authenticated HTTP transport for destination CRUD, testing, history and Push subscription',async () => {
+  const calls:{path:string;method?:string;body?:BodyInit|null;headers:Headers}[] = [];
+  const api = notificationSettingsApi({request:async (path,init) => {calls.push({path,method:init?.method,body:init?.body,headers:new Headers(init?.headers)});return []}});
+  await api.listDestinations();
+  await api.saveDestination(undefined,{name:'ops',provider:'webhook',enabled:true,config:{url:'https://hook.example'}},'new-key');
+  await api.saveDestination('one/two',{name:'renamed',provider:'webhook',enabled:false},'edit-key');
+  await api.testDestination('one/two','test-key');
+  await api.deleteDestination('one/two','delete-key');
+  await api.listDeliveries();
+  await api.getPushKey();
+  await api.subscribePush('Browser',{endpoint:'https://push.example/sub'},'subscribe-key');
+  await api.unsubscribePush('https://push.example/sub','unsubscribe-key');
+  expect(calls.map(call => call.path)).toEqual(['/notification-destinations','/notification-destinations','/notification-destinations/one%2Ftwo','/notification-destinations/one%2Ftwo/test','/notification-destinations/one%2Ftwo','/notification-deliveries','/notification-push/key','/notification-push/subscriptions','/notification-push/subscriptions']);
+  expect(calls[2]!.body).toBe(JSON.stringify({name:'renamed',provider:'webhook',enabled:false}));
+  expect(calls[3]!.headers.get('idempotency-key')).toBe('test-key');
+  expect(calls[7]!.body).toBe(JSON.stringify({name:'Browser',subscription:{endpoint:'https://push.example/sub'}}));
+  expect(calls[8]!.method).toBe('DELETE');
+});

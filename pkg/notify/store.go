@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
+	"github.com/google/uuid"
 )
 
 // Notification mirrors the notifications rqlite table.
@@ -40,7 +40,7 @@ func Create(ctx context.Context, db *rqlite.Client, broker *Broker, n *Notificat
 		      VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		Params: []interface{}{
 			n.ID, n.AlertID, n.StackID, n.NodeID, n.Kind, n.Severity,
-			n.Title, n.Body, n.State, n.CreatedAt,
+			n.Title, n.Body, n.State, n.CreatedAt.Format(time.RFC3339Nano),
 		},
 	}}); err != nil {
 		return fmt.Errorf("notify: create: %w", err)

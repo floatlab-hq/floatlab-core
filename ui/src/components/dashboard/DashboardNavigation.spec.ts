@@ -60,5 +60,12 @@ describe('Dashboard navigation', () => {
     expect(wrapper.find('.dashboard-settings-dropdown').exists()).toBe(false)
     wrapper.unmount()
   })
+  it('opens notification destination settings through an explicit settings action', async () => {
+    const wrapper = mount(DashboardNavigation)
+    await wrapper.get('.dashboard-settings').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Notification destinations')!.trigger('click')
+    expect(wrapper.emitted('notifications')).toHaveLength(1)
+    expect(wrapper.find('.dashboard-settings-dropdown').exists()).toBe(false)
+  })
 
 })

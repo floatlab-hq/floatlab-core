@@ -1,84 +1,37 @@
 # pkg/notify
 
-Persistent notification store backed by rqlite and real-time SSE fan-out broker.
+Persistent notification history, SSE hints, and node-local external delivery.
+The workload database is node-owned SQLite through the shared rqlite-compatible
+client. Producers can use `Create`, or insert a notification in their own guarded
+transaction (as monitoring does).
 
-## Notification Model
+- [`store.go`](store.go) defines `Notification` and persistence helpers.
+- [`broker.go`](broker.go) fans typed events out to independent buffered
+  subscribers. Publishing is non-blocking; a full subscriber buffer can miss
+  hints, so clients should fetch durable notification history when reconnecting.
+- [`destinations.go`](destinations.go) stores write-only encrypted provider
+  configuration and persistent VAPID credentials.
+- [`delivery.go`](delivery.go) reconciles persisted notifications into a durable,
+  leased outbox. Retries survive restart and respect notification silence periods.
+- [`providers.go`](providers.go) sends bounded HTTP requests and standards-based
+  encrypted Web Push. Provider errors do not retain secret URLs or response bodies.
 
-```go
-type Severity string
-const (
-    SeverityInfo     Severity = "info"
-    SeverityWarning  Severity = "warning"
-    SeverityCritical Severity = "critical"
-)
+The `/api/v1/events` SSE multiplexer publishes:
 
-type State string
-const (
-    StateUnread   State = "unread"
-    StateRead     State = "read"
-    StateSilenced State = "silenced"
-    StateResolved State = "resolved"
-)
-
-type Notification struct {
-    ID           string    `json:"id"`
-    AlertID      string    `json:"alert_id,omitempty"`
-    Kind         string    `json:"kind"`           // e.g. "failover.complete"
-    Severity     Severity  `json:"severity"`
-    State        State     `json:"state"`
-    Title        string    `json:"title"`
-    Body         string    `json:"body"`
-    StackID      string    `json:"stack_id,omitempty"`
-    NodeID       string    `json:"node_id,omitempty"`
-    SilencedUntil *time.Time `json:"silenced_until,omitempty"`
-    ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
-    CreatedAt    time.Time  `json:"created_at"`
-}
-```
-
-## rqlite Schema
-
-```sql
-CREATE TABLE notifications (
-    id            TEXT PRIMARY KEY,
-    alert_id      TEXT,
-    kind          TEXT,
-    severity      TEXT NOT NULL,
-    state         TEXT NOT NULL DEFAULT 'unread',
-    title         TEXT NOT NULL,
-    body          TEXT NOT NULL,
-    stack_id      TEXT,
-    node_id       TEXT,
-    silenced_until DATETIME,
-    resolved_at   DATETIME,
-    created_at    DATETIME NOT NULL
-);
-CREATE INDEX idx_notifications_state ON notifications(state);
-CREATE INDEX idx_notifications_stack ON notifications(stack_id);
-```
-
-## SSE Fan-out Broker
-
-`broker.go` maintains a map of subscriber channels (one per connected SSE client). On `Publish(n Notification)`:
-1. Write to rqlite
-2. Broadcast to all subscriber channels (non-blocking send; slow clients are dropped after 1s)
-
-Subscribers register via `broker.Subscribe() (<-chan Notification, CancelFunc)`.
-
-The control plane `/api/v1/events` SSE endpoint consumes this channel and encodes events as:
-```
+```text
 event: notification.new
-data: <JSON Notification>
+data: <notification JSON>
 ```
 
-## Retention Cleanup
+Notification state (`unread`, `read`, `silenced`, `resolved`) belongs to local
+history. Reading a notification does not acknowledge external delivery. Silence
+defers external delivery until its deadline; resolving an incident is distinct
+from marking its notifications read.
 
-A background goroutine in `store.go` runs every 24 hours and deletes notifications where:
-```sql
-state = 'resolved' AND resolved_at < datetime('now', '-30 days')
-```
+See [notification delivery](DELIVERY.md) for Google Chat, Home Assistant, browser
+push, Discord, ntfy, Telegram, Slack, Pushover, Matrix, Apprise and generic HTTP
+webhook configuration, API routes, retry semantics and recovery requirements.
 
-## Silence vs Resolve
-
-- **Silence**: sets `state = silenced`, `silenced_until = <requested time>`. A scheduled check at `silenced_until` resets state to `unread` if not resolved.
-- **Resolve**: sets `state = resolved`, `resolved_at = now()`. Triggers a `notification.resolved` SSE event.
+External delivery is at least once. A receiver can accept a request immediately
+before FloatLab stops without recording the receipt; generic webhook consumers
+should deduplicate its stable notification ID / `Idempotency-Key`.

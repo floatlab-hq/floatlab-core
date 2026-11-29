@@ -189,7 +189,7 @@ var _ = Describe("Single-node workflows", Ordered, Serial, Label("single-node"),
 		DeferCleanup(func() {
 			if evidence != nil {
 				config, _ := GinkgoConfiguration()
-				evidence.report(integrationT(), filepath.Join(fixture.report, "endpoints.json"), len(evidence.completed) == 9 && GinkgoLabelFilter() == "" && len(config.FocusStrings) == 0 && len(config.SkipStrings) == 0 && len(config.FocusFiles) == 0 && len(config.SkipFiles) == 0)
+				evidence.report(integrationT(), filepath.Join(fixture.report, "endpoints.json"), len(evidence.completed) == 11 && GinkgoLabelFilter() == "" && len(config.FocusStrings) == 0 && len(config.SkipStrings) == 0 && len(config.FocusFiles) == 0 && len(config.SkipFiles) == 0)
 			}
 		})
 	})
@@ -203,6 +203,8 @@ var _ = Describe("Single-node workflows", Ordered, Serial, Label("single-node"),
 		{"documented-management", func(_ testT, c *apiClient) { c.assertManagementContracts() }},
 		{"unconfigured-lab-rejections", func(_ testT, c *apiClient) { c.assertUnconfiguredLab() }},
 		{"alert-evaluator", runAlertEvaluator},
+		{"notification-delivery", runNotificationDelivery},
+		{"stack-archives", runStackArchives},
 		{"persistence-recovery-rollback", func(_ testT, c *apiClient) { c.assertRecoveryWorkload() }},
 		{"network-settings", func(_ testT, c *apiClient) { c.assertHostNetworkTransactions() }},
 		{"management-update", func(_ testT, c *apiClient) { c.assertManagementUpdateAppliance() }},

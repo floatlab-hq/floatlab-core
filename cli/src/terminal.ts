@@ -1,6 +1,6 @@
 import { confirm, input, password, select } from "@inquirer/prompts";
 import { createPrompt, isDownKey, isEnterKey, isTabKey, isUpKey, useKeypress, useState } from "@inquirer/core";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { completeFiles } from "./completion";
@@ -52,6 +52,29 @@ export function terminalRuntime(interactive: boolean, signal?: AbortSignal): Com
     choose: (message, choices) => select({ message, choices: choices.map((choice) => ({ name: `${choice.value}${choice.description ? ` — ${choice.description}` : ""}`, value: choice.value })) }),
     readCompose: (path) => readFile(path, "utf8"),
     readBody: (path) => readFile(path),
+    async readArchive(path) {
+      const file = Bun.file(path);
+      if (!await file.exists()) throw new Error(`Archive file not found: ${path}`);
+      return file;
+    },
+    async writeArchive(path, stream) {
+      const file = await open(path, "wx", 0o600);
+      const reader = stream.getReader();
+      try {
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          await file.writeFile(chunk.value);
+        }
+        await file.sync();
+        await file.close();
+      } catch (error) {
+        await reader.cancel().catch(() => undefined);
+        await file.close().catch(() => undefined);
+        await rm(path, { force: true });
+        throw error;
+      } finally { reader.releaseLock(); }
+    },
     editCompose: editor.edit,
     cleanupCompose: editor.cleanup,
     async present(result) {

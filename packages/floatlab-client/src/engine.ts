@@ -2,6 +2,7 @@ import { ApiError } from "./api";
 import { v4 as idempotencyKey } from "uuid";
 import type { AlertsApi, AlertRuleUpdate, FailoverApi } from "./types";
 import { backupRestoreDatasets } from "./backups";
+import type { ArchiveCompression, StackArchiveApi } from "./archives";
 import { runHttpCommand } from "./http-command";
 import type { HttpApi } from "./types";
 import type { CommandResult, CommandRuntime, Completion, Container, FloatLabApi, Node, Stack, UpdateApi, UpdateAction, UpdateComponent, LabApi, LabJoinRequest, BackupApi, BackupRestoreApi } from "./types";
@@ -21,7 +22,7 @@ const text = (value: unknown) => typeof value === "string" ? value : JSON.string
 export class CommandEngine {
   private stacks?: { at: number; value: Stack[] };
   private nodes?: { at: number; value: Node[] };
-  constructor(readonly api: FloatLabApi & Partial<UpdateApi & LabApi & BackupApi & BackupRestoreApi & AlertsApi & FailoverApi & HttpApi>, readonly runtime: CommandRuntime, private readonly ttlMs = 10_000) {}
+  constructor(readonly api: FloatLabApi & Partial<UpdateApi & LabApi & BackupApi & BackupRestoreApi & AlertsApi & FailoverApi & HttpApi & StackArchiveApi>, readonly runtime: CommandRuntime, private readonly ttlMs = 10_000) {}
 
   async dispatch(input: string | string[]): Promise<{ code: number; result: CommandResult }> {
     try {
@@ -108,6 +109,7 @@ export class CommandEngine {
       return result;
     }
     const { name, positionals: args, flags } = parsed;
+    if (name === "export" || name === "import") return this.archive(name, args, flags);
     if (name === "alerts" || name === "alert-rules") {
       if (Object.keys(flags).length) throw new CommandError("Alert commands do not accept flags");
       return name === "alerts" ? this.alerts(args) : this.alertRules(args);
@@ -135,6 +137,29 @@ export class CommandEngine {
     if (name === "upgrade") return this.upgrade(args);
     if (name === "update") return this.update(args, flags);
     return this.snapshot(args);
+  }
+
+  private async archive(action: "export" | "import", args: string[], flags: Record<string, string | boolean>): Promise<CommandResult> {
+    const file = flags.file;
+    if (typeof file !== "string" || !file.trim()) throw new CommandError("--file is required");
+    if (action === "export") {
+      if (!this.api.exportStackArchive || !this.runtime.writeArchive) throw new CommandError("Archive export requires the CLI file adapter");
+      const compression = (flags.compression ?? (file.endsWith(".bz2") ? "bzip2" : file.endsWith(".zst") ? "zstd" : "gzip")) as ArchiveCompression;
+      const stack = await this.stack(args[0]!);
+      const response = await this.api.exportStackArchive(stack.id, compression, this.runtime.signal);
+      if (!response.body) throw new CommandError("Archive download has no body");
+      try { await this.runtime.writeArchive(file, response.body); }
+      catch (error) { await response.body.cancel().catch(() => undefined); throw error; }
+      return { kind: "text", text: `Exported ${stack.name} to ${file}.` };
+    }
+    if (!this.api.importStackArchive || !this.runtime.readArchive) throw new CommandError("Archive import requires the CLI file adapter");
+    const name = flags.name;
+    if (typeof name !== "string" || !name.trim()) throw new CommandError("--name is required");
+    if (!await this.confirm(`Import ${file} as ${name}?`)) return { kind: "text", text: "Import cancelled." };
+    const pool = typeof flags["network-pool"] === "string" ? flags["network-pool"] : undefined;
+    const result = await this.api.importStackArchive(await this.runtime.readArchive(file), name, pool, idempotencyKey(), this.runtime.signal);
+    this.changed();
+    return { kind: "operation", action: "import", operationId: result.operation_id, state: result.status, text: `Import accepted for ${name}; operation ${result.operation_id}. The imported stack stays stopped.` };
   }
 
   private async failover([action, stackName]: string[], flags: Record<string, string | boolean>): Promise<CommandResult> {

@@ -424,7 +424,16 @@ func (d *Dispatcher) datasetCreate(ctx context.Context, raw json.RawMessage) (an
 	if !validDatasetProperties(p) {
 		return nil, fmt.Errorf("invalid ZFS properties")
 	}
+	if p.ArchiveImportID != "" && (len(p.ArchiveImportID) > 64 || !composeProject.MatchString(p.ArchiveImportID) || !strings.HasPrefix(p.Dataset, "floatlab/") || strings.Count(p.Dataset, "/") != 1 || p.Dataset == "floatlab/system" || p.Dataset == "floatlab/backups" || p.Dataset == "floatlab/restores" || p.Dataset == "floatlab/os") {
+		return nil, fmt.Errorf("invalid archive import ownership")
+	}
 	if _, err := runShell(ctx, "zfs", "list", "-H", "-o", "name", p.Dataset); err == nil {
+		if p.ArchiveImportID != "" {
+			owner, err := runShell(ctx, "zfs", "get", "-H", "-o", "value", "floatlab:archive-import", p.Dataset)
+			if err != nil || strings.TrimSpace(owner) != p.ArchiveImportID {
+				return nil, fmt.Errorf("archive destination dataset has another owner")
+			}
+		}
 		mountpoint, err := runShell(ctx, "zfs", "get", "-H", "-o", "value", "mountpoint", p.Dataset)
 		if err != nil {
 			return nil, err
@@ -443,10 +452,17 @@ func (d *Dispatcher) datasetCreate(ctx context.Context, raw json.RawMessage) (an
 				return nil, err
 			}
 		}
-		return map[string]string{"dataset": p.Dataset}, nil
+		return map[string]string{"dataset": p.Dataset, "archive_import_id": p.ArchiveImportID}, nil
 	}
 	// The pool uses mountpoint=none; workloads need an explicit mountpoint.
 	args := []string{"create", "-o", "mountpoint=/" + p.Dataset}
+	if p.ArchiveImportID != "" {
+		if _, err := os.Lstat("/" + p.Dataset); !os.IsNotExist(err) {
+			return nil, fmt.Errorf("archive destination path already exists or is inaccessible")
+		}
+		// Ownership must survive a crash or lost reply immediately after dataset creation.
+		args = append(args, "-o", "floatlab:archive-import="+p.ArchiveImportID)
+	}
 	if p.BlockSize != "" {
 		args = append(args, "-o", "recordsize="+p.BlockSize)
 	}
@@ -458,7 +474,7 @@ func (d *Dispatcher) datasetCreate(ctx context.Context, raw json.RawMessage) (an
 	}
 	args = append(args, p.Dataset)
 	_, err := runShell(ctx, "zfs", args...)
-	return map[string]string{"dataset": p.Dataset}, err
+	return map[string]string{"dataset": p.Dataset, "archive_import_id": p.ArchiveImportID}, err
 }
 
 func (d *Dispatcher) datasetDestroy(ctx context.Context, raw json.RawMessage) (any, error) {

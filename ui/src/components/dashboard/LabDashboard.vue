@@ -42,7 +42,7 @@ const commands = [
 <template>
   <div id="dashboard" class="lab-dashboard" :class="{ embedded }">
     <div class="dashboard-heading-area">
-      <DashboardNavigation v-if="!embedded" :error-count="errorCount" :warning-count="warningCount" :events-open="eventsOpen" @events="emit('action', 'events')" @command="live ? emit('action', 'command') : commandOpen = true" @settings="emit('action', 'settings')" @node-key="emit('action', 'node-key')" @logout="emit('action', 'logout')"><template v-if="$slots.command" #command><slot name="command" /></template></DashboardNavigation>
+      <DashboardNavigation v-if="!embedded" :error-count="errorCount" :warning-count="warningCount" :events-open="eventsOpen" @events="emit('action', 'events')" @command="live ? emit('action', 'command') : commandOpen = true" @settings="emit('action', 'settings')" @notifications="emit('action', 'notifications')" @node-key="emit('action', 'node-key')" @logout="emit('action', 'logout')"><template v-if="$slots.command" #command><slot name="command" /></template></DashboardNavigation>
       <LabEventLog v-if="!live" :events="events" :readonly="live" @select="emit('action', 'event', $event)" />
       <slot name="messages" />
     </div>
@@ -62,6 +62,7 @@ const commands = [
             <UiButton v-if="!live" variant="surface" class="filter-action" aria-label="Filter apps" @click="emit('action', 'filters')"><IconFilterFilled :size="18" aria-hidden="true" /></UiButton>
             <UiButton v-if="live && catalogAvailable" variant="surface" class="section-action" @click="emit('action', 'install-app')">Install app</UiButton>
             <UiButton variant="surface" class="section-action" :disabled="live && (!hosts.length || loading)" @click="emit('action', 'add-app')"><IconPlusFilled :size="18" aria-hidden="true" /> Add app</UiButton>
+            <UiButton v-if="live" variant="surface" :disabled="!hosts.length || loading" @click="emit('action', 'import-app')">Import archive</UiButton>
           </div>
           <AppDirectory :apps="apps" :managed="live" :load-containers="loadContainers" @command="(id, action) => emit('action', `app-${action}`, id)" @open="emit('action', 'app-open', $event)" />
         </section>

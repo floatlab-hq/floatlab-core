@@ -120,6 +120,273 @@
               ]
             },
             {
+              "name": "createNotificationDestination",
+              "description": "Create a notification destination on this node",
+              "options": [
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body",
+                  "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                  "arguments": [
+                    {
+                      "name": "body",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body-file",
+                  "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                  "arguments": [
+                    {
+                      "name": "path",
+                      "required": true,
+                      "metadata": [
+                        {
+                          "name": "floatlab",
+                          "value": {
+                            "provider": "files"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "metadata": [
+                    {
+                      "name": "floatlab",
+                      "value": {
+                        "capability": "files"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "POST",
+                      "path": "/notification-destinations",
+                      "parameters": [
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "requestBody": {
+                        "required": true,
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "name",
+                                "provider"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                "provider": {
+                                  "type": "string",
+                                  "enum": [
+                                    "webhook",
+                                    "google_chat",
+                                    "home_assistant",
+                                    "web_push",
+                                    "discord",
+                                    "ntfy",
+                                    "telegram",
+                                    "slack",
+                                    "pushover",
+                                    "matrix",
+                                    "apprise"
+                                  ]
+                                },
+                                "enabled": {
+                                  "type": "boolean",
+                                  "default": true
+                                },
+                                "config": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  },
+                                  "description": "Write-only provider configuration. Required on creation; omit on update to preserve credentials. Use the subscription route for web_push."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "createNotificationDestination",
+                        "inputs": {
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
+                          "body": "option:--body"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "createNotificationPushSubscription",
+              "description": "Register or refresh this browser's push subscription",
+              "options": [
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body",
+                  "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                  "arguments": [
+                    {
+                      "name": "body",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body-file",
+                  "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                  "arguments": [
+                    {
+                      "name": "path",
+                      "required": true,
+                      "metadata": [
+                        {
+                          "name": "floatlab",
+                          "value": {
+                            "provider": "files"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "metadata": [
+                    {
+                      "name": "floatlab",
+                      "value": {
+                        "capability": "files"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "POST",
+                      "path": "/notification-push/subscriptions",
+                      "parameters": [
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "requestBody": {
+                        "required": true,
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "subscription"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "maxLength": 100
+                                },
+                                "subscription": {
+                                  "type": "object",
+                                  "required": [
+                                    "endpoint",
+                                    "keys"
+                                  ],
+                                  "properties": {
+                                    "endpoint": {
+                                      "type": "string",
+                                      "format": "uri"
+                                    },
+                                    "expirationTime": {
+                                      "type": "number",
+                                      "nullable": true
+                                    },
+                                    "keys": {
+                                      "type": "object",
+                                      "required": [
+                                        "p256dh",
+                                        "auth"
+                                      ],
+                                      "properties": {
+                                        "p256dh": {
+                                          "type": "string"
+                                        },
+                                        "auth": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "createNotificationPushSubscription",
+                        "inputs": {
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
+                          "body": "option:--body"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "name": "deleteNotification",
               "description": "Delete a notification",
               "options": [
@@ -159,6 +426,172 @@
                         "operationId": "deleteNotification",
                         "inputs": {
                           "path/id": "option:--path-id"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deleteNotificationDestination",
+              "description": "Delete a notification destination and its delivery history",
+              "options": [
+                {
+                  "name": "--path-id",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "id",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "DELETE",
+                      "path": "/notification-destinations/{id}",
+                      "parameters": [
+                        {
+                          "name": "id",
+                          "in": "path",
+                          "option": "--path-id",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "api": [
+                      {
+                        "operationId": "deleteNotificationDestination",
+                        "inputs": {
+                          "path/id": "option:--path-id",
+                          "header/Idempotency-Key": "option:--header-idempotency-key"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "deleteNotificationPushSubscription",
+              "description": "Remove this browser's push subscription",
+              "options": [
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body",
+                  "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                  "arguments": [
+                    {
+                      "name": "body",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body-file",
+                  "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                  "arguments": [
+                    {
+                      "name": "path",
+                      "required": true,
+                      "metadata": [
+                        {
+                          "name": "floatlab",
+                          "value": {
+                            "provider": "files"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "metadata": [
+                    {
+                      "name": "floatlab",
+                      "value": {
+                        "capability": "files"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "DELETE",
+                      "path": "/notification-push/subscriptions",
+                      "parameters": [
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "requestBody": {
+                        "required": true,
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "required": [
+                                "endpoint"
+                              ],
+                              "additionalProperties": false,
+                              "properties": {
+                                "endpoint": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "api": [
+                      {
+                        "operationId": "deleteNotificationPushSubscription",
+                        "inputs": {
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
+                          "body": "option:--body"
                         }
                       }
                     ]
@@ -208,6 +641,75 @@
                         "inputs": {
                           "path/id": "option:--path-id"
                         }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "getNotificationPushKey",
+              "description": "Get this node's persistent public VAPID key",
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "GET",
+                      "path": "/notification-push/key",
+                      "parameters": [],
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "getNotificationPushKey",
+                        "inputs": {}
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "listNotificationDeliveries",
+              "description": "List this node's 100 most recent notification deliveries",
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "GET",
+                      "path": "/notification-deliveries",
+                      "parameters": [],
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "listNotificationDeliveries",
+                        "inputs": {}
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "listNotificationDestinations",
+              "description": "List this node's notification destinations",
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "GET",
+                      "path": "/notification-destinations",
+                      "parameters": [],
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "listNotificationDestinations",
+                        "inputs": {}
                       }
                     ]
                   }
@@ -539,6 +1041,224 @@
                         "operationId": "silenceNotification",
                         "inputs": {
                           "path/id": "option:--path-id",
+                          "body": "option:--body"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "testNotificationDestination",
+              "description": "Send a test only to the selected notification destination",
+              "options": [
+                {
+                  "name": "--path-id",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "id",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "POST",
+                      "path": "/notification-destinations/{id}/test",
+                      "parameters": [
+                        {
+                          "name": "id",
+                          "in": "path",
+                          "option": "--path-id",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "testNotificationDestination",
+                        "inputs": {
+                          "path/id": "option:--path-id",
+                          "header/Idempotency-Key": "option:--header-idempotency-key"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "updateNotificationDestination",
+              "description": "Update a notification destination",
+              "options": [
+                {
+                  "name": "--path-id",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "id",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body",
+                  "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                  "arguments": [
+                    {
+                      "name": "body",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body-file",
+                  "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                  "arguments": [
+                    {
+                      "name": "path",
+                      "required": true,
+                      "metadata": [
+                        {
+                          "name": "floatlab",
+                          "value": {
+                            "provider": "files"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "metadata": [
+                    {
+                      "name": "floatlab",
+                      "value": {
+                        "capability": "files"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "PUT",
+                      "path": "/notification-destinations/{id}",
+                      "parameters": [
+                        {
+                          "name": "id",
+                          "in": "path",
+                          "option": "--path-id",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "requestBody": {
+                        "required": true,
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "name",
+                                "provider"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100
+                                },
+                                "provider": {
+                                  "type": "string",
+                                  "enum": [
+                                    "webhook",
+                                    "google_chat",
+                                    "home_assistant",
+                                    "web_push",
+                                    "discord",
+                                    "ntfy",
+                                    "telegram",
+                                    "slack",
+                                    "pushover",
+                                    "matrix",
+                                    "apprise"
+                                  ]
+                                },
+                                "enabled": {
+                                  "type": "boolean",
+                                  "default": true
+                                },
+                                "config": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  },
+                                  "description": "Write-only provider configuration. Required on creation; omit on update to preserve credentials. Use the subscription route for web_push."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "updateNotificationDestination",
+                        "inputs": {
+                          "path/id": "option:--path-id",
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
                           "body": "option:--body"
                         }
                       }

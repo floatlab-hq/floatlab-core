@@ -17,7 +17,8 @@ func updateMutationFence(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		directory := os.Getenv("FLOATLAB_ACTIVATION_DIR")
 		preflight := os.Getenv("FLOATLAB_PREFLIGHT") == "true"
-		read := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+		archiveExport := strings.HasPrefix(r.URL.Path, "/api/v1/stacks/") && strings.HasSuffix(r.URL.Path, "/export")
+		read := (r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions) && !archiveExport
 		// Login and hostd update commands remain available during maintenance.
 		recovery := r.URL.Path == "/api/v1/auth/token" || strings.HasPrefix(r.URL.Path, "/api/v1/nodes/") && strings.Contains(r.URL.Path, "/updates/")
 		if !read && !recovery {
@@ -43,6 +44,7 @@ func (s *Server) runUpdateBackground(ctx context.Context) {
 	runUpdateBackground(ctx, func(ctx context.Context) {
 		var checks sync.WaitGroup
 		checks.Go(func() { s.runPeerReachability(ctx) })
+		checks.Go(func() { s.runNotificationDelivery(ctx) })
 		s.runAlertEvaluator(ctx)
 		checks.Wait()
 	})

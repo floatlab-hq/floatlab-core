@@ -3,6 +3,7 @@ import type { AuditEntry, DashboardApi, StackMoveApi, FailoverApi, TokenResponse
 import type { LabApi, BackupApi, BackupRestoreApi } from "./types";
 import type { AlertsApi } from "./types";
 import type { HttpApi, HttpRequest } from "./types";
+import type { StackArchiveApi, StackImportAccepted } from './archives';
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
@@ -19,7 +20,7 @@ export function normalizeApiUrl(url: string): string {
   return parsed.toString().replace(/\/$/, "");
 }
 
-export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNetworkApi & DashboardApi & StackMoveApi & FailoverApi & UpdateApi & LabApi & BackupApi & BackupRestoreApi & AlertsApi & HttpApi {
+export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNetworkApi & DashboardApi & StackMoveApi & FailoverApi & UpdateApi & LabApi & BackupApi & BackupRestoreApi & AlertsApi & StackArchiveApi & HttpApi {
   const baseUrl = normalizeApiUrl(options.baseUrl);
   const send = async <T>(path: string, init: HttpRequest = {}, negotiated = false): Promise<T> => {
     const headers = new Headers(init.headers);
@@ -53,7 +54,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
       } finally { reader.releaseLock(); }
       return undefined as T;
     }
-    if (contentType === "application/octet-stream" || contentType === "application/x-tar") return new Uint8Array(await response.arrayBuffer()) as T;
+    if (["application/octet-stream", "application/x-tar", "application/gzip", "application/x-bzip2", "application/zstd"].includes(contentType)) return new Uint8Array(await response.arrayBuffer()) as T;
     const body = await response.text(); if (!body) return undefined as T;
     if (negotiated && contentType && contentType !== "application/json" && !contentType.endsWith("+json")) return body as T;
     try { return JSON.parse(body) as T; } catch { throw new ApiError("Invalid JSON response from FloatLab", response.status); }
@@ -71,6 +72,19 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
   const updatePath = (node: string, component: string) => `/nodes/${encodeURIComponent(node)}/updates/${component}`;
   return {
     request: (path, init) => send(path, init, true),
+    exportStackArchive: async (id, compression, signal) => {
+      let response: Response;
+      try { response = await (options.fetch ?? fetch)(`${baseUrl}/stacks/${encodeURIComponent(id)}/export?compression=${compression}`, { headers: { ...(options.token ? { authorization: `Bearer ${options.token}` } : {}) }, signal: signal ?? options.signal }); }
+      catch (error) { throw new ApiError(error instanceof Error ? error.message : 'Network request failed', 0); }
+      if (!response.ok) {
+        const raw = await response.text();
+        let message = raw;
+        try { message = JSON.parse(raw).error ?? raw; } catch { /* Preserve plain-text server errors. */ }
+        throw new ApiError(message || `${response.status} ${response.statusText}`, response.status);
+      }
+      return response;
+    },
+    importStackArchive: (file, name, networkPool, key, signal) => send<StackImportAccepted>(`/stacks/import${query({ name, network_pool: networkPool })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': key }, body: file, signal }),
     listAlerts: state => send(`/alerts${query({state})}`),
     getAlert: id => send(`/alerts/${encodeURIComponent(id)}`),
     silenceAlert: (id, until, key) => mutation(`/alerts/${encodeURIComponent(id)}/silence`, "POST", key, {until}),
@@ -133,6 +147,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
     validateCompose: (body) => send<void>("/stacks/validate", { method: "POST", body: JSON.stringify(body) }),
     createStack: (body, key) => mutation<Stack>("/stacks", "POST", key, body),
     updateCompose: (id, compose_file, key, expected_compose_file) => mutation<Stack>(`/stacks/${encodeURIComponent(id)}/compose`, "PUT", key, { compose_file, expected_compose_file }),
+    applyCompose: (id, compose_file, key, expected_compose_file) => mutation(`/stacks/${encodeURIComponent(id)}/compose/apply`, "POST", key, { compose_file, expected_compose_file }),
     startStack: (id, key) => mutation(`/stacks/${encodeURIComponent(id)}/start`, "POST", key),
     stopStack: (id, key) => mutation(`/stacks/${encodeURIComponent(id)}/stop`, "POST", key),
     moveStack: (id, request, key) => mutation(`/stacks/${encodeURIComponent(id)}/move`, "POST", key, request),
@@ -147,7 +162,6 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
     searchLogs: (values) => send<LogLine[]>(`/logs/search${query(values)}`),
     upgradeStack: (id, images, key) => mutation<Record<string, unknown>>(`/stacks/${encodeURIComponent(id)}/upgrade`, "POST", key, { images }),
     createSnapshot: (id, key) => mutation(`/stacks/${encodeURIComponent(id)}/snapshots`, "POST", key),
-    applyCompose: (id, compose_file, key, expected_compose_file) => mutation(`/stacks/${encodeURIComponent(id)}/compose/apply`, "POST", key, { compose_file, expected_compose_file }),
     listSnapshots: (id) => send<Record<string, unknown>[]>(`/stacks/${encodeURIComponent(id)}/snapshots`),
   };
 }

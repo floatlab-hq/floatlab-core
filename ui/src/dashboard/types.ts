@@ -47,6 +47,7 @@ export interface DirectoryApp {
   backups?: TransferStatus
   protectionAvailable?: boolean
   replica?: boolean
+  archiveAvailable?: boolean
   hostSwitch?: 'triggerFailover' | 'restoreStack'
   tls?: boolean
 }

@@ -48,8 +48,31 @@ and keeps the draft open for retry. The browser command console also uses Monaco
 for `create` and `edit`.
 
 **Host** prepares `lab invite` in the command palette. **Settings** offers alert
-rules, the node key, and sign-out.
+rules, notification destinations, the node key, and sign-out.
 
+**Import archive** uploads a `.tar.gz`, `.tar.bz2`, or `.tar.zst` stack archive to
+the connected appliance. Choose a new app name and, when needed, a destination
+network pool. Imported apps remain stopped while you review Compose and network
+assignments. **Export archive…** appears in an owning app's runtime menu after
+the app is stopped. It includes project files, secrets, metadata, and workload
+data, so treat the file as sensitive. Browsers with the native Save File picker
+stream exports to disk; other browsers buffer the download as a Blob.
+
+**Notification destinations** configures node-local HTTP webhook delivery for
+Google Chat, Home Assistant, Discord, ntfy, Telegram, Slack, Pushover, Matrix,
+and Apprise. Saved connection details remain hidden; editing preserves them
+unless **Replace connection details** is selected. **Send test** explicitly sends
+a real test notification and reports success or failure immediately. Tests do not
+appear in delivery history, which shows normal notification attempts and errors.
+
+**Web Browser Push** requires HTTPS (or localhost), a supported browser, and an
+explicit **Enable browser push** action on each device. The browser permission
+prompt never opens automatically. Denied permission must be changed in the
+browser's site settings. The root `/floatlab-push.js` service worker displays
+notifications without caching application/API traffic; notification clicks remain
+on the same FloatLab origin. Disabling this browser removes its server
+destination before unsubscribing locally. Push destinations can also be renamed,
+disabled, or deleted independently through their saved settings.
 
 
 ## Contracts and checks

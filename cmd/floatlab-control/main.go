@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -348,20 +349,28 @@ func run(cmd *cobra.Command, args []string) error {
 		controllers.Wait()
 	}
 	// HTTP control server.
+	var notificationKey []byte
+	if !preflight {
+		notificationKey, err = loadNotificationKey(filepath.Join(filepath.Dir(workloadDBPath), "notification.key"))
+		if err != nil {
+			return fmt.Errorf("load notification encryption key: %w", err)
+		}
+	}
 	srv = control.NewServer(&control.Config{
-		DevMode:       devMode,
-		ListenAddr:    listenAddr,
-		UIDir:         uiDir,
-		RQLiteURL:     rqliteURL,
-		VLogsURL:      vlogsURL,
-		VMetricsURL:   vmetricsURL,
-		JWTSecret:     jwtSecret,
-		JWTIssuer:     jwtIssuer,
-		JWTAudience:   jwtAudience,
-		CredentialKey: credentialKey,
-		LabDB:         labDB,
-		LocalNodeID:   hostNodeID,
-		RefreshLab:    func(ctx context.Context) error { return cacheLab(ctx, labDB, db) },
+		DevMode:         devMode,
+		ListenAddr:      listenAddr,
+		UIDir:           uiDir,
+		RQLiteURL:       rqliteURL,
+		VLogsURL:        vlogsURL,
+		VMetricsURL:     vmetricsURL,
+		JWTSecret:       jwtSecret,
+		JWTIssuer:       jwtIssuer,
+		JWTAudience:     jwtAudience,
+		CredentialKey:   credentialKey,
+		NotificationKey: notificationKey,
+		LabDB:           labDB,
+		LocalNodeID:     hostNodeID,
+		RefreshLab:      func(ctx context.Context) error { return cacheLab(ctx, labDB, db) },
 	}, db, stackStore, raftNode, hosts, broker, seq, log)
 
 	if !preflight {

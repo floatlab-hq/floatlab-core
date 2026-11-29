@@ -7,6 +7,7 @@ import (
 	"net/netip"
 
 	"github.com/floatlab/floatlab-core/pkg/alerts"
+	"github.com/floatlab/floatlab-core/pkg/notify"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
 )
 
@@ -112,6 +113,9 @@ func Migrate(ctx context.Context, db *rqlite.Client) error {
 		return err
 	}
 	if err := alerts.Migrate(ctx, db); err != nil {
+		return err
+	}
+	if err := notify.Migrate(ctx, db); err != nil {
 		return err
 	}
 	return db.Execute(ctx, []rqlite.Statement{

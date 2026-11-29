@@ -9,6 +9,64 @@ info:
 
 components:
   schemas:
+    NotificationDestination:
+      type: object
+      required: [id, name, provider, enabled, configured, created_at, updated_at]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        provider:
+          type: string
+          enum: [webhook, google_chat, home_assistant, web_push, discord, ntfy, telegram, slack, pushover, matrix, apprise]
+        enabled: {type: boolean}
+        configured: {type: boolean}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+      description: Node-local destination. Configuration and URLs are encrypted and never returned.
+    NotificationDestinationWrite:
+      type: object
+      additionalProperties: false
+      required: [name, provider]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        provider:
+          type: string
+          enum: [webhook, google_chat, home_assistant, web_push, discord, ntfy, telegram, slack, pushover, matrix, apprise]
+        enabled: {type: boolean, default: true}
+        config:
+          type: object
+          additionalProperties: {type: string}
+          description: Write-only provider configuration. Required on creation; omit on update to preserve credentials. Use the subscription route for web_push.
+    NotificationDelivery:
+      type: object
+      required: [notification_id, destination_id, destination_name, state, attempts, next_attempt_at, last_error]
+      properties:
+        notification_id: {type: string}
+        destination_id: {type: string}
+        destination_name: {type: string}
+        state: {type: string, enum: [pending, sending, sent, failed]}
+        attempts: {type: integer}
+        next_attempt_at: {type: string, format: date-time}
+        last_error: {type: string}
+        sent_at: {type: string, format: date-time, nullable: true}
+    NotificationPushSubscription:
+      type: object
+      additionalProperties: false
+      required: [subscription]
+      properties:
+        name: {type: string, maxLength: 100}
+        subscription:
+          type: object
+          required: [endpoint, keys]
+          properties:
+            endpoint: {type: string, format: uri}
+            expirationTime: {type: number, nullable: true}
+            keys:
+              type: object
+              required: [p256dh, auth]
+              properties:
+                p256dh: {type: string}
+                auth: {type: string}
     NotificationSeverity:
       type: string
       enum: [info, warning, critical]
@@ -290,3 +348,154 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /notification-destinations:
+    get:
+      summary: List this node's notification destinations
+      operationId: listNotificationDestinations
+      tags: [notifications]
+      responses:
+        '200':
+          description: Redacted node-local destinations.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/NotificationDestination'}}
+        '503': {description: Destination storage unavailable.}
+    post:
+      summary: Create a notification destination on this node
+      operationId: createNotificationDestination
+      tags: [notifications]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotificationDestinationWrite'}
+      responses:
+        '201':
+          description: Destination created; credentials are not returned.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationDestination'}
+        '400': {description: Invalid destination or provider configuration.}
+        '413': {description: Notification configuration exceeds 32 KiB.}
+        '503': {description: Storage or credential encryption unavailable.}
+
+  /notification-destinations/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    put:
+      summary: Update a notification destination
+      operationId: updateNotificationDestination
+      tags: [notifications]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotificationDestinationWrite'}
+      responses:
+        '200':
+          description: Destination updated; omitted configuration preserves credentials.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationDestination'}
+        '400': {description: Invalid destination configuration.}
+        '413': {description: Notification configuration exceeds 32 KiB.}
+        '404': {description: Destination missing or credentials unavailable.}
+        '503': {description: Storage or credential encryption unavailable.}
+    delete:
+      summary: Delete a notification destination and its delivery history
+      operationId: deleteNotificationDestination
+      tags: [notifications]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      responses:
+        '204': {description: Destination removed.}
+        '404': {description: Destination missing or credentials unavailable.}
+        '503': {description: Storage or credential encryption unavailable.}
+
+  /notification-destinations/{id}/test:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Send a test only to the selected notification destination
+      operationId: testNotificationDestination
+      tags: [notifications]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Provider accepted the test notification.
+          content:
+            application/json:
+              schema: {type: object, required: [status], properties: {status: {type: string, enum: [sent]}}}
+        '404': {description: Destination missing or credentials unavailable.}
+        '502': {description: Provider rejected the test or request timed out.}
+        '503': {description: Push credentials unavailable.}
+
+  /notification-deliveries:
+    get:
+      summary: List this node's 100 most recent notification deliveries
+      operationId: listNotificationDeliveries
+      tags: [notifications]
+      responses:
+        '200':
+          description: Durable delivery states with redacted errors.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/NotificationDelivery'}}
+
+  /notification-push/key:
+    get:
+      summary: Get this node's persistent public VAPID key
+      operationId: getNotificationPushKey
+      tags: [notifications]
+      responses:
+        '200':
+          description: Public application-server key for browser push subscription.
+          content:
+            application/json:
+              schema: {type: object, required: [public_key], properties: {public_key: {type: string}}}
+        '503': {description: Push key storage or encryption unavailable.}
+
+  /notification-push/subscriptions:
+    post:
+      summary: Register or refresh this browser's push subscription
+      operationId: createNotificationPushSubscription
+      tags: [notifications]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotificationPushSubscription'}
+      responses:
+        '201':
+          description: Encrypted browser subscription saved as a destination.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NotificationDestination'}
+        '400': {description: Invalid subscription keys or non-public HTTPS push endpoint.}
+        '413': {description: Notification configuration exceeds 32 KiB.}
+        '503': {description: Subscription storage or encryption unavailable.}
+    delete:
+      summary: Remove this browser's push subscription
+      operationId: deleteNotificationPushSubscription
+      tags: [notifications]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [endpoint], additionalProperties: false, properties: {endpoint: {type: string}}}
+      responses:
+        '204': {description: Subscription removed.}
+        '400': {description: Invalid subscription JSON.}
+        '413': {description: Notification configuration exceeds 32 KiB.}
+        '404': {description: Subscription not found.}
+        '503': {description: Subscription storage or encryption unavailable.}

@@ -83,11 +83,13 @@ func New(db *rqlite.Client, cfgStore *config.Store, pool *hostclient.Pool, raft 
 }
 
 func (w *Worker) registerHandlers() {
+	w.handlers[TaskStackArchiveImport] = w.handleStackArchiveImport
 	w.handlers[TaskBackupRestore] = w.handleBackupRestore
 	w.handlers[TaskSnapshotCreate] = w.handleSnapshotCreate
 	w.handlers[TaskSnapshotDelete] = w.handleSnapshotDelete
 	w.handlers[TaskReplTrigger] = w.handleReplTrigger
 	w.handlers[TaskStackUpgrade] = w.handleStackUpgrade
+	w.handlers[TaskStackApply] = w.handleStackApply
 	w.handlers[TaskStackRestart] = w.handleStackRestart
 	w.handlers[TaskStackApply] = w.handleStackApply
 	w.handlers[TaskStackDelete] = w.handleStackDelete
@@ -756,6 +758,13 @@ func (w *Worker) poll(ctx context.Context) error {
 		if errors.Is(execErr, ErrMoveMustResume) {
 			return w.db.Execute(ctx, []rqlite.Statement{{SQL: `UPDATE tasks SET state='pending',attempts=1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=?`, Params: []any{execErr.Error(), taskID}}})
 		}
+		if taskType == TaskStackApply && !fenced && int(attempts)+1 >= maxAttempts {
+			// Keep the recovery checkpoint until Apply can finish or roll back.
+			result, err := w.db.Request(ctx, rqlite.Statement{SQL: `UPDATE tasks SET state='pending',attempts=1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=? AND json_extract(payload, '$.phase') <> ''`, Params: []any{execErr.Error(), taskID}})
+			if err != nil || result.RowsAffected != 0 {
+				return err
+			}
+		}
 		if fenced || errors.Is(execErr, errScheduledReplicationRetired) || errors.Is(execErr, errScheduledReplicationSnapshotFailed) || int(attempts)+1 >= maxAttempts {
 		if taskType == TaskStackApply && !fenced && int(attempts)+1 >= maxAttempts {
 			// Keep the recovery checkpoint until Apply can finish or roll back.
@@ -785,6 +794,14 @@ func (w *Worker) poll(ctx context.Context) error {
 			}
 			if err := w.db.Execute(ctx, terminal); err != nil {
 				return err
+			}
+			if taskType == TaskStackArchiveImport {
+				var imported StackArchiveImportPayload
+				if json.Unmarshal([]byte(payloadStr), &imported) == nil {
+					if err := cleanupArchiveStaging(imported.Staging); err != nil {
+						w.log.Warn("worker: archive staging cleanup failed", zap.Error(err))
+					}
+				}
 			}
 			if taskType == TaskBackupRestore {
 				// The handler may have durably advanced its intent during this attempt.

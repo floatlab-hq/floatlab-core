@@ -33,6 +33,10 @@ export const InstallApp: StoryObj<typeof meta> = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Install app' }))
   },
 }
+export const ImportArchive: StoryObj<typeof meta> = {
+  args:{api:{...interactiveFixtureApi(),exportStackArchive:async () => new Response('archive'),importStackArchive:async () => ({operation_id:'import-example',stack_id:'imported',status:'pending'})}},
+  play:async ({canvasElement}) => {await userEvent.click(await within(canvasElement).findByRole('button',{name:'Import archive'}))},
+}
 export const WorkloadActions: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([stack]) },
   play: async ({ canvasElement }) => {

@@ -67,6 +67,8 @@ export type HttpRequest = RequestInit & { onChunk?(text: string): Promise<void> 
 export interface HttpApi { request(path: string, init?: HttpRequest): Promise<unknown>; }
 
 export interface CommandRuntime {
+  readArchive?(path: string): Promise<Blob>;
+  writeArchive?(path: string, stream: ReadableStream<Uint8Array>): Promise<void>;
   readBody?(path: string): Promise<Uint8Array>;
   writeChunk?(chunk: string): Promise<void>;
   interactive: boolean;
@@ -94,10 +96,10 @@ export interface FloatLabApi {
   validateCompose(body: { name?: string; stack_id?: string; compose_file: string; deployment?: boolean }): Promise<void>;
   createStack(body: { name: string; compose_file: string; deployment?: boolean }, idempotencyKey: string): Promise<Stack>;
   updateCompose(id: string, compose_file: string, idempotencyKey: string, expected_compose_file?: string): Promise<Stack>;
-  startStack(id: string, idempotencyKey: string): Promise<unknown>;
-  stopStack(id: string, idempotencyKey: string): Promise<unknown>;
   applyCompose(id: string, compose_file: string, idempotencyKey: string, expected_compose_file?: string): Promise<ApplyComposeAccepted>;
   getOperation(id: string): Promise<Operation>;
+  startStack(id: string, idempotencyKey: string): Promise<unknown>;
+  stopStack(id: string, idempotencyKey: string): Promise<unknown>;
   startContainer(stackId: string, containerId: string, idempotencyKey: string): Promise<Container>;
   stopContainer(stackId: string, containerId: string, idempotencyKey: string): Promise<Container>;
   deleteStack(id: string, purge: boolean, idempotencyKey: string): Promise<unknown>;

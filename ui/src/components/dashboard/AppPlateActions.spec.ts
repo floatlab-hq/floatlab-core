@@ -28,6 +28,16 @@ describe('App plate actions', () => {
     await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Move app…')!.trigger('click')
     expect(wrapper.emitted('action')).toEqual([['move']])
   })
+  it('exports only an idle app on its owning host', async () => {
+    for (const [state, replica, disabled] of [['Idle',false,false],['RunningPrimary',false,true],['Idle',true,true]] as const) {
+      const wrapper = render({state,replica,archiveAvailable:true})
+      await wrapper.get('.plate-card').trigger('click')
+      const button = wrapper.findAll('[role="menuitem"]').find(item => item.text() === 'Export archive…')!
+      expect(button.attributes('disabled') !== undefined).toBe(disabled)
+      if (!disabled) {await button.trigger('click');expect(wrapper.emitted('action')).toEqual([['export']])}
+      wrapper.unmount()
+    }
+  })
   it('routes configured standby switches and replication commands', async () => {
     const wrapper = render({ hostSwitch: 'triggerFailover' }, 'replication')
     await wrapper.get('.plate-card').trigger('click')

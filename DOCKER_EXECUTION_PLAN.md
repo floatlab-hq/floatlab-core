@@ -1,58 +1,76 @@
 # Docker Stack Execution API Plan
 
-## Current status — 2026-10-28
+## Current status — 2026-11-23
 
-Architecture revision, 2026-10-31: the
-[multi-node lab plan](plans/MULTI_NODE_LAB_PLAN.md) moves workload state, tasks,
-operations, local allocations and workload protection metadata into owner-local
-SQLite, asynchronously copied as read-only views to every other node. Rqlite
-retains shared lab configuration. Local workload operations must no longer require
-lab quorum or application Raft. The rqlite-backed implementation described below
-is the current code, not that future storage boundary.
+### Implemented
 
-The single-node workload implementation is present: Compose validation/runtime
-rewriting, persistent operations, ZFS mounts, IPv4 allocation, lifecycle,
-terminal/exec, snapshot scheduling/retention, clone/swap restore, upgrade rollback,
-and events. Existing appliance scenarios are in `integration/container_api_test.go`,
-`cli_caddy_test.go`, `recovery_test.go`, and `workload_confidence_test.go`.
+- `floatlab-control` validates and rewrites Compose projects, provisions ZFS
+  mounts and published IPv4 addresses, and dispatches Docker through hostd's
+  Compose v5 SDK. It persists lifecycle operations and events and supports
+  terminal access, snapshot restore, and upgrade rollback.
+- Each node keeps its workload definitions, lifecycle state, tasks, operations,
+  allocations, and protection metadata in `/floatlab/system/workloads/local.sqlite`.
+  Peers receive asynchronous read-only copies. The owner can manage its local
+  workloads with cached lab settings during a partition. Shared configuration
+  writes and cross-node ownership changes require rqlite quorum.
+  [Multi-node operations](plans/MULTI_NODE_LAB_OPERATIONS.md)
+- Scheduled snapshots, retention, and off-node backups run through durable
+  tasks. Hostd sends ZFS streams through the restricted SSH receiver, and the
+  worker records transfer status. Backup restore can start a separate stack
+  from verified snapshots and saved Compose configuration with the source
+  offline. [Protection operations](pkg/store/README.md)
+- Planned moves stage data on another lab member and stop the source for final
+  synchronization before handing over ownership. Manual failover requires the
+  operator to fence the primary and confirm a verified recovery point. A lab
+  with three or more active members can transfer ownership with quorum. A
+  two-node lab can start a separately named recovery clone. Guarded startup
+  checks ownership and retries reconciliation after interruption.
+  [Stack move](api/openapi/openapi.yaml) · [Manual failover](README.md#manual-failover-after-a-primary-failure)
+- Compose alert rules and built-in rules evaluate workload and lab health.
+  Built-ins cover peer reachability, container health and memory, failed
+  operations, and protection failures and recovery-point age. The catalogue
+  tracks missing collectors and external delivery.
+  [Alert catalogue](internal/control/ALERT_RULES.md)
 
-The original design below is retained for context. Current OpenAPI takes
-precedence: snapshot recovery uses
-`POST /stacks/{id}/snapshots/{snapshotId}/restore`; `/stacks/{id}/restore` is
-failback. Management dispatches Docker execution through hostd.
+### API and remaining work
 
-Outstanding implementation:
+Use the [management OpenAPI specification](api/openapi/openapi.yaml) for current
+routes and schemas. Local snapshot recovery uses
+`POST /api/v1/stacks/{id}/snapshots/{snapshotId}/restore`. The separate
+`POST /api/v1/stacks/{id}/restore` failback route currently returns
+`409 coordinated_takeover_required`.
 
-- [ ] Wire actual replication into hostd's `replSend`, `replRecv`, and `replStatus`
-  handlers in `internal/hostd/dispatcher.go`; all three still return stub responses.
-  The separate `pkg/store/replication.go` pipeline is not connected to this path.
-- [ ] Execute scheduled replication and off-node backups; persisted schedule and
-  target fields do not execute jobs.
-- [ ] Consume and acknowledge DNS outbox records to apply DNS changes.
-- [ ] Complete secure inter-node connectivity and cluster orchestration before
-  enabling multi-node replication/failover/failback. Failover currently calls the
-  stub replication path, which does not establish a usable recovery copy.
+- [ ] Implement coordinated failback and define cancellation and step history
+  for replica-based takeover. Cross-node takeover is operator-triggered.
+- [ ] Consume and acknowledge DNS outbox records. Routed IPv6 workload
+  networking and general cleanup of retained recovery datasets remain deferred.
 
-Outstanding validation:
+### Validation
 
-- [ ] Prove interruption/replay at every destructive workload checkpoint;
-  service-restart tests alone do not cover this requirement.
-- [ ] Run the full two-pass workload suite against the exact release candidate.
-- [ ] Add real multi-node success coverage for replication, failover, failback,
-  abort, and step history; current endpoint coverage explicitly defers these.
+The appliance suite includes scenarios for local lifecycle and recovery,
+[lab partitions](integration/multi_node_test.go),
+[interrupted replication](integration/replication_test.go),
+[backup restore with the source offline](integration/backup_restore_test.go),
+[planned moves](integration/stack_move_test.go), and
+[two- and three-node manual failover](integration/manual_failover_test.go).
+The failover scenarios also boot the former primary after recovery.
 
-Alert evaluation was originally deferred below but is now implemented. Remaining
-catalogue, collector, and delivery work is tracked in
-[the alert catalogue](internal/control/ALERT_RULES.md). IPv6, Layer 3 routing,
-and automatic recovery-point deletion remain deferred.
+- [ ] Verify interruption and replay at every destructive workload checkpoint.
+- [ ] Run the full appliance suite twice against the intended release candidate
+  to qualify repeatability.
 
-## Summary
+## Original design
+
+This section records the initial single-node proposal. The current status and
+linked specifications above take precedence.
+
+### Summary
 
 Build a new `floatlab-api` Go binary in this repository. It will use the official Docker Compose v5 SDK and Docker Engine API through the bind-mounted `/var/run/docker.sock`, while privileged ZFS and host-veth operations remain behind the existing agent Unix socket.
 
 Stack operations are local-node, asynchronous, resumable, admin-only, and persisted in rqlite. Source Compose projects live under `floatlab/<stack>/`, with `docker-compose.yml` remaining the source of truth.
 
-## Public API
+### Public API
 
 All mutation endpoints require `Authorization: Bearer <JWT>` and `Idempotency-Key`. Validate issuer, audience, signature, `roles` containing `admin`, and record `sub` as the event actor.
 
@@ -74,7 +92,7 @@ All mutation endpoints require `Authorization: Bearer <JWT>` and `Idempotency-Ke
 - Add an authenticated internal alert-transition endpoint accepting rule ID, pending/firing/resolved state, observed value, and timestamps.
 - Mutations return `202` plus `{operationId, stackId, status}` and `Location`; concurrent operations on one stack return `409`. Repeated idempotency keys return the original operation.
 
-## Compose Extensions And Rewriting
+### Compose Extensions And Rewriting
 
 Use flat extensions, relying on Compose's specified behavior of preserving and ignoring `x-*` fields. Pin the official Compose v5 SDK rather than invoking the CLI.
 
@@ -92,7 +110,7 @@ Use flat extensions, relying on Compose's specified behavior of preserving and i
 - Reject `network_mode: host`. `expose` alone does not allocate an IP.
 - If `ports` exist, inject one project-local Docker bridge and attach only services publishing ports. Projects without published ports receive neither the injected bridge nor a stack IP.
 
-## Storage, Networking, And Durable State
+### Storage, Networking, And Durable State
 
 Extend the host agent with narrowly validated operations rather than granting `CAP_NET_ADMIN` to the API container.
 
@@ -106,7 +124,7 @@ Extend the host agent with narrowly validated operations rather than granting `C
 - Add a single-node rqlite service backed by `floatlab/system/rqlite`; mount `/var/run/docker.sock`, the agent socket, and `/floatlab` into `floatlab-api`. Keep the existing agent Docker proxy for compatibility.
 - Run daily cleanup of completed operations and events older than 365 days. DNS outbox records remain until a future consumer acknowledges them.
 
-## Lifecycle Workflows
+### Lifecycle Workflows
 
 Implement each operation as persisted, named checkpoints. On API restart, reload pending and running operations, inspect Docker, ZFS, and network state, skip completed idempotent steps, and resume.
 
@@ -119,7 +137,7 @@ Implement each operation as persisted, named checkpoints. On API restart, reload
 - Pause scheduled snapshots while another stack operation is active so upgrade and restore checkpoints remain deterministic.
 - Subscribe to Docker events filtered by Compose project labels. Record `Crashed` for an unplanned container `die`, including container, service, image, and exit status, while suppressing events caused by known stop, restart, and delete operations.
 
-## Alerts And Events
+### Alerts And Events
 
 `x-fl-alert-rules` contains unique rule names with metric, optional service or mount selector, comparator, numeric threshold, duration, severity, and message.
 
@@ -127,7 +145,7 @@ Supported v1 metrics are container CPU percent, memory percent, restart count, m
 
 Event rows contain ID, UTC timestamp, stack, type, outcome, actor subject or `system`, operation ID, affected containers, and typed detail or error data. Record successful and failed `Created`, `Start`, `Stop`, `Restart`, `Delete`, `Upgrade`, `Snapshot`, and `Restore` operations, plus unsolicited `Crashed` and `Alert` transitions. Alert status and its history event must update in one rqlite transaction.
 
-## Test Plan
+### Test Plan
 
 - Unit-test slug and name immutability, extension parsing, property bounds, shared-mount conflicts, schedule grammar, calendar boundaries and retention, alert validation, and short, long, range, TCP, and UDP port rewrites.
 - Test tar traversal, link and device rejection, streamed ENOSPC cleanup, relative file resolution, writable-bind import, external writable-volume rejection, and source and runtime project separation.
@@ -137,7 +155,7 @@ Event rows contain ID, UTC timestamp, stack, type, outcome, actor subject or `sy
 - VM acceptance: start a multi-service archived project, verify child datasets and properties, injected bridge and stack-IP port bindings, lifecycle, status and events, scheduled retention, crash capture, terminal attach, soft delete and reload, purge, restore with a preserved recovery tree, successful upgrade, and unhealthy upgrade rollback.
 - Run `GOCACHE=/tmp/floatlab-go-cache go test ./...`, OpenAPI validation, and Linux Docker, ZFS, and rqlite integration tests.
 
-## Assumptions And Deferred Work
+### Assumptions And Deferred Work
 
 Linux, ZFS pool `floatlab`, bridge `floatlab-lan`, IPv4 Layer 2 connectivity, one management API per node, and exclusive ownership of configured address pools are prerequisites.
 

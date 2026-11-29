@@ -30,6 +30,7 @@ func TestUpdateMutationFence(t *testing.T) {
 		check(method, "/api/v1/stacks/example", 503)
 	}
 	check("GET", "/api/v1/stacks", 204)
+	check("GET", "/api/v1/stacks/example/export", 503)
 	check("POST", "/api/v1/auth/token", 204)
 	check("POST", "/api/v1/nodes/local/updates/host/rollback", 204)
 	check("POST", "/api/v1/stats/webhook", 503)

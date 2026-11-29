@@ -28,6 +28,7 @@
     ]
   },
   "modules": [
+    "archives.json",
     "auth.json",
     "config.json",
     "failover.json",

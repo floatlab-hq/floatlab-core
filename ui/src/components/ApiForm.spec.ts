@@ -35,7 +35,7 @@ describe('API form', () => {
     expect(wrapper.emitted('submit')).toEqual([[{ on: true, mode: 'manual', data: {}, compose_file: 'services: {}' }]])
   })
   it('keeps deprecated fields out of new app creation', () => {
-    expect(coreForms.StackCreate.fields.map(field => field.key)).toEqual(['name', 'compose_file'])
+    expect(coreForms.StackCreate.fields.map(field => field.key)).toEqual(['name', 'compose_file', 'deployment'])
     expect(coreForms.AlertRuleCreate.fields.find(field => field.key === 'enabled')?.default).toBe(true)
   })
 })

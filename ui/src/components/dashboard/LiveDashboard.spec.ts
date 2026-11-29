@@ -8,6 +8,8 @@ import WorkloadDetail from './WorkloadDetail.vue'
 import CommandConsole from '../CommandConsole.vue'
 import LabDashboard from './LabDashboard.vue'
 import BackupTargets from './BackupTargets.vue'
+import StackArchive from './StackArchive.vue'
+import NotificationDestinations from './NotificationDestinations.vue'
 vi.mock('../ComposeEditor.vue', () => ({ default: {
   props: ['modelValue', 'disabled'], emits: ['update:modelValue', 'validity'],
   template: '<textarea :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value); $emit(\'validity\', true)" />',
@@ -15,6 +17,22 @@ vi.mock('../ComposeEditor.vue', () => ({ default: {
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Live dashboard', () => {
+  it('opens archive import, idle stack export, and notification destination settings', async () => {
+    const api = {...interactiveFixtureApi([{...stack,state:'Idle' as const}]),exportStackArchive:vi.fn().mockResolvedValue(new Response('data')),importStackArchive:vi.fn().mockResolvedValue({operation_id:'import',stack_id:'new',status:'pending'})}
+    const wrapper = mount(LiveDashboard,{props:{api},global:{stubs:{Teleport:true}}})
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Import archive')!.trigger('click')
+    expect(wrapper.getComponent(StackArchive).props('stack')).toBeUndefined()
+    await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
+    await wrapper.get(`[aria-label="${stack.name} runtime: Stopped"]`).trigger('click')
+    await wrapper.findAll('[role=menuitem]').find(button => button.text() === 'Export archive…')!.trigger('click')
+    expect(wrapper.getComponent(StackArchive).props('stack')?.id).toBe(stack.id)
+    await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
+    await wrapper.get('[aria-label="Settings"]').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Notification destinations')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NotificationDestinations).exists()).toBe(true)
+  })
   it('mounts the command palette in the navigation box instead of a floating overlay', async () => {
     const wrapper = mount(LiveDashboard, { props: { api: fixtureApi() } })
     await flushPromises()

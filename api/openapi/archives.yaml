@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: FloatLab Stack Archives API
+  version: 0.1.0
+paths:
+  /stacks/{id}/export:
+    get:
+      tags: [stacks]
+      operationId: exportStackArchive
+      summary: Export a stopped stack and its local project data
+      description: |
+        Requires the owner stack and all its containers to be stopped, with no active
+        operation. The archive starts with docker-compose.yml and floatlab-meta.toml.
+        It includes project files, secrets and persistent managed mount data; protect
+        the downloaded file accordingly. Symlinks, special files, external networks
+        and read-only mounts outside the managed project cannot be exported.
+        Expanded archives are limited to 1 TiB and 1,000,000 entries.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: compression
+          in: query
+          schema: {type: string, enum: [gzip, bzip2, zstd], default: gzip}
+      responses:
+        '200':
+          description: Portable compressed tar archive; Content-Disposition supplies its filename.
+          content:
+            application/gzip:
+              schema: {type: string, format: binary}
+            application/x-bzip2:
+              schema: {type: string, format: binary}
+            application/zstd:
+              schema: {type: string, format: binary}
+        '400': {description: Invalid compression.}
+        '401': {description: Administrator authentication required.}
+        '404': {description: Stack not found.}
+        '409': {description: Stack is busy, running, or contains unsupported project files.}
+        '503': {description: Host or archive storage unavailable.}
+  /stacks/import:
+    post:
+      tags: [stacks]
+      operationId: importStackArchive
+      summary: Import an archive as a new stopped stack on the receiving node
+      description: |
+        Upload a tar.gz, tar.bz2 or tar.zst archive exported by FloatLab. Compression
+        is detected from the body. docker-compose.yml must be the first entry and
+        floatlab-meta.toml must declare format_version=1. Source metadata is advisory:
+        ownership, addresses and backup targets are not reused. Every persistent
+        volume becomes a local bind under the target project ZFS filesystem.
+        Destination names, filesystem paths and datasets must not already exist.
+        The durable operation provisions data and leaves the stack Idle for review.
+        Archives may contain secrets. Uploads and expanded content are limited to
+        1 TiB; traversal, links, devices and duplicate entries are rejected.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, maxLength: 255}
+        - name: name
+          in: query
+          required: true
+          schema: {type: string}
+        - name: network_pool
+          in: query
+          schema: {type: string}
+          description: Destination pool name; omitted uses the destination default.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+          application/gzip:
+            schema: {type: string, format: binary}
+          application/x-bzip2:
+            schema: {type: string, format: binary}
+          application/zstd:
+            schema: {type: string, format: binary}
+      responses:
+        '202':
+          description: Import queued; follow the returned operation until completion.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operation_id, stack_id, status]
+                properties:
+                  operation_id: {type: string}
+                  stack_id: {type: string}
+                  status: {type: string, enum: [pending]}
+        '400': {description: Invalid archive, source, metadata or destination name.}
+        '401': {description: Administrator authentication required.}
+        '409': {description: Name, path or dataset collision, or conflicting idempotency key.}
+        '413': {description: Compressed upload exceeds 1 TiB.}
+        '503': {description: Local execution node or archive storage unavailable.}

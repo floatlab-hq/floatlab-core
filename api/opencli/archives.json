@@ -1,0 +1,266 @@
+{
+  "commands": [
+    {
+      "name": "api",
+      "description": "Call the HTTP API directly",
+      "commands": [
+        {
+          "name": "archives",
+          "commands": [
+            {
+              "name": "exportStackArchive",
+              "description": "Export a stopped stack and its local project data",
+              "options": [
+                {
+                  "name": "--path-id",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "id",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--query-compression",
+                  "arguments": [
+                    {
+                      "name": "compression",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--accept",
+                  "arguments": [
+                    {
+                      "name": "accept",
+                      "required": true,
+                      "acceptedValues": [
+                        "application/gzip",
+                        "application/x-bzip2",
+                        "application/zstd"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "GET",
+                      "path": "/stacks/{id}/export",
+                      "parameters": [
+                        {
+                          "name": "id",
+                          "in": "path",
+                          "option": "--path-id",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "compression",
+                          "in": "query",
+                          "option": "--query-compression",
+                          "schema": {
+                            "type": "string",
+                            "enum": [
+                              "gzip",
+                              "bzip2",
+                              "zstd"
+                            ],
+                            "default": "gzip"
+                          }
+                        }
+                      ],
+                      "accept": "application/gzip"
+                    },
+                    "api": [
+                      {
+                        "operationId": "exportStackArchive",
+                        "inputs": {
+                          "path/id": "option:--path-id",
+                          "query/compression": "option:--query-compression"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "importStackArchive",
+              "description": "Import an archive as a new stopped stack on the receiving node",
+              "options": [
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--query-name",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "name",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--query-network-pool",
+                  "arguments": [
+                    {
+                      "name": "network_pool",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body",
+                  "description": "Request body: JSON for JSON media, base64 for binary media, literal text otherwise; mutually exclusive with --body-file",
+                  "arguments": [
+                    {
+                      "name": "body",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body-file",
+                  "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                  "arguments": [
+                    {
+                      "name": "path",
+                      "required": true,
+                      "metadata": [
+                        {
+                          "name": "floatlab",
+                          "value": {
+                            "provider": "files"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "metadata": [
+                    {
+                      "name": "floatlab",
+                      "value": {
+                        "capability": "files"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "--content-type",
+                  "arguments": [
+                    {
+                      "name": "content-type",
+                      "required": true,
+                      "acceptedValues": [
+                        "application/octet-stream",
+                        "application/gzip",
+                        "application/x-bzip2",
+                        "application/zstd"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "POST",
+                      "path": "/stacks/import",
+                      "parameters": [
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string",
+                            "maxLength": 255
+                          }
+                        },
+                        {
+                          "name": "name",
+                          "in": "query",
+                          "option": "--query-name",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "network_pool",
+                          "in": "query",
+                          "option": "--query-network-pool",
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "requestBody": {
+                        "required": true,
+                        "content": {
+                          "application/octet-stream": {
+                            "schema": {
+                              "type": "string",
+                              "format": "binary"
+                            }
+                          },
+                          "application/gzip": {
+                            "schema": {
+                              "type": "string",
+                              "format": "binary"
+                            }
+                          },
+                          "application/x-bzip2": {
+                            "schema": {
+                              "type": "string",
+                              "format": "binary"
+                            }
+                          },
+                          "application/zstd": {
+                            "schema": {
+                              "type": "string",
+                              "format": "binary"
+                            }
+                          }
+                        }
+                      },
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "importStackArchive",
+                        "inputs": {
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
+                          "query/name": "option:--query-name",
+                          "query/network_pool": "option:--query-network-pool",
+                          "body": "option:--body"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
