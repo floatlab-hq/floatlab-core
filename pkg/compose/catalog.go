@@ -185,7 +185,7 @@ func sanitizeCatalogService(name string, service, namedVolumes map[string]any, v
 			delete(service, "labels")
 		}
 	}
-	if err := catalogFields(service, "image command entrypoint environment ports expose volumes depends_on healthcheck restart init read_only user working_dir stop_grace_period stop_signal deploy x-casaos"); err != nil {
+	if err := catalogFields(service, "image command entrypoint environment ports expose volumes depends_on healthcheck restart init read_only shm_size user working_dir stop_grace_period stop_signal deploy x-casaos"); err != nil {
 		return err
 	}
 	image, _ := service["image"].(string)

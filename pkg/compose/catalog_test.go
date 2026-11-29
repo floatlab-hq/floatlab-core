@@ -20,6 +20,7 @@ services:
   app:
     image: nginx:1.28
     container_name: example-web
+    shm_size: 1gb
     ports: ["8080:80"]
     depends_on: [db]
     environment: {TZ: Etc/UTC}
@@ -36,6 +37,7 @@ services:
   db:
     image: postgres:17
     container_name: example-db
+    shm_size: 268435456
     volumes:
       - {type: volume, source: db-data, target: /var/lib/postgresql/data}
 volumes:
@@ -59,8 +61,9 @@ volumes:
 		if _, err := ParseAndValidate(context.Background(), withPlacement, "example-app"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := RuntimeYAML(withPlacement, "example-app", "192.0.2.10"); err != nil {
-			t.Fatal(err)
+		runtime, err := RuntimeYAML(withPlacement, "example-app", "192.0.2.10")
+		if err != nil || !strings.Contains(runtime, `shm_size: "1073741824"`) || !strings.Contains(runtime, `shm_size: "268435456"`) {
+			t.Fatalf("shared memory sizes did not reach runtime Compose: %v\n%s", err, runtime)
 		}
 		spec, err := ParseLifecycle(string(clean), "example-app")
 		if err != nil {
@@ -87,6 +90,7 @@ volumes:
 		{name: "capabilities", service: "    cap_add: [SYS_ADMIN]\n", reason: "cap_add"},
 		{name: "security options", service: "    security_opt: [seccomp=unconfined]\n", reason: "security_opt"},
 		{name: "device reservations", service: "    deploy: {resources: {reservations: {devices: []}}}\n", reason: "devices"},
+		{name: "invalid shared memory size", service: "    shm_size: invalid\n", reason: "shm_size"},
 		{name: "host namespace", service: "    pid: host\n", reason: "pid"},
 		{name: "network mode", service: "    network_mode: host\n", reason: "network_mode"},
 		{name: "custom network", root: "networks: {custom: {}}\n", reason: "networks"},
