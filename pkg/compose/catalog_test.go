@@ -20,6 +20,7 @@ services:
   app:
     image: nginx:1.28
     container_name: example-web
+    network_mode: bridge
     shm_size: 1gb
     ports: ["8080:80"]
     depends_on: [db]
@@ -48,7 +49,7 @@ volumes:
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, removed := range []string{"x-casaos", "/DATA/", "container_name"} {
+		for _, removed := range []string{"x-casaos", "/DATA/", "container_name", "network_mode"} {
 			if strings.Contains(string(clean), removed) {
 				t.Fatalf("%q survived catalog sanitization:\n%s", removed, clean)
 			}
@@ -92,7 +93,9 @@ volumes:
 		{name: "device reservations", service: "    deploy: {resources: {reservations: {devices: []}}}\n", reason: "devices"},
 		{name: "invalid shared memory size", service: "    shm_size: invalid\n", reason: "shm_size"},
 		{name: "host namespace", service: "    pid: host\n", reason: "pid"},
-		{name: "network mode", service: "    network_mode: host\n", reason: "network_mode"},
+		{name: "host network mode", service: "    network_mode: host\n", reason: "network_mode"},
+		{name: "disabled network mode", service: "    network_mode: none\n", reason: "network_mode"},
+		{name: "shared network mode", service: "    network_mode: service:other\n", reason: "network_mode"},
 		{name: "custom network", root: "networks: {custom: {}}\n", reason: "networks"},
 		{name: "host IP", service: "    ports: ['127.0.0.1:8080:80']\n", reason: "host IP"},
 		{name: "include", root: "include: [/other/compose.yml]\n", reason: "include"},

@@ -175,6 +175,9 @@ func checkCatalogYAML(node *yaml.Node, depth int) error {
 
 func sanitizeCatalogService(name string, service, namedVolumes map[string]any, volumes catalogVolumeNames) error {
 	delete(service, "container_name")
+	if service["network_mode"] == "bridge" {
+		delete(service, "network_mode")
+	}
 	if labels, ok := service["labels"].(map[string]any); ok {
 		for label := range labels {
 			if strings.HasPrefix(label, "homepage.") || strings.HasPrefix(label, "glance.") {
