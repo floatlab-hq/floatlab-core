@@ -1,14 +1,15 @@
 import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@floatlab/client'
 import App from './App.vue'
 import LoginForm from './components/LoginForm.vue'
 import { fixtureApi } from './dashboard/live-fixtures'
 vi.mock('./api/client', () => ({ browserApi: vi.fn() }))
 import { browserApi } from './api/client'
 enableAutoUnmount(afterEach)
-afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); sessionStorage.clear() })
 describe('App authentication', () => {
-  it('signs in, sends bearer credentials, and signs out', async () => {
+  it('restores the bearer session after a reload and clears it on sign-out', async () => {
     const api = fixtureApi()
     const login = vi.spyOn(api, 'createAuthToken')
     vi.mocked(browserApi).mockReturnValue(api)
@@ -18,9 +19,18 @@ describe('App authentication', () => {
     expect(login).toHaveBeenCalledWith({ username: 'admin', password: 'secret' })
     expect(browserApi).toHaveBeenCalledWith('story-only')
     expect(wrapper.text()).toContain('lab-alpha')
-    await wrapper.get('[aria-label="Settings"]').trigger('click')
-    await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
-    expect(wrapper.findComponent(LoginForm).exists()).toBe(true)
+    wrapper.unmount()
+    vi.mocked(browserApi).mockClear()
+    const reloaded = mount(App)
+    await flushPromises()
+    expect(browserApi).toHaveBeenCalledWith('story-only')
+    expect(login).toHaveBeenCalledTimes(1)
+    expect(reloaded.text()).toContain('lab-alpha')
+    await reloaded.get('[aria-label="Settings"]').trigger('click')
+    await reloaded.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+    expect(reloaded.findComponent(LoginForm).exists()).toBe(true)
+    reloaded.unmount()
+    expect(mount(App).findComponent(LoginForm).exists()).toBe(true)
   })
   it('shows a login failure', async () => {
     const api = fixtureApi()
@@ -31,7 +41,7 @@ describe('App authentication', () => {
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toBe('Could not sign in')
   })
-  it('expires the in-memory session', async () => {
+  it('keeps the original expiry after a reload', async () => {
     vi.useFakeTimers()
     const api = fixtureApi()
     api.createAuthToken = vi.fn().mockResolvedValue({ access_token: 'token', token_type: 'Bearer', expires_in: 1 })
@@ -39,7 +49,41 @@ describe('App authentication', () => {
     const wrapper = mount(App)
     wrapper.getComponent(LoginForm).vm.$emit('submit', { username: 'admin', password: 'secret' })
     await flushPromises()
-    await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(600)
+    wrapper.unmount()
+    const reloaded = mount(App)
+    await flushPromises()
+    expect(reloaded.findComponent(LoginForm).exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(reloaded.findComponent(LoginForm).exists()).toBe(true)
+    expect(sessionStorage.length).toBe(0)
+  })
+  it.each(['{', '{"token":"expired","expiresAt":0}'])('discards an invalid saved session (%s)', (saved) => {
+    sessionStorage.setItem('floatlab.session', saved)
+    expect(mount(App).findComponent(LoginForm).exists()).toBe(true)
+    expect(sessionStorage.length).toBe(0)
+  })
+  it('clears a restored session when the API rejects the token', async () => {
+    const api = fixtureApi()
+    api.listNodes = vi.fn().mockRejectedValue(new ApiError('Unauthorized', 401))
+    vi.mocked(browserApi).mockReturnValue(api)
+    sessionStorage.setItem('floatlab.session', JSON.stringify({ token: 'revoked', expiresAt: Date.now() + 60_000 }))
+    const wrapper = mount(App)
+    await flushPromises()
+    expect(browserApi).toHaveBeenCalledWith('revoked')
     expect(wrapper.findComponent(LoginForm).exists()).toBe(true)
+    expect(sessionStorage.length).toBe(0)
+  })
+  it('signs in with an in-memory session if storage is unavailable', async () => {
+    const storage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => { throw new Error('Storage is blocked') })
+    vi.mocked(browserApi).mockReturnValue(fixtureApi())
+    const wrapper = mount(App)
+    wrapper.getComponent(LoginForm).vm.$emit('submit', { username: 'admin', password: 'secret' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('lab-alpha')
+    await wrapper.get('[aria-label="Settings"]').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Sign out')!.trigger('click')
+    expect(wrapper.findComponent(LoginForm).exists()).toBe(true)
+    storage.mockRestore()
   })
 })

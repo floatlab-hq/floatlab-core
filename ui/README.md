@@ -3,8 +3,9 @@
 The live Vue dashboard and component gallery live in the core pnpm workspace.
 
 Run `pnpm install` from the repository root, then `pnpm --dir ui dev`.
-Sign in with the backend administrator credentials; bearer tokens remain in memory
-and are cleared on reload or expiry. Vite proxies /api to http://localhost:8080.
+Sign in with the backend administrator credentials. The browser saves the bearer
+token and expiry in session storage so a refresh keeps you signed in. Sign-out
+and expiry clear the saved session. Vite proxies /api to http://localhost:8080.
 Set VITE_API_PROXY_TARGET in ui/.env.local for another backend. Production hosting
 must proxy /api to the control plane.
 
