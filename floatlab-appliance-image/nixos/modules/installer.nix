@@ -59,7 +59,10 @@ in {
   systemd.services.floatlab-zfs-import = {
     after = [ "floatlab-boot-host-id.service" ];
     requires = [ "floatlab-boot-host-id.service" ];
+    serviceConfig.SuccessExitStatus = "UNAVAILABLE";
   };
+  systemd.services.floatlab-datasets.serviceConfig.ExecCondition =
+    "${pkgs.zfs}/bin/zpool list -H -o name floatlab";
   systemd.services.floatlab-host-identity = {
     after = [ "floatlab-datasets.service" ];
     before = [ "floatlab-network-config.service" ];

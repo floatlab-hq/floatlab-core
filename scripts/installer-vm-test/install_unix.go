@@ -48,6 +48,12 @@ func (s scenario) install(disks []int) (node installedNode, result error) {
 	if _, err := vm.expect("Select installation disks", initialPromptTimeout); err != nil {
 		return node, err
 	}
+	if _, err := s.guest(`if systemctl is-failed --quiet floatlab-zfs-import.service floatlab-datasets.service; then
+		journalctl -b -u floatlab-zfs-import.service -u floatlab-datasets.service --no-pager;
+		exit 1;
+	fi`); err != nil {
+		return node, fmt.Errorf("storage services failed on blank installer disks: %w", err)
+	}
 	if _, err := s.guest(`test ! -x /run/current-system/sw/bin/docker;
 		test ! -x /run/current-system/sw/bin/docker-compose;
 		test ! -x /run/current-system/sw/bin/git;

@@ -11,22 +11,22 @@ let
     text = ''
       set -euo pipefail
 
+      mkdir -p /run/floatlab
       if zpool list -H -o name floatlab >/dev/null 2>&1; then
         echo "floatlab pool is already imported"
-        exit 0
+      else
+        pools=$(zpool import)
+        if ! grep -Eq '^[[:space:]]*pool: floatlab$' <<< "$pools"; then
+          echo "No FloatLab pool found"
+          printf '%s\n' pool-missing > /run/floatlab/boot-mode
+          exit 69 # EX_UNAVAILABLE is expected only on installer media.
+        fi
+
+        # A pool that appears active on another host must enter maintenance.
+        zpool import -N -o cachefile=none floatlab
+        zfs mount -a
       fi
 
-      if ! zpool import | grep -E '^[[:space:]]*pool: floatlab$' >/dev/null; then
-        echo "FloatLab pool not found" >&2
-        mkdir -p /run/floatlab
-        printf '%s\n' pool-missing > /run/floatlab/boot-mode
-        exit 1
-      fi
-
-      # Do not force-import automatically. A pool that appears active on
-      # another host must enter maintenance rather than risk split-brain writes.
-      zpool import -N -o cachefile=none floatlab
-      zfs mount -a
       printf '%s\n' pool-imported > /run/floatlab/boot-mode
     '';
   };
