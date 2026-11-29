@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget } from '@floatlab/client'
+import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
 import type { StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
-import { appItem, auditEvent, hostItem, labEvent } from '../../dashboard/live'
+import { appItem, auditEvent, hostItem, labEvent, latest } from '../../dashboard/live'
 import { protectionStatus } from '../../dashboard/protection'
 import UiPlateCard from '../UiPlateCard.vue'
 import UiButton from '../UiButton.vue'
@@ -32,6 +32,8 @@ const activity = ref<AuditEntry[]>([])
 const raft = ref<RaftHealth>()
 const stats = ref<Record<string, NodeStats>>({})
 const storage = ref<Record<string, StorageStats>>({})
+const appStorage = ref(new Map<string, number>())
+const storageKey = (hostId: string, dataset: string) => JSON.stringify([hostId, dataset])
 const logs = ref<Record<string, LogLine[]>>({})
 const loading = ref(false)
 const errors = ref<string[]>([])
@@ -94,8 +96,17 @@ function acceptedMutation(path: string) {
   restartTimers.set(id, setTimeout(() => { delete restartMotion.value[id]; restartTimers.delete(id) }, 3200))
 }
 const apps = computed(() => stacks.value.map(stack => {
-  const item = appItem(stack, nodes.value)
-  return { ...item, hostSwitch: canFailover(stack) ? 'triggerFailover' as const : item.hostSwitch === 'restoreStack' ? item.hostSwitch : undefined, actionPending: pendingActions.value.has(stack.id) || operationPending(stack.id), moveAvailable: canMove(stack), runtimeMotion: restartMotion.value[stack.id], protectionAvailable: Boolean(backupApi.value) && !protection.value[stack.id]?.unavailable, ...protectionStatus(stack, nodes.value, protection.value[stack.id]?.targets ?? [], protection.value[stack.id]?.jobs ?? [], protection.value[stack.id]?.error) }
+  const app = appItem(stack, nodes.value)
+  return {
+    ...app,
+    storageUsedBytes: app.hostId && app.dataset ? appStorage.value.get(storageKey(app.hostId, app.dataset)) : undefined,
+    hostSwitch: canFailover(stack) ? 'triggerFailover' as const : app.hostSwitch === 'restoreStack' ? app.hostSwitch : undefined,
+    actionPending: pendingActions.value.has(stack.id) || operationPending(stack.id),
+    moveAvailable: canMove(stack),
+    runtimeMotion: restartMotion.value[stack.id],
+    protectionAvailable: Boolean(backupApi.value) && !protection.value[stack.id]?.unavailable,
+    ...protectionStatus(stack, nodes.value, protection.value[stack.id]?.targets ?? [], protection.value[stack.id]?.jobs ?? [], protection.value[stack.id]?.error),
+  }
 }))
 const events = computed(() => [
   ...notifications.value.map(notification => ({ ts: notification.created_at, event: labEvent(notification, nodes.value) })),
@@ -138,24 +149,42 @@ function refreshActiveJobs() {
   if (stacks.value.some(stack => !['RunningPrimary', 'RunningBackup', 'Idle', 'Failed'].includes(stack.state))) { void refresh(); return }
   if (Object.values(protection.value).some(value => value.jobs.some(job => ['running', 'idle', 'pending'].includes(String(job.state))))) void refreshProtection()
 }
-async function read<T>(label: string, request: Promise<T>, save: (value: T) => void) {
+async function read<T>(label: string | undefined, request: Promise<T>, save: (value: T) => void) {
   try { const value = await request; if (active) save(value) }
   catch (cause) {
     if (!active) return
     if (cause instanceof ApiError && cause.status === 401) { active = false; emit('logout'); return }
-    errors.value.push(`${label}: ${cause instanceof Error ? cause.message : 'Unavailable'}`)
+    if (label) errors.value.push(`${label}: ${cause instanceof Error ? cause.message : 'Unavailable'}`)
   }
+}
+async function refreshAppStorage() {
+  if (!props.api.request) return
+  const end = Math.floor(Date.now() / 1000)
+  const query = new window.URLSearchParams({
+    query: 'fl_zfs_dataset_used_bytes', start: String(end - 300), end: String(end), step: '30s',
+  })
+  const request = props.api.request(`/stats/query?${query}`) as Promise<components['schemas']['QueryResult']>
+  await read(undefined, request, result => {
+    const usage = new Map<string, number>()
+    for (const series of result?.series ?? []) {
+      const { node_id: nodeId, dataset } = series.labels
+      const bytes = latest(series)
+      if (nodeId && dataset && bytes !== undefined && bytes >= 0) usage.set(storageKey(nodeId, dataset), bytes)
+    }
+    appStorage.value = usage
+  })
 }
 async function refresh() {
   if (loading.value || !active) return
   loading.value = true; errors.value = []
-  stats.value = {}; storage.value = {}; logs.value = {}; raft.value = undefined
+  stats.value = {}; storage.value = {}; appStorage.value = new Map(); logs.value = {}; raft.value = undefined
   await Promise.all([
     read('Hosts', props.api.listNodes(), value => { nodes.value = value }),
     read('Apps', props.api.listStacks(), value => { stacks.value = value }),
     read('Events', props.api.listNotifications(), value => { notifications.value = value }),
     read('Activity', props.api.listAuditLog(), value => { activity.value = value }),
     read('Cluster', props.api.getRaftHealth(), value => { raft.value = value }),
+    refreshAppStorage(),
   ])
   if (!active) return
   await refreshProtection()

@@ -11,3 +11,5 @@ export const Movable: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { 
 export const Restarting: StoryObj<typeof meta> = { args: { app: { ...meta.args!.app!, runtimeMotion: 'restart' } } }
 
 export const Pending: StoryObj<typeof meta> = { args: { app: { ...meta.args!.app!, actionPending: true } } }
+
+export const StateColumn: StoryObj<typeof meta> = { args: { kind: 'runtime', hideRuntimeHost: true } }

@@ -35,6 +35,50 @@ describe('Live dashboard', () => {
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
     expect(wrapper.find('[aria-label="Node key"]').exists()).toBe(false)
   })
+  it('lists local and cached peer apps together under their active hosts', async () => {
+    const peer = { ...node, id: 'node-2', name: 'lab-beta' }
+    const api = {
+      ...fixtureApi(),
+      listNodes: async () => [node, peer],
+      listStacks: async () => [stack, { ...stack, id: 'peer-app', name: 'web', primary_node: peer.id, replica: true }],
+    }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    const rows = wrapper.get('.app-directory').findAll('.app-row')
+    expect(rows.map(row => [row.get('.app-open').text(), row.get('.app-host').text()])).toEqual([
+      ['plex', node.name],
+      ['web (cached)', peer.name],
+    ])
+  })
+  it('matches the newest ZFS usage to the root dataset on each active host', async () => {
+    const standby = { ...node, id: 'node-2', name: 'lab-beta' }
+    const series = (nodeId: string, dataset: string, ...values: number[]) => ({
+      labels: { node_id: nodeId, dataset },
+      points: values.map((value, ts) => ({ ts, value })),
+    })
+    const request = vi.fn().mockResolvedValue({ series: [
+      series(node.id, stack.dataset_path, 8 * 2 ** 30),
+      series(standby.id, stack.dataset_path, 3 * 2 ** 30, 4 * 2 ** 30),
+      series(standby.id, stack.dataset_path + '/child', 2 * 2 ** 30),
+      series(standby.id, 'floatlab/web', 0),
+    ] })
+    const api = {
+      ...fixtureApi(),
+      request,
+      listNodes: async () => [node, standby],
+      listStacks: async () => [
+        { ...stack, state: 'RunningBackup' as const, secondary_node: standby.id },
+        { ...stack, id: 'peer', name: 'web', primary_node: standby.id, dataset_path: 'floatlab/web', replica: true },
+        { ...stack, id: 'missing', name: 'archive', dataset_path: 'floatlab/archive' },
+      ],
+    }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    expect(request).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/stats/query?query=fl_zfs_dataset_used_bytes'))
+    expect(wrapper.get('[data-app-id="stack-1"] .app-storage').text()).toBe('4 GiB used')
+    expect(wrapper.get('[data-app-id="peer"] .app-storage').text()).toBe('0 B used')
+    expect(wrapper.get('[data-app-id="missing"] .app-storage').text()).toBe('—')
+  })
   it('signs out through the settings dropdown', async () => {
     const wrapper = mount(LiveDashboard, { props: { api: fixtureApi() } })
     await flushPromises()
@@ -307,7 +351,7 @@ describe('Live dashboard', () => {
   it('opens and cancels creation, then passes creation options to the shared editor', async () => {
     const wrapper = mount(LiveDashboard, { props: { api: interactiveFixtureApi() } })
     await flushPromises()
-    const add = () => wrapper.findAll('button').find(button => button.text() === 'App')!
+    const add = () => wrapper.findAll('button').find(button => button.text() === 'Add app')!
     await add().trigger('click')
     wrapper.getComponent(CreateApp).vm.$emit('close')
     await flushPromises()

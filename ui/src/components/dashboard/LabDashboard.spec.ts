@@ -14,7 +14,7 @@ const fixture = { hosts, apps, events }
 describe('Lab dashboard', () => {
   it('uses the same composition for live data while hiding unwired controls', async () => {
     const wrapper = mount(LabDashboard, { props: { ...fixture, live: true, labName: 'My lab', detailOpen: true }, slots: { detail: '<p>Host details</p>', 'footer-actions': '<button>Refresh</button>' } })
-    expect(wrapper.get('h1').text()).toBe('My lab')
+    expect(wrapper.get('h1').text()).toBe('Nodes')
     expect(wrapper.find('.dashboard-quorum').exists()).toBe(false)
     expect(wrapper.find('[aria-label="Filter apps"]').exists()).toBe(false)
     expect(wrapper.find('[aria-label="Choose app columns"]').exists()).toBe(false)
@@ -30,8 +30,8 @@ describe('Lab dashboard', () => {
   })
   it('uses proper heading levels, composes the patterns, and exposes filters', async () => {
     const wrapper = mount(LabDashboard, { props: fixture })
-    expect(wrapper.get('h1').text()).toBe('Cavs lab')
-    expect(wrapper.get('h2').text()).toBe('Apps')
+    expect(wrapper.get('h1').text()).toBe('Nodes')
+    expect(wrapper.get('h2').text()).toBe('Container Apps')
     expect(wrapper.getComponent(HostDirectory).props('hosts')).toEqual(hosts)
     expect(wrapper.getComponent(AppDirectory).props('apps')).toEqual(apps)
     expect(wrapper.getComponent(LabEventLog).props('events')).toEqual(events)

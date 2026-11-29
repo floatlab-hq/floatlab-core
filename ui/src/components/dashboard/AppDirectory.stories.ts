@@ -7,12 +7,12 @@ const meta: Meta<typeof AppDirectory> = {
   title: '2. Pattern/App Directory', component: AppDirectory,
   args: { apps },
   argTypes: { onCommand: { action: 'command' }, onOpen: { action: 'open' },  },
-  parameters: { layout: 'padded', docs: { description: { component: 'Solid surface rows with small gaps and no divider lines. Only the sorted column shows a direction arrow, matching its header text color. Click a row to expand its containers and open the side panel. Up/Down selects apps in sorted order and opens their side panel; Home/End jump to the ends, Left collapses and Right expands. Enter, Space, or the app name opens details. Individual plate controls retain their own actions.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'Unified list with active hosts, network addresses, protection, and ZFS usage. Only the sorted column shows a direction arrow, matching its header text color. Click a row to expand its containers and open the side panel. Up/Down selects apps in sorted order and opens their side panel; Home/End jump to the ends, Left collapses and Right expands. Enter, Space, or the app name opens details. Individual plate controls retain their own actions.' } } },
   render: (args) => ({ components: { AppDirectory }, setup: () => ({ args }), template: '<AppDirectory v-bind="args" />' }),
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
-export const NetworkDetails: StoryObj<typeof meta> = { args: { apps: [{ ...apps[0]!, address: '10.0.5.21', ports: ['80', '443/tcp', '8080'] }, { ...apps[1]!, address: '2001:db8::2', ports: ['2283'] }, { ...apps[2]!, address: '', ports: [] }] } }
+export const NetworkDetails: StoryObj<typeof meta> = { args: { apps: [{ ...apps[0]!, address: '10.0.5.21', dataset: 'floatlab/postgres', storageUsedBytes: 1536 * 2 ** 20, ports: ['80', '443/tcp', '8080'] }, { ...apps[1]!, address: '2001:db8::2', ports: ['2283'] }, { ...apps[2]!, address: '', ports: [] }] } }
 export const Empty: StoryObj<typeof meta> = { args: { apps: [] } }
 export const MixedStates: StoryObj<typeof meta> = {
   args: { apps: apps.slice(0, 4).map((app, index) => ({ ...app, state: (['Running', 'Stopped', 'Failed', 'Starting'] as const)[index]!, tls: index !== 2 })) },
@@ -49,7 +49,7 @@ const stateExamples: DirectoryApp[] = ([
   replication: { label: replication, host: standby, hostHealth: standby === 'echo' ? 'offline' : 'online', busy: ['Syncing', 'Queued'].includes(replication), progress: replicationProgress ?? undefined, tone: replication === 'Failed' ? 'error' : ['Offline', 'Unavailable', 'In use'].includes(replication) ? 'warning' : 'default' },
   backups: { label: backupLabel, host: backup, hostHealth: backup === 'echo' ? 'offline' : 'online', busy: ['Syncing', 'Queued'].includes(backupLabel), progress: backupProgress ?? undefined, count, completedAt: backupLabel === 'Synced' ? new Date(Date.now() - 2 * 3600_000).toISOString() : undefined, tone: backupLabel === 'Failed' ? 'error' : ['Unavailable', 'Unknown'].includes(backupLabel) ? 'warning' : 'default' },
 }))
-export const AllStates: StoryObj<typeof meta> = { args: { apps: stateExamples }, parameters: { docs: { description: { story: 'Six-column directory with IP addresses and ports: all lifecycle states, six hosts, protection outcomes, known and unknown progress, and multi-target backups. All data is illustrative. Headers sort both directions; plate menus keep their existing actions.' } } } }
+export const AllStates: StoryObj<typeof meta> = { args: { apps: stateExamples }, parameters: { docs: { description: { story: 'Unified app directory: all lifecycle states, six hosts, protection outcomes, known and unknown progress, and multi-target backups. All data is illustrative. Headers sort both directions; plate menus keep their existing actions.' } } } }
 
 export const HostSwitch: StoryObj<typeof meta> = { args: { apps: [{ ...apps[0]!, hostSwitch: 'triggerFailover' }] } }
 

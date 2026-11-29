@@ -4,6 +4,7 @@ export interface HostItem {
   id: string
   name: string
   health: Health
+  role?: string
   network?: string
   address?: string
   apps: number
@@ -30,6 +31,8 @@ export interface DirectoryApp {
   logo: string
   state: AppState
   address: string
+  dataset?: string
+  storageUsedBytes?: number
   host: string
   standby: string
   backup: string

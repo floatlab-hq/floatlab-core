@@ -10,7 +10,7 @@ const meta: Meta<typeof LabDashboard> = {
   title: '2. Pattern/Lab Dashboard', component: LabDashboard,
   args: { hosts, apps, events },
   argTypes: { onAction: { action: 'action' } },
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', docs: { description: { component: 'The Nodes directory sits above one Container Apps list for the lab.' } } },
   render: (args) => ({ components: { LabDashboard }, setup: () => ({ args }), template: '<LabDashboard v-bind="args" />' }),
 }
 export default meta

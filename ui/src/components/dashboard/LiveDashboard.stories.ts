@@ -24,7 +24,7 @@ export const Running: StoryObj<typeof meta> = { args: { api: interactiveFixtureA
 export const AddApp: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([]) },
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'App' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add app' }))
   },
 }
 export const WorkloadActions: StoryObj<typeof meta> = {

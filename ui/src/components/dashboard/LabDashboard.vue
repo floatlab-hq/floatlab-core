@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Container } from '@floatlab/client'
-import { IconPlusFilled, IconFilterFilled } from '@tabler/icons-vue'
+import { IconPlusFilled, IconFilterFilled, IconServer, IconBox } from '@tabler/icons-vue'
 import type { HostItem, DirectoryApp, LabEvent } from '../../dashboard/types'
 import UiButton from '../UiButton.vue'
 import CommandPalette from '../CommandPalette.vue'
@@ -49,17 +49,17 @@ const commands = [
       <div class="dashboard-directories">
         <section aria-labelledby="lab-heading">
           <div class="dashboard-section-heading">
-            <h1 id="lab-heading">{{ labName }}</h1>
-            <UiButton variant="surface" class="section-action" @click="emit('action', 'add-host')"><IconPlusFilled :size="18" aria-hidden="true" /> HOST</UiButton>
+            <h1 id="lab-heading" :title="labName"><IconServer :size="18" aria-hidden="true" /> Nodes</h1>
+            <UiButton variant="surface" class="section-action" @click="emit('action', 'add-host')"><IconPlusFilled :size="18" aria-hidden="true" /> Add node</UiButton>
           </div>
           <HostDirectory :hosts="hosts" @tools="emit('action', 'host-tools', $event)" @inspect="emit('action', 'host-inspect', $event)" @connect="(id, target) => emit('action', `host-${target}`, id)" />
           <slot name="hosts-empty" />
         </section>
         <section aria-labelledby="apps-heading">
           <div class="dashboard-section-heading">
-            <h2 id="apps-heading">Apps</h2>
-            <UiButton v-if="!live" variant="surface" class="section-action" aria-label="Filter apps" @click="emit('action', 'filters')"><IconFilterFilled :size="18" aria-hidden="true" /></UiButton>
-            <UiButton variant="surface" :class="{ 'section-action': live }" :disabled="live && (!hosts.length || loading)" @click="emit('action', 'add-app')"><IconPlusFilled :size="18" aria-hidden="true" /> App</UiButton>
+            <h2 id="apps-heading"><IconBox :size="18" aria-hidden="true" /> Container Apps</h2>
+            <UiButton v-if="!live" variant="surface" class="filter-action" aria-label="Filter apps" @click="emit('action', 'filters')"><IconFilterFilled :size="18" aria-hidden="true" /></UiButton>
+            <UiButton variant="surface" class="section-action" :disabled="live && (!hosts.length || loading)" @click="emit('action', 'add-app')"><IconPlusFilled :size="18" aria-hidden="true" /> Add app</UiButton>
           </div>
           <AppDirectory :apps="apps" :managed="live" :load-containers="loadContainers" @command="(id, action) => emit('action', `app-${action}`, id)" @open="emit('action', 'app-open', $event)" />
         </section>
@@ -81,9 +81,11 @@ const commands = [
 .lab-dashboard.embedded { padding: 0; min-height: 0; }
 .dashboard-heading-area { position: relative; }
 .dashboard-directories { display: grid; gap: var(--space-section); }
-.dashboard-section-heading { display: flex; align-items: center; gap: 18px; min-height: var(--height-control); }
-.dashboard-section-heading h1, .dashboard-section-heading h2 { margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-heading); font-weight: var(--weight-ui); line-height: var(--line-heading); }
-.section-action { margin-left: auto; }
+.dashboard-section-heading { display: flex; align-items: center; gap: 8px; min-height: var(--height-control); }
+.dashboard-section-heading h1, .dashboard-section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-heading); font-weight: var(--weight-ui); line-height: var(--line-heading); }
+.dashboard-section-heading svg { color: var(--omarchy-accent); }
+.section-action, .filter-action { margin-left: auto; }
+.filter-action + .section-action { margin-left: 0; }
 .dashboard-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-control); }
 .dashboard-footer > .button { display: inline-flex; align-items: center; gap: var(--space-1); }
 .dashboard-legend { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-meta); line-height: 15px; }

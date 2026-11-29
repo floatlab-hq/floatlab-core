@@ -4,14 +4,14 @@ import type { DirectoryApp, TransferStatus } from '../../dashboard/types'
 import UiDropdown from '../UiDropdown.vue'
 import UiPlateCard from '../UiPlateCard.vue'
 
-const props = defineProps<{ app: DirectoryApp; kind?: 'runtime' | 'replication' | 'backup'; readonly?: boolean }>()
+const props = defineProps<{ app: DirectoryApp; kind?: 'runtime' | 'replication' | 'backup'; readonly?: boolean; hideRuntimeHost?: boolean }>()
 const emit = defineEmits<{ action: [action: string] }>()
 const running = computed(() => ['Running', 'RunningPrimary', 'RunningBackup'].includes(props.app.state))
 const busy = computed(() => Boolean(props.app.actionPending || props.app.runtimeMotion) || !['Running', 'RunningPrimary', 'RunningBackup', 'Stopped', 'Idle', 'Failed'].includes(props.app.state))
 const runtimeLabel = computed(() => props.app.runtimeMotion ? 'Restarting' : props.app.state === 'Idle' ? 'Stopped' : running.value ? 'Running' : props.app.state)
 const kinds = computed(() => props.kind ? [props.kind] : ['runtime', 'replication', 'backup'] as const)
 function status(kind: string): TransferStatus {
-  if (kind === 'runtime') return { label: runtimeLabel.value, host: props.app.host, hostHealth: props.app.hostHealth, busy: busy.value, tone: props.app.state === 'Failed' ? 'error' : busy.value ? 'warning' : 'default' }
+  if (kind === 'runtime') return { label: runtimeLabel.value, host: props.hideRuntimeHost ? undefined : props.app.host, hostHealth: props.hideRuntimeHost ? undefined : props.app.hostHealth, busy: busy.value, tone: props.app.state === 'Failed' ? 'error' : busy.value ? 'warning' : 'default' }
   return kind === 'replication' ? props.app.replication ?? { label: props.app.standby ? 'Not synced' : 'None', host: props.app.standby } : props.app.backups ?? { label: props.app.backup ? 'Unknown' : 'None', host: props.app.backup }
 }
 function items(kind: string) {

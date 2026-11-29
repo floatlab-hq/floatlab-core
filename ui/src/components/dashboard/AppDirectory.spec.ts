@@ -6,24 +6,28 @@ import AppPlateActions from './AppPlateActions.vue'
 
 enableAutoUnmount(afterEach)
 describe('App directory', () => {
-  it('uses the six sortable columns and shared action plates', () => {
-    const wrapper = mount(AppDirectory, { props: { apps: [{ ...apps[0]!, ports: ['5432'] }] } })
-    expect(wrapper.findAll('[role="columnheader"]').map(cell => cell.text())).toEqual(['App', 'IP address', 'Ports', 'Runtime', 'Replication', 'Backup'])
+  it('shows app state, network, host, protection, and storage in one row', () => {
+    const wrapper = mount(AppDirectory, { props: { apps: [{ ...apps[0]!, ports: ['5432'], dataset: 'floatlab/postgres', storageUsedBytes: 2 ** 30 }] } })
+    expect(wrapper.findAll('[role="columnheader"]').map(cell => cell.text())).toEqual(['App', 'State', 'Address', 'Host node', 'Replication', 'Backup', 'Storage', ''])
     expect(wrapper.findAllComponents(AppPlateActions)).toHaveLength(3)
     expect(wrapper.get('.app-address').text()).toBe('172.16.23.13')
     expect(wrapper.get('.port-chip').text()).toBe('5432')
-    expect(wrapper.find('.app-tools').exists()).toBe(false)
+    expect(wrapper.get('.app-host').text()).toBe(apps[0]!.host)
+    expect(wrapper.get('.app-storage').text()).toBe('1 GiB used')
+    expect(wrapper.get('.app-storage').attributes('title')).toBe('floatlab/postgres')
+    expect(wrapper.find('.app-runtime .plate-host').exists()).toBe(false)
+    expect(wrapper.find('.app-tools').exists()).toBe(true)
   })
   it('shows a direction arrow only on the sorted header', async () => {
     const wrapper = mount(AppDirectory, { props: { apps } })
     expect(wrapper.findAll('.column-sort svg')).toHaveLength(1)
     expect(wrapper.get('[aria-label="Sort by App"] svg').classes()).toContain('tabler-icon-arrow-up')
-    await wrapper.get('[aria-label="Sort by IP address"]').trigger('click')
+    await wrapper.get('[aria-label="Sort by Address"]').trigger('click')
     expect(wrapper.find('[aria-label="Sort by App"] svg').exists()).toBe(false)
     expect(wrapper.findAll('.column-sort svg')).toHaveLength(1)
-    expect(wrapper.get('[aria-label="Sort by IP address"] svg').classes()).toContain('tabler-icon-arrow-up')
-    await wrapper.get('[aria-label="Sort by IP address"]').trigger('click')
-    expect(wrapper.get('[aria-label="Sort by IP address"] svg').classes()).toContain('tabler-icon-arrow-down')
+    expect(wrapper.get('[aria-label="Sort by Address"] svg').classes()).toContain('tabler-icon-arrow-up')
+    await wrapper.get('[aria-label="Sort by Address"]').trigger('click')
+    expect(wrapper.get('[aria-label="Sort by Address"] svg').classes()).toContain('tabler-icon-arrow-down')
   })
   it('opens details from the row, name, and keyboard without activating nested controls', async () => {
     const wrapper = mount(AppDirectory, { props: { apps: [apps[0]!] }, global: { stubs: { Teleport: true } } })
@@ -39,6 +43,16 @@ describe('App directory', () => {
     expect(wrapper.emitted('command')).toEqual([['postgres', 'stop']])
     expect(wrapper.emitted('open')).toHaveLength(4)
   })
+  it('opens row actions without selecting the row', async () => {
+    const wrapper = mount(AppDirectory, { props: { apps: [apps[0]!] }, global: { stubs: { Teleport: true } } })
+    await wrapper.get('.app-tools').trigger('click')
+    expect(wrapper.emitted('open')).toBeUndefined()
+    await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'View logs')!.trigger('click')
+    expect(wrapper.emitted('command')).toEqual([['postgres', 'logs']])
+    await wrapper.get('.app-tools').trigger('click')
+    await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'App details')!.trigger('click')
+    expect(wrapper.emitted('open')).toEqual([['postgres']])
+  })
   it('keeps read-only rows and plates inactive', async () => {
     const wrapper = mount(AppDirectory, { props: { apps, readonly: true } })
     expect(wrapper.get('.app-row').attributes('tabindex')).toBeUndefined()
@@ -51,7 +65,8 @@ describe('App directory', () => {
   it('handles empty live data and filtered results', () => {
     const missing = mount(AppDirectory, { props: { apps: [{ ...apps[0]!, address: '', ports: [] }] } })
     expect(missing.get('.app-address').text()).toBe('—')
-    expect(missing.get('.app-ports').text()).toBe('—')
+    expect(missing.find('.app-ports').exists()).toBe(false)
+    expect(missing.get('.app-storage').text()).toBe('—')
     expect(mount(AppDirectory, { props: { apps: [], managed: true } }).text()).toContain('No apps')
     expect(mount(AppDirectory, { props: { apps: [] } }).text()).toContain('No apps match these filters.')
   })
@@ -63,7 +78,7 @@ describe('App directory', () => {
     const wrapper = mount(AppDirectory, { props: { apps: data } })
     const names = () => wrapper.findAll('.app-open').map(button => button.text())
     expect(names()).toEqual(['Alpha', 'Zulu'])
-    for (const column of ['App', 'Runtime', 'Replication', 'Backup']) {
+    for (const column of ['App', 'State', 'Replication', 'Backup']) {
       const button = wrapper.get(`[aria-label="Sort by ${column}"]`)
       if (column !== 'App') await button.trigger('click')
       expect(names()).toEqual(['Alpha', 'Zulu'])
@@ -77,17 +92,30 @@ describe('App directory', () => {
     await wrapper.setProps({ apps: [data[1]!] })
     expect(names()).toEqual(['Alpha'])
   })
-  it('sorts IP addresses and ports naturally and opens details from their cells', async () => {
+  it('sorts storage usage by bytes with unavailable values last', async () => {
+    const data = [
+      { ...apps[0]!, id: 'large', name: 'A', storageUsedBytes: 2 ** 30 },
+      { ...apps[0]!, id: 'empty', name: 'B', storageUsedBytes: 0 },
+      { ...apps[0]!, id: 'unavailable', name: 'C' },
+    ]
+    const wrapper = mount(AppDirectory, { props: { apps: data } })
+    const used = () => wrapper.findAll('.app-storage').map(cell => cell.text())
+    const header = wrapper.get('[aria-label="Sort by Storage"]')
+    await header.trigger('click')
+    expect(used()).toEqual(['0 B used', '1 GiB used', '—'])
+    await header.trigger('click')
+    expect(used()).toEqual(['1 GiB used', '0 B used', '—'])
+  })
+  it('sorts addresses naturally and opens details from the address and port cells', async () => {
     const wrapper = mount(AppDirectory, { props: { apps: [
       { ...apps[0]!, id: 'ten', name: 'Ten', address: '10.0.5.10', ports: ['443', '8080'] },
       { ...apps[0]!, id: 'two', name: 'Two', address: '10.0.5.2', ports: ['80'] },
     ] } })
-    for (const column of ['IP address', 'Ports']) {
-      await wrapper.get(`[aria-label="Sort by ${column}"]`).trigger('click')
-      expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['Two', 'Ten'])
-      await wrapper.get(`[aria-label="Sort by ${column}"]`).trigger('click')
-      expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['Ten', 'Two'])
-    }
+    const sort = wrapper.get('[aria-label="Sort by Address"]')
+    await sort.trigger('click')
+    expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['Two', 'Ten'])
+    await sort.trigger('click')
+    expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['Ten', 'Two'])
     await wrapper.get('.app-address').trigger('click')
     await wrapper.get('.port-chip').trigger('click')
     expect(wrapper.emitted('open')).toEqual([['ten']])
@@ -103,7 +131,7 @@ describe('App directory', () => {
     ]
     const wrapper = mount(AppDirectory, { props: { apps: data } })
     const names = () => wrapper.findAll('.app-open').map(button => button.text())
-    await wrapper.get('[aria-label="Sort by Runtime"]').trigger('click')
+    await wrapper.get('[aria-label="Sort by State"]').trigger('click')
     expect(names()).toEqual(['Restart', 'Idle', 'Running', 'Standby'])
     expect(wrapper.get('.standby-note').text()).toBe('Serving from standby')
     for (const column of ['Replication', 'Backup']) {

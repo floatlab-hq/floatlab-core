@@ -22,6 +22,9 @@ export const fixtureData: Record<string, unknown> = {
   '/api/v1/logs/audit': [],
   '/api/v1/health/raft': { leader: 'alpha', state: 'Leader', peers: ['alpha'], commit_index: 1, last_log_index: 1 },
   '/api/v1/stats/nodes/node-1': { node_id: node.id, range: '1h', series: {} },
+  '/api/v1/stats/query': { query: 'fl_zfs_dataset_used_bytes', series: [
+    { name: 'fl_zfs_dataset_used_bytes', labels: { node_id: node.id, dataset: stack.dataset_path }, points: [{ ts: Date.now(), value: 5 * 2 ** 30 }] },
+  ] },
   '/api/v1/stats/storage/node-1': { node_id: node.id, range: '1h', series: {} },
   '/api/v1/logs/nodes/node-1': [{ ts: node.created_at, stream: 'stdout', msg: 'Host connected' }],
   '/api/v1/auth/token': { access_token: 'story-only', token_type: 'Bearer', expires_in: 3600 },

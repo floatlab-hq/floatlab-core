@@ -15,7 +15,7 @@ export function percentage(used?: number, total?: number): number | undefined {
 export function hostItem(node: Node, stacks: Stack[], stats?: NodeStats, storage?: StorageStats): HostItem {
   const cpu = latest(stats?.series.cpu_usage_percent)
   return {
-    id: node.id, name: node.name,
+    id: node.id, name: node.name, role: node.role,
     health: node.status === 'online' ? 'ready' : node.status === 'offline' ? 'stopped' : node.status,
     address: node.addresses.map(address => address.address).join(', '),
     network: node.addresses.map(address => address.interface).join(', '),
@@ -47,7 +47,7 @@ export function appItem(stack: Stack, nodes: Node[]): DirectoryApp {
     hostHealth: nodes.find(node => node.id === (stack.state === 'RunningBackup' ? stack.secondary_node : stack.primary_node))?.status,
     host: nodeName(stack.state === 'RunningBackup' ? stack.secondary_node : stack.primary_node),
     standby: nodeName(stack.state === 'RunningBackup' ? stack.primary_node : stack.secondary_node),
-    ...composeNetwork(stack.compose_file), backup: '', group: '—', tls: undefined, replica: stack.replica,
+    ...composeNetwork(stack.compose_file), dataset: stack.dataset_path, backup: '', group: '—', tls: undefined, replica: stack.replica,
     hostSwitch: stack.secondary_node && !stack.replica ? stack.state === 'RunningPrimary' ? 'triggerFailover' : stack.state === 'RunningBackup' ? 'restoreStack' : undefined : undefined,
   }
 }
