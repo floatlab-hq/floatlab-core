@@ -16,6 +16,7 @@ import DetailPanel from '../DetailPanel.vue'
 import CommandConsole from '../CommandConsole.vue'
 import LabDashboard from './LabDashboard.vue'
 import CreateApp from './CreateApp.vue'
+import AppCatalog from './AppCatalog.vue'
 import WorkloadDetail from './WorkloadDetail.vue'
 import LabEventLog from './LabEventLog.vue'
 import UiNodePlate from './UiNodePlate.vue'
@@ -41,6 +42,8 @@ const errors = ref<string[]>([])
 const selected = ref('')
 const selectedApp = ref('')
 const creating = ref(false)
+const catalogNotice = ref('')
+const catalogWarning = ref('')
 const utility = ref('')
 const commandConsole = ref<InstanceType<typeof CommandConsole>>()
 const hosts = computed(() => nodes.value.map(node => hostItem(node, stacks.value, stats.value[node.id], storage.value[node.id])))
@@ -398,6 +401,12 @@ function action(name: string, id?: string) {
   selected.value = ''; selectedApp.value = ''; utility.value = name
 }
 async function createApp(args: string[]) { creating.value = false; await nextTick(); commandConsole.value?.launch(args) }
+function catalogAccepted(name: string, warnings: string) {
+  catalogNotice.value = `Install requested for ${name}.`
+  catalogWarning.value = warnings
+  if (utility.value === 'install-app') void close()
+  void refresh()
+}
 async function close() { selected.value = ''; selectedApp.value = ''; utility.value = ''; await nextTick(); origin?.focus({ preventScroll: true }) }
 function restoreFocus() { origin?.focus({ preventScroll: true }) }
 function visibleRefresh() { if (document.visibilityState === 'visible') void refresh() }
@@ -409,9 +418,10 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 </script>
 <template>
   <main class="live-dashboard">
-    <LabDashboard :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :events-open="utility === 'events'" lab-name="My lab" live :loading="loading" :detail-open="Boolean(selectedNode || selectedStack || utility)" @action="action" @closed="restoreFocus">
+    <LabDashboard :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :catalog-available="Boolean(api.request)" :events-open="utility === 'events'" lab-name="My lab" live :loading="loading" :detail-open="Boolean(selectedNode || selectedStack || utility)" @action="action" @closed="restoreFocus">
       <template #command><CommandConsole ref="commandConsole" :api="api" inline @completed="refresh" @mutation="acceptedMutation" /></template>
       <template #messages>
+        <p v-if="catalogNotice" role="status">{{ catalogNotice }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
         <div v-if="errors.length" role="alert"><p v-for="error in errors" :key="error">{{ error }}</p></div>
         <template v-for="(move, id) in moves" :key="id">
           <div v-if="utility !== 'move' || selectedApp !== id" role="status">{{ moveMessage(move) }}<span v-if="move.error"> · {{ move.error }}</span></div>
@@ -425,6 +435,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <p v-if="!hosts.length && !loading">{{ errors.some(error => error.startsWith('Hosts:')) ? 'Hosts unavailable' : 'No registered hosts' }}</p>
       </template>
       <template #detail>
+        <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="catalogAccepted" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
         <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="events" readonly /></DetailPanel>
         <WorkloadDetail v-if="selectedStack && !['backups', 'replication', 'move', 'failover'].includes(utility)" :key="selectedStack.id" :app="selectedItem" :initial-tab="utility === 'logs' ? 'logs' : 'containers'" :stack="selectedStack" :api="api" @close="close" @action="name => action(`app-${name}`, selectedStack?.id)" @command="workloadCommand" @updated="refresh" />

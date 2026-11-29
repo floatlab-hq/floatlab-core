@@ -35,6 +35,21 @@ describe('Live dashboard', () => {
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
     expect(wrapper.find('[aria-label="Node key"]').exists()).toBe(false)
   })
+  it('installs from the catalog and refreshes the app directory', async () => {
+    const listStacks = vi.fn().mockResolvedValue([])
+    const request = vi.fn(async (path: string) => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : { status: 'pending' })
+    const wrapper = mount(LiveDashboard, { props: { api: { ...fixtureApi(), request, listStacks } } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Install app')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('[aria-label="Install app"] form').trigger('submit')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/app-catalog/pingvin-share/node-1/start', expect.objectContaining({ method: 'POST' }))
+    expect(wrapper.find('[aria-label="Install app"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Install requested for pingvin-share.')
+    expect(listStacks).toHaveBeenCalledTimes(2)
+  })
+
   it('lists local and cached peer apps together under their active hosts', async () => {
     const peer = { ...node, id: 'node-2', name: 'lab-beta' }
     const api = {

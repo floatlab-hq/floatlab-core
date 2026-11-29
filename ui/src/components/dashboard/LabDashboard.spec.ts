@@ -28,6 +28,15 @@ describe('Lab dashboard', () => {
     wrapper.getComponent(SplitView).vm.$emit('closed')
     expect(wrapper.emitted('closed')).toHaveLength(1)
   })
+  it('offers catalog installation alongside manual creation when available', async () => {
+    const wrapper = mount(LabDashboard, { props: { ...fixture, live: true } })
+    expect(wrapper.findAll('button').some(button => button.text() === 'Install app')).toBe(false)
+    await wrapper.setProps({ catalogAvailable: true })
+    await wrapper.findAll('button').find(button => button.text() === 'Install app')!.trigger('click')
+    expect(wrapper.emitted('action')).toContainEqual(['install-app'])
+    expect(wrapper.findAll('button').some(button => button.text() === 'Add app')).toBe(true)
+  })
+
   it('uses proper heading levels, composes the patterns, and exposes filters', async () => {
     const wrapper = mount(LabDashboard, { props: fixture })
     expect(wrapper.get('h1').text()).toBe('Nodes')

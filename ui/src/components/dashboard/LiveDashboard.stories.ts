@@ -27,6 +27,12 @@ export const AddApp: StoryObj<typeof meta> = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add app' }))
   },
 }
+export const InstallApp: StoryObj<typeof meta> = {
+  args: { api: { ...interactiveFixtureApi([]), request: async path => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : {} } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Install app' }))
+  },
+}
 export const WorkloadActions: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([stack]) },
   play: async ({ canvasElement }) => {

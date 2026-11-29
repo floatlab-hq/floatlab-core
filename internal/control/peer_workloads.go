@@ -314,8 +314,8 @@ func (s *Server) serveLocalWorkloadMutation(next http.Handler, w http.ResponseWr
 	next.ServeHTTP(w, r)
 }
 
-// routeNodeHealth forwards only the read-only health endpoint to its own node.
-func (s *Server) routeNodeHealth(next http.Handler) http.Handler {
+// routeNodeOwner forwards requests for a node to that node’s control server.
+func (s *Server) routeNodeOwner(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		node := chi.URLParam(r, "id")
 		if s.peerWorkloads == nil || node == s.cfg.LocalNodeID {
@@ -323,7 +323,7 @@ func (s *Server) routeNodeHealth(next http.Handler) http.Handler {
 			return
 		}
 		if r.Header.Get("X-FloatLab-Workload-Hop") != "" {
-			writeErrorCode(w, 503, "node_unavailable", "peer health request targets another node")
+			writeErrorCode(w, 503, "node_unavailable", "peer request targets another node")
 			return
 		}
 		s.forwardWorkloadOwner(w, r, node)

@@ -324,6 +324,32 @@ Contains extended docker-compose file format support, extensions include:
   - HTTP Access URL
 - Networking Connection Details
 
+#### Installing catalog apps
+
+In **Container Apps**, choose **Install app**, select an app from the
+[FloatLab catalog](https://github.com/floatlab-hq/floatlab-apps), and choose
+the target node. FloatLab provisions and starts the app as a regular workload.
+Apps that publish ports use the node's configured service network.
+
+#### Importing catalog templates
+
+Call `compose.SanitizeCatalogCompose` from Go or build the standalone importer
+with `go build ./cmd/floatlab-catalog-sanitize`.
+
+```sh
+floatlab-catalog-sanitize example-app < upstream-compose.yml
+```
+
+The command writes the sanitized Compose to stdout. Exit status `2` means the
+catalog entry was skipped, with the reason on stderr. Exit status `1` indicates
+a usage or I/O error.
+
+The sanitizer accepts image-based Compose on the default project network and
+converts declared mounts to project-relative directory binds. These directories
+start empty, including those converted from named volumes. CasaOS metadata is
+discarded. The installer supplies the workload name and its trusted `x-fl-stack`
+placement and storage settings when creating the workload.
+
 ### FloatLab Net - Networking Management
 
 FloatLab needs to manage the host network interface, the ip reservations pool, private internal network, and 

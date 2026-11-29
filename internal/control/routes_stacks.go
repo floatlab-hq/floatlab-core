@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -439,7 +440,7 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.store.CatalogStack(r.Context(), id)
 	if errors.Is(err, config.ErrStackNotFound) {
-		s.handleCreateAndStartStack(w, r, id)
+		s.handleCreateAndStartStack(w, r, id, "")
 		return
 	}
 	if err != nil {
@@ -543,7 +544,7 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, response)
 }
 
-func (s *Server) handleCreateAndStartStack(w http.ResponseWriter, r *http.Request, requestedName string) {
+func (s *Server) handleCreateAndStartStack(w http.ResponseWriter, r *http.Request, requestedName, requestedNode string) {
 	name, err := compose.Slug(requestedName)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -617,19 +618,20 @@ func (s *Server) handleCreateAndStartStack(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusServiceUnavailable, "no execution node is registered")
 		return
 	}
-	executionNode := nodes[0].ID
+	executionNode := requestedNode
 	if s.cfg != nil && s.cfg.LocalNodeID != "" {
-		executionNode = ""
-		for _, node := range nodes {
-			if node.ID == s.cfg.LocalNodeID {
-				executionNode = node.ID
-				break
-			}
-		}
-		if executionNode == "" {
-			writeError(w, http.StatusServiceUnavailable, "local execution node is not registered")
+		if requestedNode != "" && requestedNode != s.cfg.LocalNodeID {
+			writeError(w, http.StatusServiceUnavailable, "selected execution node is unavailable")
 			return
 		}
+		executionNode = s.cfg.LocalNodeID
+	}
+	if executionNode == "" {
+		executionNode = nodes[0].ID
+	}
+	if !slices.ContainsFunc(nodes, func(node *config.Node) bool { return node.ID == executionNode }) {
+		writeError(w, http.StatusServiceUnavailable, "execution node is not registered")
+		return
 	}
 	extension, _ := spec.Project.Extensions["x-fl-stack"].(map[string]any)
 	secondary, _ := extension["secondary_node"].(string)

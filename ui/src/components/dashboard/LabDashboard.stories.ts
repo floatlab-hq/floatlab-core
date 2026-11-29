@@ -15,7 +15,7 @@ const meta: Meta<typeof LabDashboard> = {
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
-export const Connected: StoryObj<typeof meta> = { args: { live: true, labName: 'My lab' } }
+export const Connected: StoryObj<typeof meta> = { args: { live: true, labName: 'My lab', catalogAvailable: true } }
 export const Empty: StoryObj<typeof meta> = { args: { live: true, labName: 'My lab', hosts: [], apps: [], events: [] } }
 
 export const EventsStacking: StoryObj<typeof meta> = {

@@ -138,6 +138,7 @@ func (s *Server) buildRouter() *chi.Mux {
 		registerHealthRoutes(r, s)
 		r.Group(func(r chi.Router) { r.Use(s.requireAdminJWT); r.Use(s.idempotency); registerNodeRoutes(r, s) })
 		registerStackRoutes(r, s)
+		registerCatalogRoutes(r, s, defaultAppCatalog)
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdminJWT)
 			r.Use(s.idempotency)

@@ -251,6 +251,90 @@ components:
           type: string
 
 paths:
+  /app-catalog:
+    get:
+      summary: List available FloatLab catalog apps
+      operationId: listCatalogApps
+      tags: [stacks]
+      responses:
+        '200':
+          description: App entries in the published FloatLab catalog.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, compose]
+                  properties:
+                    id:
+                      type: string
+                    compose:
+                      type: string
+                      description: Compose path within the published catalog repository.
+        '502':
+          description: The catalog is unavailable or invalid.
+
+  /app-catalog/{app}/{id}/start:
+    post:
+      summary: Install and start a catalog app on a node
+      operationId: installCatalogApp
+      tags: [stacks]
+      parameters:
+        - name: app
+          in: path
+          required: true
+          schema:
+            type: string
+          description: App ID from the published FloatLab catalog.
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Destination node ID.
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  description: Workload name to assign to the installed app.
+      responses:
+        '202':
+          description: Installation and startup requested.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operation_id, status]
+                properties:
+                  operation_id:
+                    type: string
+                    format: uuid
+                  stack_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                  image_warnings:
+                    type: string
+        '400':
+          description: Invalid install request.
+        '404':
+          description: The app is absent from the catalog.
+        '409':
+          description: The workload name conflicts with an existing workload or reservation.
+        '502':
+          description: The catalog or template is unavailable or incompatible.
+        '503':
+          description: The selected node is unavailable.
+
   /stacks/validate:
     post:
       summary: Validate a stack Compose document without mutating state

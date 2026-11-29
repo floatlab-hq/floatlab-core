@@ -178,3 +178,46 @@ func TestControlRestartDoesNotRedispatchCommittedHistory(t *testing.T) {
 		t.Fatalf("restart replay: state=%+v commands=%d", state, calls.Load())
 	}
 }
+
+func TestProvisioningFailureFinishesStartOperation(t *testing.T) {
+	ctx := t.Context()
+	db, err := rqlite.OpenLocal(filepath.Join(t.TempDir(), "local.sqlite"), "node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := rqlite.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store := config.NewStore(db)
+	node, err := floatraft.NewLocalNode(ctx, db, "node", zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := hostclient.NewPool(zap.NewNop())
+	defer pool.Close()
+	now := time.Now().UTC()
+	stack := &config.Stack{ID: "app", Name: "app", PrimaryNodeID: "node", ZFSDataset: "floatlab/app", ComposeYAML: "services: {app: {image: nginx}}"}
+	if err := store.CreateStack(ctx, stack); err != nil {
+		t.Fatal(err)
+	}
+	if err := node.Apply(run.StackStateChanged{StackID: stack.ID, NodeID: "node", From: run.StateIdle, To: run.StateProvisioning, Event: run.EventCreateStack, Timestamp: now}, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Execute(ctx, []rqlite.Statement{{
+		SQL:    `INSERT INTO operations(id,stack_id,action,actor,state,checkpoint,created_at,updated_at) VALUES(?,?, 'start','test','running','accepted',?,?)`,
+		Params: []any{"install-operation", stack.ID, now, now},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	orch := New(store, node, pool, db, zap.NewNop())
+	orch.doProvision(ctx, stack.ID, now)
+	instance, found := node.FSM().State(stack.ID)
+	result, err := db.Query(ctx, rqlite.Statement{SQL: `SELECT state, error FROM operations WHERE id='install-operation'`})
+	if !found || instance.State != run.StateFailed || err != nil || len(result.Values) != 1 || result.Values[0][0] != "failed" || result.Values[0][1] == nil {
+		t.Fatalf("expected failed provisioning and operation: %+v %+v %v", instance, result, err)
+	}
+}

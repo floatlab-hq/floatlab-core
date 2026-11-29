@@ -5801,6 +5801,172 @@
                 ]
               },
               {
+                "name": "installCatalogApp",
+                "description": "Install and start a catalog app on a node",
+                "options": [
+                  {
+                    "name": "--path-app",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "app",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--header-idempotency-key",
+                    "arguments": [
+                      {
+                        "name": "Idempotency-Key",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body",
+                    "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                    "arguments": [
+                      {
+                        "name": "body",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body-file",
+                    "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                    "arguments": [
+                      {
+                        "name": "path",
+                        "required": true,
+                        "metadata": [
+                          {
+                            "name": "floatlab",
+                            "value": {
+                              "provider": "files"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "metadata": [
+                      {
+                        "name": "floatlab",
+                        "value": {
+                          "capability": "files"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "POST",
+                        "path": "/app-catalog/{app}/{id}/start",
+                        "parameters": [
+                          {
+                            "name": "app",
+                            "in": "path",
+                            "option": "--path-app",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "Idempotency-Key",
+                            "in": "header",
+                            "option": "--header-idempotency-key",
+                            "required": true,
+                            "schema": {
+                              "type": "string",
+                              "maxLength": 255
+                            }
+                          }
+                        ],
+                        "requestBody": {
+                          "required": true,
+                          "content": {
+                            "application/json": {
+                              "schema": {
+                                "type": "object",
+                                "required": [
+                                  "name"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "description": "Workload name to assign to the installed app."
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "installCatalogApp",
+                          "inputs": {
+                            "path/app": "option:--path-app",
+                            "path/id": "option:--path-id",
+                            "header/Idempotency-Key": "option:--header-idempotency-key",
+                            "body": "option:--body"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "listCatalogApps",
+                "description": "List available FloatLab catalog apps",
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/app-catalog",
+                        "parameters": [],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "listCatalogApps",
+                          "inputs": {}
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
                 "name": "listStackAlerts",
                 "description": "List configured alert rules and current states",
                 "options": [

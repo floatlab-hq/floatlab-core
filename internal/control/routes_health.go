@@ -68,7 +68,7 @@ func registerNodeRoutes(r chi.Router, s *Server) {
 		}
 		s.labMutation(func(target *Server) http.HandlerFunc { return target.handleDeleteNode })(w, r)
 	})
-	r.With(s.routeNodeHealth).Get("/nodes/{id}/health", s.handleNodeHealth)
+	r.With(s.routeNodeOwner).Get("/nodes/{id}/health", s.handleNodeHealth)
 	r.Get("/nodes/{id}/stacks", s.handleNodeStacks)
 }
 

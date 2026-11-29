@@ -241,6 +241,16 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	log = log.With(zap.String("stack", stack.Name), zap.String("node_id", stack.PrimaryNodeID))
 	log.Info("orchestrator: provisioning")
 
+	fail := func(err error) {
+		if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
+			return
+		}
+		op, _ := o.ops.ActiveForStack(context.Background(), stackID)
+		if op != nil && (op.Action == "start" || op.Action == "create") {
+			_ = o.ops.FinishForStack(context.Background(), stackID, op.Action, "failed", err.Error())
+		}
+	}
+
 	spec, lifecycleErr := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
 	var datasets []ipc.DatasetCreatePayload
 	if lifecycleErr == nil {
@@ -252,10 +262,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		parsed, err := compose.Parse(ctx, stack.ComposeYAML, stack.Name)
 		if err != nil {
 			log.Error("orchestrator: provision: parse compose", zap.Error(err))
-			if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-				return
-			}
-			_ = o.ops.FinishForStack(context.Background(), stackID, "create", "failed", err.Error())
+			fail(err)
 			return
 		}
 		datasets = append(datasets, buildDatasetCreate(stack.Name, parsed.Extension))
@@ -263,39 +270,28 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	restoreTasks, restoreErr := o.db.Query(ctx, rqlite.Statement{SQL: `SELECT id FROM tasks WHERE stack_id=? AND type=? LIMIT 1`, Params: []interface{}{stackID, worker.TaskBackupRestore}})
 	if restoreErr != nil {
 		log.Error("orchestrator: provision: query restore tasks", zap.Error(restoreErr))
-		if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-			return
-		}
+		fail(restoreErr)
 		return
 	}
 	importProjectData := len(restoreTasks.Values) == 0
 	if lifecycleErr == nil && importProjectData {
 		if err := stageBindData(stack.Name, spec.Mounts); err != nil {
 			log.Error("orchestrator: provision: stage bind data", zap.Error(err))
-			if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-				return
-			}
-			_ = o.ops.FinishForStack(context.Background(), stackID, "start", "failed", err.Error())
+			fail(err)
 			return
 		}
 	}
 	for _, payload := range datasets {
 		if _, err := o.pool.Execute(ctx, stack.PrimaryNodeID, "fs.dataset.create", payload); err != nil {
 			log.Error("orchestrator: provision: create dataset on primary", zap.String("dataset", payload.Dataset), zap.Error(err))
-			if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-				return
-			}
-			_ = o.ops.FinishForStack(context.Background(), stackID, "create", "failed", err.Error())
+			fail(err)
 			return
 		}
 	}
 	if lifecycleErr == nil && importProjectData {
 		if err := restoreBindData(stack.Name, spec.Mounts); err != nil {
 			log.Error("orchestrator: provision: restore bind data", zap.Error(err))
-			if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-				return
-			}
-			_ = o.ops.FinishForStack(context.Background(), stackID, "start", "failed", err.Error())
+			fail(err)
 			return
 		}
 	}
@@ -306,19 +302,13 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	}
 	if err != nil {
 		log.Error("orchestrator: provision: write compose source", zap.Error(err))
-		if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-			return
-		}
-		_ = o.ops.FinishForStack(context.Background(), stackID, "start", "failed", err.Error())
+		fail(err)
 		return
 	}
 	if lifecycleErr == nil && spec.HasPorts {
 		if err := o.provisionNetwork(ctx, stack, spec); err != nil {
 			log.Error("orchestrator: provision: configure network", zap.Error(err))
-			if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
-				return
-			}
-			_ = o.ops.FinishForStack(context.Background(), stackID, "create", "failed", err.Error())
+			fail(err)
 			return
 		}
 	}
