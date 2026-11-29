@@ -114,6 +114,9 @@ components:
           description: Deprecated compatibility field; derived from the secondary entry in x-fl-stack.nodes.
         compose_file:
           type: string
+        deployment:
+          type: boolean
+          description: Require a deployable, single-file Compose project.
         failover_mode:
           $ref: '#/components/schemas/FailoverMode'
           deprecated: true
@@ -136,6 +139,9 @@ components:
           type: string
           format: uuid
           description: Existing stack to validate an edit for.
+        deployment:
+          type: boolean
+          description: Also validate the rendered project and its deployment requirements.
 
     ComposeUpdate:
       type: object
@@ -495,6 +501,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /stacks/{id}/compose/apply:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Save and apply the Compose configuration
+      description: Validate and provision the proposed configuration, reconciling services when the stack is running. Poll the operation to see the result.
+      operationId: applyStackCompose
+      tags: [stacks]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComposeUpdate'
+      responses:
+        '202':
+          description: Apply operation accepted.
+          headers:
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operation_id, stack_id, status]
+                properties:
+                  operation_id: {type: string, format: uuid}
+                  stack_id: {type: string, format: uuid}
+                  status: {type: string, enum: [pending]}
+                  image_warnings:
+                    type: array
+                    items: {type: string}
+        '400': {description: Compose validation failure.}
+        '404': {description: Stack not found.}
+        '409': {description: The saved configuration changed, the lifecycle state is ineligible, or a conflicting operation is active.}
 
   /settings/workload-upgrades:
     get:

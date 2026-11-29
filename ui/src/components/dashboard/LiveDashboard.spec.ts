@@ -8,6 +8,10 @@ import WorkloadDetail from './WorkloadDetail.vue'
 import CommandConsole from '../CommandConsole.vue'
 import LabDashboard from './LabDashboard.vue'
 import BackupTargets from './BackupTargets.vue'
+vi.mock('../ComposeEditor.vue', () => ({ default: {
+  props: ['modelValue', 'disabled'], emits: ['update:modelValue', 'validity'],
+  template: '<textarea :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value); $emit(\'validity\', true)" />',
+} }))
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Live dashboard', () => {
@@ -234,6 +238,32 @@ describe('Live dashboard', () => {
     expect(panel.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     expect(api.triggerFailover).not.toHaveBeenCalled()
   })
+  it.each(['snapshot', 'network'])('offers the next ranked standby when the first fails %s eligibility', async issue => {
+    const alternate = { ...failoverTarget, id: 'alternate', name: 'lab-gamma' }
+    const compose_file = `services: {}
+x-fl-stack:
+  nodes:
+    lab-alpha: {type: primary}
+    lab-gamma: {type: secondary, priority: 2}
+    lab-beta: {type: secondary, priority: 1}
+`
+    const previewFailover = vi.fn()
+    if (issue === 'snapshot') previewFailover.mockRejectedValueOnce(new ApiError('No complete replica', 409))
+    else previewFailover.mockResolvedValueOnce({ ...failoverPoint, requires_network: true, eligible_network_pool_ids: [] })
+    const api = {
+      ...interactiveFixtureApi([{ ...stack, secondary_node: failoverTarget.id, compose_file }]),
+      listNodes: async () => [node, alternate, failoverTarget],
+      previewFailover: previewFailover.mockResolvedValueOnce({ ...failoverPoint, destination_node_id: alternate.id }),
+      triggerFailover: vi.fn(),
+    }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-triggerFailover', stack.id)
+    await flushPromises()
+    expect(api.previewFailover.mock.calls).toEqual([[stack.id, failoverTarget.id], [stack.id, alternate.id]])
+    expect(wrapper.get('[aria-label="Fail over plex"]').text()).toContain(alternate.name)
+    expect(api.triggerFailover).not.toHaveBeenCalled()
+  })
   it.each([
     { status: 0, message: 'Connection lost' },
     { status: 409, message: 'the original primary still reports running containers' },
@@ -363,8 +393,10 @@ describe('Live dashboard', () => {
     expect(moveStack.mock.calls[1]).toEqual(moveStack.mock.calls[0])
     expect(panel.get('[role="status"]').text()).toContain('Stopping the app on the source host')
   })
-  it('opens and cancels creation, then passes creation options to the shared editor', async () => {
-    const wrapper = mount(LiveDashboard, { props: { api: interactiveFixtureApi() } })
+  it('opens and cancels creation, then creates directly from pasted Compose and refreshes the dashboard', async () => {
+    const api = interactiveFixtureApi()
+    const create = vi.spyOn(api, 'createStack')
+    const wrapper = mount(LiveDashboard, { props: { api } })
     await flushPromises()
     const add = () => wrapper.findAll('button').find(button => button.text() === 'Add app')!
     await add().trigger('click')
@@ -372,9 +404,15 @@ describe('Live dashboard', () => {
     await flushPromises()
     expect(wrapper.findComponent(CreateApp).exists()).toBe(false)
     await add().trigger('click')
-    wrapper.getComponent(CreateApp).vm.$emit('create', ['create', 'web', '--primary', 'node-1'])
+    const dialog = wrapper.getComponent(CreateApp)
+    expect(dialog.find('[aria-label="Node placement"]').exists()).toBe(true)
+    const compose_file = 'name: web\nservices: {web: {image: nginx}}\nx-fl-stack: {nodes: {lab-alpha: {type: primary}}}\n'
+    await dialog.get('textarea').setValue(compose_file)
+    await dialog.get('button.primary').trigger('click')
     await flushPromises()
-    expect(document.querySelector('#palette-compose-title')?.textContent).toContain('Edit Compose')
+    expect(create).toHaveBeenCalledWith({ name: 'web', compose_file, deployment: true }, expect.any(String))
+    expect(wrapper.findComponent(CreateApp).exists()).toBe(false)
+    expect(wrapper.text()).toContain('web')
     wrapper.unmount()
   })
   it('shows appliance updates for a selected host when the API supports them', async () => {

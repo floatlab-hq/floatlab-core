@@ -60,10 +60,10 @@ func (s *Store) PublishStackCompose(ctx context.Context, stack *Stack) error {
 		return fmt.Errorf("config: Compose draft changed before publication: %s", stack.ID)
 	}
 	stack.UpdatedAt = current.UpdatedAt
-	return s.publishStackCompose(ctx, stack, current.ComposeFile)
+	return s.publishStackCompose(ctx, stack, current.ComposeFile, false)
 }
 
-func (s *Store) publishStackCompose(ctx context.Context, stack *Stack, reconcileTargets bool) error {
+func (s *Store) publishStackCompose(ctx context.Context, stack *Stack, reconcileTargets, retainReplicas bool) error {
 	if err := s.readComposePolicy(ctx, stack); err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func (s *Store) publishStackCompose(ctx context.Context, stack *Stack, reconcile
 	}
 	stack.ComposeFile = true
 	if reconcileTargets {
-		if err := s.SyncBackupTargets(ctx, stack); err != nil {
+		if err := s.syncBackupTargets(ctx, stack, retainReplicas); err != nil {
 			return err
 		}
 	}

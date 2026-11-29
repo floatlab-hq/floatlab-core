@@ -107,7 +107,6 @@
 
 .palette-modal h2 { margin-top: 0; }
 .palette-modal select, .palette-modal input { box-sizing: border-box; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: .55rem; }
-.palette-modal textarea { box-sizing: border-box; width: 100%; min-height: min(30rem, 55vh); resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .palette-error { color: var(--status-error); }
 .palette-actions { display: flex; justify-content: end; gap: .5rem; margin-top: 1rem; }
 .palette-actions button { border: 0; border-radius: var(--radius); padding: .5rem .75rem; cursor: pointer; }

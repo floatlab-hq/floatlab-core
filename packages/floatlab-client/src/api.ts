@@ -147,6 +147,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
     searchLogs: (values) => send<LogLine[]>(`/logs/search${query(values)}`),
     upgradeStack: (id, images, key) => mutation<Record<string, unknown>>(`/stacks/${encodeURIComponent(id)}/upgrade`, "POST", key, { images }),
     createSnapshot: (id, key) => mutation(`/stacks/${encodeURIComponent(id)}/snapshots`, "POST", key),
+    applyCompose: (id, compose_file, key, expected_compose_file) => mutation(`/stacks/${encodeURIComponent(id)}/compose/apply`, "POST", key, { compose_file, expected_compose_file }),
     listSnapshots: (id) => send<Record<string, unknown>[]>(`/stacks/${encodeURIComponent(id)}/snapshots`),
   };
 }

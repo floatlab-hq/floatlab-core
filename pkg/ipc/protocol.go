@@ -405,12 +405,14 @@ type DatasetListPayload struct {
 }
 
 type DatasetInfoResult struct {
-	CreatedAt  string `json:"created_at"`
-	Name       string `json:"name"`
-	Used       int64  `json:"used"`
-	Available  int64  `json:"available"`
-	Quota      int64  `json:"quota"`
-	Mountpoint string `json:"mountpoint"`
+	CreatedAt   string `json:"created_at"`
+	Name        string `json:"name"`
+	Used        int64  `json:"used"`
+	Available   int64  `json:"available"`
+	Quota       int64  `json:"quota"`
+	Mountpoint  string `json:"mountpoint"`
+	RecordSize  string `json:"recordsize,omitempty"`
+	Compression string `json:"compression,omitempty"`
 }
 
 type DatasetListResult struct {

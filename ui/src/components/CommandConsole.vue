@@ -2,7 +2,7 @@
 import { applyCompletion, CommandEngine, type CommandResult, type CommandRuntime, type Completion, type FloatLabApi, type HttpApi } from "@floatlab/client";
 import UiInput from "./UiInput.vue";
 import UiButton from "./UiButton.vue";
-import UiTextarea from "./UiTextarea.vue";
+import ComposeEditor from "./ComposeEditor.vue";
 import UiSelect from "./UiSelect.vue";
 import { IconSparklesFilled } from '@tabler/icons-vue';
 import '../command-console.css';
@@ -31,6 +31,7 @@ const confirmMessage = ref<string>();
 const confirmResolve = ref<(answer: boolean) => void>();
 const composeOpen = ref(false);
 const composeDraft = ref("");
+const composeValid = ref(false);
 const composeError = ref("");
 const composeResolve = ref<(value: string | undefined) => void>();
 const composeWaiting = ref(false);
@@ -50,11 +51,11 @@ const runtime: CommandRuntime = {
   editCompose: (initial) => new Promise((resolve) => {
     if (!composeOpen.value) {
       composeDraft.value = initial;
+      composeValid.value = false;
       composeError.value = "";
       composeOpen.value = true;
     }
     composeResolve.value = resolve;
-    void nextTick(() => document.querySelector<HTMLTextAreaElement>(".palette-compose textarea")?.focus());
   }),
   cleanupCompose: async () => {
     composeOpen.value = false;
@@ -200,7 +201,7 @@ function answerConfirmation(answer: boolean) {
 
 function saveCompose() {
   const resolve = composeResolve.value;
-  if (!resolve) return;
+  if (!resolve || !composeValid.value) return;
   composeWaiting.value = true;
   composeOpen.value = false;
   composeResolve.value = undefined;
@@ -241,7 +242,8 @@ function answerPrompt(value?: string) {
 function trapModalFocus(event: KeyboardEvent) {
   if (event.key !== "Tab") return;
   const root = event.currentTarget as HTMLElement;
-  const elements = [...root.querySelectorAll<HTMLElement>("button, textarea, input, [tabindex]:not([tabindex='-1'])")];
+  const elements = [...root.querySelectorAll<HTMLElement>("button, textarea, input, [tabindex]")]
+    .filter(element => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[hidden], [aria-hidden='true']"));
   const current = elements.indexOf(document.activeElement as HTMLElement);
   event.preventDefault();
   elements[(current + (event.shiftKey ? elements.length - 1 : 1)) % elements.length]?.focus();
@@ -257,7 +259,9 @@ function onConfirmKeydown(event: KeyboardEvent) {
 }
 
 function onComposeKeydown(event: KeyboardEvent) {
+  if (event.defaultPrevented) return;
   if (event.key === "Escape") {
+    if (event.target instanceof HTMLElement && event.target.closest(".monaco-editor")) return;
     event.preventDefault();
     cancelCompose();
     return;
@@ -481,22 +485,13 @@ onBeforeUnmount(() => {
         <h2 id="palette-compose-title">
           Edit Compose
         </h2>
-        <label
-          class="sr-only"
-          for="palette-compose-input"
-        >Compose configuration</label>
-        <UiTextarea
+        <ComposeEditor
           id="palette-compose-input"
           v-model="composeDraft"
-          spellcheck="false"
+          :validation-error="composeError"
+          autofocus
+          @validity="composeValid = $event"
         />
-        <p
-          v-if="composeError"
-          class="palette-error"
-          role="alert"
-        >
-          {{ composeError }}
-        </p>
         <div class="palette-actions">
           <UiButton
             type="button"
@@ -506,6 +501,7 @@ onBeforeUnmount(() => {
           </UiButton><UiButton
             type="button"
             class="primary"
+            :disabled="!composeValid"
             @click="saveCompose"
           >
             Save

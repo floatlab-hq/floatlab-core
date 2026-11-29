@@ -35,18 +35,21 @@ func rewriteStackNodes(project map[string]any, policy StackExtension, destinatio
 	}
 	oldPrimary := policy.NodeName("primary")
 	nodes := map[string]any{}
-	for name, node := range policy.Nodes {
-		if isolated || name == destination || (name == oldPrimary && name != original) {
-			continue
+	if !isolated {
+		for _, role := range []string{"secondary", "backup"} {
+			ordered := policy.NodeNames(role)
+			if role == "secondary" && original != "" {
+				ordered = append([]string{original}, ordered...)
+			}
+			priority := 0
+			for _, name := range ordered {
+				if name == destination || nodes[name] != nil {
+					continue
+				}
+				priority++
+				nodes[name] = map[string]any{"type": role, "snapshots": policy.Nodes[name].Snapshots, "priority": priority}
+			}
 		}
-		role := "backup"
-		if name == original {
-			role = "secondary"
-		}
-		nodes[name] = map[string]any{"type": role, "snapshots": node.Snapshots}
-	}
-	if original != "" && nodes[original] == nil {
-		nodes[original] = map[string]any{"type": "secondary"}
 	}
 	primary, found := policy.Nodes[destination]
 	if isolated || !found {

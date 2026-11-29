@@ -5,15 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/floatlab/floatlab-core/internal/hostnetwork"
 	"github.com/floatlab/floatlab-core/internal/ipam"
 	"github.com/floatlab/floatlab-core/internal/worker"
 	"github.com/floatlab/floatlab-core/pkg/compose"
@@ -24,7 +19,6 @@ import (
 	raftpkg "github.com/floatlab/floatlab-core/pkg/raft"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
 	"github.com/floatlab/floatlab-core/pkg/run"
-	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
 
@@ -269,7 +263,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	}
 	importProjectData := len(restoreTasks.Values) == 0
 	if importProjectData {
-		if err := stageBindData(stack.Name, spec.Mounts); err != nil {
+		if err := compose.StageBindData(stack.Name, spec.Mounts); err != nil {
 			log.Error("orchestrator: provision: stage bind data", zap.Error(err))
 			fail(err)
 			return
@@ -283,7 +277,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		}
 	}
 	if importProjectData {
-		if err := restoreBindData(stack.Name, spec.Mounts); err != nil {
+		if err := compose.RestoreBindData(stack.Name, spec.Mounts); err != nil {
 			log.Error("orchestrator: provision: restore bind data", zap.Error(err))
 			fail(err)
 			return
@@ -300,7 +294,10 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		return
 	}
 	if spec.HasPorts {
-		if err := o.provisionNetwork(ctx, stack, spec); err != nil {
+		if err := ipam.EnsureStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID, spec.NetworkPool); err != nil {
+			if cleanupErr := ipam.RemoveStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID); cleanupErr != nil {
+				log.Warn("orchestrator: clean up network", zap.Error(cleanupErr))
+			}
 			log.Error("orchestrator: provision: configure network", zap.Error(err))
 			fail(err)
 			return
@@ -335,103 +332,8 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	}
 }
 
-func stageBindData(stackName string, mounts map[string]compose.Mount) error {
-	root := filepath.Join("/floatlab", stackName)
-	for _, mount := range mounts {
-		if mount.Type != "bind" {
-			continue
-		}
-		source := filepath.Join(root, filepath.Clean(mount.Source))
-		staged := filepath.Join(root, ".floatlab-import-"+filepath.Base(mount.Dataset))
-		if _, err := os.Stat(staged); err == nil {
-			continue
-		}
-		if _, err := os.Stat(source); os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		if err := os.Rename(source, staged); err != nil {
-			return fmt.Errorf("stage bind data %s: %w", mount.Source, err)
-		}
-	}
-	return nil
-}
-
-func restoreBindData(stackName string, mounts map[string]compose.Mount) error {
-	root := filepath.Join("/floatlab", stackName)
-	for _, mount := range mounts {
-		if mount.Type != "bind" {
-			continue
-		}
-		target := filepath.Join(root, filepath.Base(mount.Dataset))
-		staged := filepath.Join(root, ".floatlab-import-"+filepath.Base(mount.Dataset))
-		if _, err := os.Stat(staged); os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		if err := compose.CopyProject(staged, target); err != nil {
-			return fmt.Errorf("import bind data %s: %w", mount.Source, err)
-		}
-		if err := os.RemoveAll(staged); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (o *Orchestrator) provisionNetwork(ctx context.Context, stack *config.Stack, spec *compose.LifecycleSpec) error {
-	pools, err := ipam.ListPools(ctx, o.db)
-	if err != nil {
-		return fmt.Errorf("list network pools: %w", err)
-	}
-	status, err := ipam.HostStatus(ctx, o.pool, stack.PrimaryNodeID)
-	if err != nil {
-		return fmt.Errorf("read host network status: %w", err)
-	}
-	selected, err := ipam.SelectPool(pools, spec.NetworkPool, status.Config.DefaultPoolID, stack.PrimaryNodeID)
-	if err != nil {
-		return fmt.Errorf("select network pool: %w", err)
-	}
-	if err := ipam.Eligible(ctx, o.pool, *selected, stack.PrimaryNodeID); err != nil {
-		return fmt.Errorf("check network pool %s eligibility: %w", selected.ID, err)
-	}
-	address, err := ipam.AllocateIPv4(ctx, o.db, *selected, stack.ID)
-	if err != nil {
-		return fmt.Errorf("allocate address from network pool %s: %w", selected.ID, err)
-	}
-	prefix, _ := netip.ParsePrefix(selected.CIDR)
-	if err := o.db.Execute(ctx, []rqlite.Statement{{SQL: `INSERT INTO stack_runtime(stack_id,stack_ip,network_pool,active_node_id,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(stack_id) DO UPDATE SET stack_ip=excluded.stack_ip,network_pool=excluded.network_pool,active_node_id=excluded.active_node_id,updated_at=excluded.updated_at`, Params: []interface{}{stack.ID, address, selected.ID, stack.PrimaryNodeID, time.Now().UTC()}}}); err != nil {
-		_ = ipam.ReleaseIPv4(ctx, o.db, stack.ID)
-		return fmt.Errorf("save network allocation: %w", err)
-	}
-	service := hostnetwork.Service{StackID: stack.ID, PoolID: selected.ID, Address: address + "/" + strconv.Itoa(prefix.Bits())}
-	if _, err := o.pool.Execute(ctx, stack.PrimaryNodeID, "net.service.add", service); err != nil {
-		if _, cleanupErr := o.pool.Execute(ctx, stack.PrimaryNodeID, "net.service.del", service); cleanupErr == nil {
-			_ = ipam.ReleaseIPv4(ctx, o.db, stack.ID)
-		}
-		return fmt.Errorf("add host network service: %w", err)
-	}
-	if err := ipam.ActivateIPv4(ctx, o.db, stack.ID); err != nil {
-		if _, cleanupErr := o.pool.Execute(ctx, stack.PrimaryNodeID, "net.service.del", service); cleanupErr == nil {
-			_ = ipam.ReleaseIPv4(ctx, o.db, stack.ID)
-		}
-		return fmt.Errorf("activate network allocation: %w", err)
-	}
-	return nil
-}
-
 func SyncStackAlerts(ctx context.Context, db *rqlite.Client, stackID string, alerts []compose.LifecycleAlert) error {
-	statements := []rqlite.Statement{{SQL: `UPDATE stack_alert_rules SET active=0 WHERE stack_id=?`, Params: []interface{}{stackID}}}
-	for _, alert := range alerts {
-		selector := alert.Service
-		if alert.Mount != "" {
-			selector = alert.Mount
-		}
-		statements = append(statements, rqlite.Statement{SQL: `INSERT INTO stack_alert_rules(id,stack_id,name,metric,selector,comparator,threshold,duration,severity,message,active) VALUES(?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(stack_id,name) DO UPDATE SET metric=excluded.metric,selector=excluded.selector,comparator=excluded.comparator,threshold=excluded.threshold,duration=excluded.duration,severity=excluded.severity,message=excluded.message,active=1`, Params: []interface{}{uuid.NewString(), stackID, alert.Name, alert.Metric, selector, alert.Comparator, alert.Threshold, alert.Duration, alert.Severity, alert.Message}})
-	}
-	return db.Execute(ctx, statements)
+	return worker.SyncStackAlerts(ctx, db, stackID, alerts)
 }
 
 func lifecycleVeth(prefix, stackID string) string {

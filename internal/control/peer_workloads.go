@@ -247,24 +247,32 @@ func (s *Server) routeWorkloadOwner(next http.Handler) http.Handler {
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			if validation {
 				var request validateStackRequest
-				if json.Unmarshal(body, &request) == nil && request.StackID != "" {
-					stackID = request.StackID
-					owner, err = s.workloadOwner(r.Context(), stackID, "")
+				if json.Unmarshal(body, &request) == nil {
+					if request.StackID != "" {
+						stackID = request.StackID
+						owner, err = s.workloadOwner(r.Context(), stackID, "")
+					} else if request.Deployment {
+						owner = s.composeRequestOwner(r.Context(), request.ComposeFile)
+					}
 				}
 			} else {
 				var request createStackRequest
 				if e = json.Unmarshal(body, &request); e == nil {
-					name, slugErr := compose.Slug(request.Name)
-					if slugErr != nil {
-						writeComposeValidationError(w, slugErr)
-						return
-					}
-					_, spec, e := validateCompose(request.ComposeFile, name)
-					if e == nil {
-						owner, _, e = s.composePlacement(r.Context(), spec.Extension)
-						if e != nil {
-							writeComposeValidationError(w, e)
+					if request.Deployment {
+						owner = s.composeRequestOwner(r.Context(), request.ComposeFile)
+					} else {
+						name, slugErr := compose.Slug(request.Name)
+						if slugErr != nil {
+							writeComposeValidationError(w, slugErr)
 							return
+						}
+						_, spec, e := validateCompose(request.ComposeFile, name)
+						if e == nil {
+							owner, _, e = s.composePlacement(r.Context(), spec.Extension)
+							if e != nil {
+								writeComposeValidationError(w, e)
+								return
+							}
 						}
 					}
 				}
@@ -288,6 +296,15 @@ func (s *Server) routeWorkloadOwner(next http.Handler) http.Handler {
 		}
 		s.forwardWorkloadOwner(w, r, owner)
 	})
+}
+
+func (s *Server) composeRequestOwner(ctx context.Context, source string) string {
+	_, policy, err := compose.ReadStackExtension(source)
+	if err != nil {
+		return ""
+	}
+	primary, _, _ := s.composePlacement(ctx, policy)
+	return primary
 }
 
 func (s *Server) serveLocalWorkloadMutation(next http.Handler, w http.ResponseWriter, r *http.Request, id string, validation bool) {

@@ -230,8 +230,8 @@ func AllocateIPv4(ctx context.Context, db *rqlite.Client, pool Pool, stackID str
 func ActivateIPv4(ctx context.Context, db *rqlite.Client, stackID string) error {
 	now := time.Now().UTC()
 	return db.Execute(ctx, []rqlite.Statement{
+		{SQL: `INSERT INTO dns_outbox(id,stack_id,type,payload,created_at) SELECT ?,stack_id,'address.allocated',json_object('address',address),? FROM network_allocations WHERE stack_id=? AND state='pending'`, Params: []interface{}{uuid.NewString(), now, stackID}},
 		{SQL: `UPDATE network_allocations SET state='active',updated_at=? WHERE stack_id=? AND state='pending'`, Params: []interface{}{now, stackID}},
-		{SQL: `INSERT INTO dns_outbox(id,stack_id,type,payload,created_at) SELECT ?,stack_id,'address.allocated',json_object('address',address),? FROM network_allocations WHERE stack_id=?`, Params: []interface{}{uuid.NewString(), now, stackID}},
 	})
 }
 

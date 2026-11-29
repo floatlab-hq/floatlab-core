@@ -1,5 +1,5 @@
 // Fixtures are consumed only by stories and tests, never the application entrypoint.
-import { createApiClient, type Container, type FailoverPreview, type LogLine, type Node, type Stack } from '@floatlab/client'
+import { createApiClient, type Container, type FailoverPreview, type FloatLabApi, type LogLine, type Node, type Operation, type Stack } from '@floatlab/client'
 export const node: Node = {
   id: 'node-1', name: 'lab-alpha', hostname: 'alpha.local', role: 'primary', status: 'online',
   addresses: [{ type: 'LAN-6', address: '2001:db8::1/64', interface: 'eth0' }],
@@ -39,10 +39,12 @@ export function fixtureApi() {
 // Each story gets its own mutable lab, so actions never reach an appliance.
 export function interactiveFixtureApi(initial: Stack[] = [{ ...stack, state: 'Idle' }]) {
   let stacks = initial.map(value => ({ ...value }))
+  const base = fixtureApi()
   const containerStates: Record<string, Container['status']> = {}
+  const operations = new Map<string, Operation>()
   const find = (id: string) => stacks.find(value => value.id === id)!
   return {
-    ...fixtureApi(),
+    ...base,
     listStacks: async () => stacks.map(value => ({ ...value })),
     getStack: async (id: string) => ({ ...find(id) }),
     getStackConfig: async (id: string) => find(id).compose_file,
@@ -53,6 +55,12 @@ export function interactiveFixtureApi(initial: Stack[] = [{ ...stack, state: 'Id
       return created
     },
     updateCompose: async (id: string, compose_file: string) => Object.assign(find(id), { compose_file }),
+    applyCompose: async (id: string, compose_file: string, operation_id: string): ReturnType<FloatLabApi['applyCompose']> => {
+      Object.assign(find(id), { compose_file })
+      operations.set(operation_id, { operation_id, stack_id: id, action: 'compose-apply', actor: 'demo', state: 'succeeded', checkpoint: '', created_at: node.created_at, updated_at: node.updated_at })
+      return { operation_id, stack_id: id, status: 'pending' }
+    },
+    getOperation: async (id: string) => operations.get(id) ?? base.getOperation(id),
     startStack: async (id: string) => Object.assign(find(id), { state: 'RunningPrimary' }),
     stopStack: async (id: string) => Object.assign(find(id), { state: 'Idle' }),
     deleteStack: async (id: string) => { stacks = stacks.filter(value => value.id !== id) },

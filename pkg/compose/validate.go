@@ -17,7 +17,8 @@ func Validate(ps *ParsedStack) error {
 }
 
 func (s StackExtension) validate() error {
-	primary, secondary := 0, 0
+	primary := 0
+	priorities := map[string]map[int]string{"secondary": {}, "backup": {}}
 	for name, node := range s.Nodes {
 		if strings.TrimSpace(name) == "" {
 			return fmt.Errorf("compose: x-fl-stack.nodes requires nonempty node names")
@@ -25,18 +26,25 @@ func (s StackExtension) validate() error {
 		switch node.Type {
 		case "primary":
 			primary++
-		case "secondary":
-			secondary++
-		case "backup":
+		case "secondary", "backup":
 		default:
 			return fmt.Errorf("compose: node %q type must be primary, secondary, or backup", name)
+		}
+		if node.Priority != nil {
+			if node.Type == "primary" || *node.Priority < 1 {
+				return fmt.Errorf("compose: node %q priority must be a positive integer on a secondary or backup", name)
+			}
+			if prior, exists := priorities[node.Type][*node.Priority]; exists {
+				return fmt.Errorf("compose: %s nodes %q and %q have the same priority", node.Type, prior, name)
+			}
+			priorities[node.Type][*node.Priority] = name
 		}
 		if _, err := store.ParseSnapshotPolicy(node.Snapshots); err != nil {
 			return fmt.Errorf("compose: node %q snapshots: %w", name, err)
 		}
 	}
-	if primary != 1 || secondary > 1 {
-		return fmt.Errorf("compose: x-fl-stack.nodes requires one primary and at most one secondary")
+	if primary != 1 {
+		return fmt.Errorf("compose: x-fl-stack.nodes requires one primary")
 	}
 	if s.Failover.Mode != "" && s.Failover.Mode != "manual" && s.Failover.Mode != "auto" {
 		return fmt.Errorf("compose: failover.mode must be manual or auto")

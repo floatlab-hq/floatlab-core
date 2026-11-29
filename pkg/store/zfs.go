@@ -33,12 +33,14 @@ type DatasetParams struct {
 }
 
 type DatasetInfo struct {
-	CreatedAt  string
-	Name       string
-	Used       int64
-	Available  int64
-	Quota      int64
-	Mountpoint string
+	CreatedAt   string
+	Name        string
+	Used        int64
+	Available   int64
+	Quota       int64
+	Mountpoint  string
+	RecordSize  string
+	Compression string
 }
 
 type SnapshotInfo struct {
@@ -149,7 +151,7 @@ func (s *zfsStore) DatasetDestroy(ctx context.Context, dataset string, recursive
 }
 
 func (s *zfsStore) DatasetList(ctx context.Context, parent string) ([]DatasetInfo, error) {
-	out, err := run(ctx, "zfs", "list", "-H", "-p", "-o", "name,used,avail,quota,mountpoint,creation", "-r", parent)
+	out, err := run(ctx, "zfs", "list", "-H", "-p", "-o", "name,used,avail,quota,mountpoint,creation,recordsize,compression", "-r", parent)
 	if err != nil {
 		return nil, err
 	}
@@ -159,16 +161,18 @@ func (s *zfsStore) DatasetList(ctx context.Context, parent string) ([]DatasetInf
 			continue
 		}
 		parts := strings.Fields(line)
-		if len(parts) < 6 {
+		if len(parts) < 8 {
 			continue
 		}
 		result = append(result, DatasetInfo{
-			Name:       parts[0],
-			Used:       parseInt64(parts[1]),
-			Available:  parseInt64(parts[2]),
-			Quota:      parseInt64(parts[3]),
-			Mountpoint: parts[4],
-			CreatedAt:  time.Unix(parseInt64(parts[5]), 0).UTC().Format(time.RFC3339),
+			Name:        parts[0],
+			Used:        parseInt64(parts[1]),
+			Available:   parseInt64(parts[2]),
+			Quota:       parseInt64(parts[3]),
+			Mountpoint:  parts[4],
+			CreatedAt:   time.Unix(parseInt64(parts[5]), 0).UTC().Format(time.RFC3339),
+			RecordSize:  parts[6],
+			Compression: parts[7],
 		})
 	}
 	return result, nil

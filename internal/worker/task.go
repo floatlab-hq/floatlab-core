@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/config"
 	"github.com/floatlab/floatlab-core/pkg/run"
 )
@@ -15,6 +16,7 @@ const (
 	TaskSnapshotDelete  = "snapshot.delete"
 	TaskReplTrigger     = "repl.trigger"
 	TaskStackUpgrade    = "stack.upgrade"
+	TaskStackApply      = "stack.apply"
 	TaskStackRestart    = "stack.restart"
 	TaskStackDelete     = "stack.delete"
 	TaskDatasetRollback = "dataset.rollback"
@@ -121,6 +123,24 @@ type StackRestartPayload struct {
 	ComposeFile   string `json:"compose_file"`
 	HealthTimeout string `json:"health_timeout"`
 	Actor         string `json:"actor,omitempty"`
+}
+
+type StackApplyPayload struct {
+	OperationID       string                   `json:"operation_id"`
+	StackID           string                   `json:"stack_id"`
+	NodeID            string                   `json:"node_id"`
+	DatasetPath       string                   `json:"dataset_path"`
+	Previous          string                   `json:"previous"`
+	Candidate         string                   `json:"candidate"`
+	Actor             string                   `json:"actor,omitempty"`
+	ExpectedState     run.State                `json:"expected_state"`
+	ExpectedUpdatedAt time.Time                `json:"expected_updated_at"`
+	Lifecycle         run.StackStateChanged    `json:"lifecycle,omitempty"`
+	Next              run.StackStateChanged    `json:"next,omitempty"`
+	Phase             string                   `json:"phase,omitempty"`
+	Failure           string                   `json:"failure,omitempty"`
+	AddedNetwork      bool                     `json:"added_network,omitempty"`
+	RetainedMounts    map[string]compose.Mount `json:"retained_mounts,omitempty"`
 }
 
 type StackDeletePayload struct {

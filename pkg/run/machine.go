@@ -102,6 +102,7 @@ var transitions = []Transition{
 	{StateRunningPrimary, EventUpdateStack, StateUpdating},
 	{StateUpdating, EventUpdateDone, StateRunningPrimary},
 	{StateUpdating, EventUpdateFailed, StateRollingBack},
+	{StateUpdating, EventFailStack, StateFailed},
 	{StateRollingBack, EventRollbackDone, StateRunningPrimary},
 	{StateRollingBack, EventRollbackFailed, StateFailed},
 }

@@ -6,6 +6,7 @@ import UiButton from '../UiButton.vue'
 import UiDropdown from '../UiDropdown.vue'
 import UiPlateCard from '../UiPlateCard.vue'
 import { transferStatus } from '../../dashboard/protection'
+import { readPlacement } from '../../compose/placement'
 import UiInput from '../UiInput.vue'
 import UiSelect from '../UiSelect.vue'
 import UiTextarea from '../UiTextarea.vue'
@@ -28,6 +29,14 @@ const restorePoints = ref<string[]>([])
 const restoreDatasets = ref<string[]>([])
 const restoreMessage = ref('')
 const writable = computed(() => !props.stacks.find(item => item.id === stack.value)?.replica)
+const restoreNodes = computed(() => {
+  const app = props.stacks.find(item => item.id === stack.value)
+  const placement = readPlacement(compose.value || app?.compose_file || '') ?? []
+  const order = new Map(placement.filter(item => item.role === 'backup').map((item, index) => [item.name, index]))
+  return [...props.nodes]
+    .sort((left, right) => (order.get(left.name) ?? order.size) - (order.get(right.name) ?? order.size))
+    .map(item => ({ value: item.id, label: item.name }))
+})
 const restoreAvailable = computed(() => props.api.listBackups && props.api.getBackupConfig && props.api.restoreBackup)
 let generation = 0
 let active = true
@@ -115,7 +124,7 @@ onBeforeUnmount(() => { active = false; generation++; clearInterval(poll) })
       <ul aria-label="Replication history"><li v-for="job in history" :key="String(job.id)"><UiPlateCard kind="backup" v-bind="transferStatus([job])" :host="nodes.find(item => item.id === job.dest_node_id)?.name ?? String(job.dest_node_id ?? '')" disabled /> {{ job.dataset }}<span v-if="job.error"> · {{ job.error }}</span></li></ul>
       <section v-if="restoreAvailable" aria-label="Restore backup" class="backup-targets">
         <h3>Restore a separate app</h3>
-        <label>Backup node <UiSelect v-model="backupNode" aria-label="Restore backup node" :disabled="busy" :options="nodes.map(item => ({value: item.id, label: item.name}))" /></label>
+        <label>Backup node <UiSelect v-model="backupNode" aria-label="Restore backup node" :disabled="busy" :options="restoreNodes" /></label>
         <p>Use the current saved Compose file or edit it to match this backup.</p>
         <label>Compose <UiTextarea v-model="compose" aria-label="Restore Compose" :disabled="busy" rows="8" /></label>
         <UiButton :disabled="busy || !backupNode" @click="loadRestorePoints">Load restore points</UiButton>

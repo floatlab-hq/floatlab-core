@@ -57,6 +57,7 @@ func (d *Dispatcher) register() {
 		return d.docker.Exec(ctx, p.StackID, p.ContainerID, p.Command)
 	})
 	d.handle("compose.up", d.composeUp)
+	d.handle("compose.validate", d.validateCompose)
 	d.handle("compose.down", d.composeDown)
 	d.handle("compose.pull", d.composePull)
 	d.srv.Handle("compose.source.read", d.composeSourceRead)
@@ -231,6 +232,26 @@ func (d *Dispatcher) composeUp(ctx context.Context, raw json.RawMessage) (any, e
 	return map[string]string{"status": "up"}, nil
 }
 
+func (d *Dispatcher) validateCompose(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p ipc.ComposeUpPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	_, path, err := composeArgs(p.StackID, p.DatasetPath)
+	if err != nil {
+		return nil, err
+	}
+	path, cleanup, err := temporaryCompose(path, p.ComposeFile)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	if d.docker == nil {
+		return nil, fmt.Errorf("docker client not available")
+	}
+	return nil, d.docker.ValidateCompose(ctx, p.StackID, path)
+}
+
 func (d *Dispatcher) composeDown(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p ipc.ComposeDownPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -334,15 +355,18 @@ func (d *Dispatcher) composeRunningImages(ctx context.Context, raw json.RawMessa
 		return nil, fmt.Errorf("docker client not available")
 	}
 	result, err := d.docker.RunningImages(ctx, p.StackID, runtimePath)
-	if err != nil || !result.Matches {
+	if err != nil || !result.ConfigurationMatches {
 		return result, err
 	}
 	applied, err := os.ReadFile(appliedComposePath(composePath))
 	if os.IsNotExist(err) {
+		result.ConfigurationMatches = false
+		// Legacy image upgrades already accept the saved file when no marker exists.
 		applied, err = os.ReadFile(composePath)
-		result.Matches = err == nil && composeFingerprint(string(applied)) == composeFingerprint(p.Source)
+		result.Matches = result.Matches && err == nil && composeFingerprint(string(applied)) == composeFingerprint(p.Source)
 	} else {
-		result.Matches = err == nil && string(applied) == composeFingerprint(p.ComposeFile)
+		result.ConfigurationMatches = err == nil && string(applied) == composeFingerprint(p.ComposeFile)
+		result.Matches = result.Matches && result.ConfigurationMatches
 	}
 	return result, nil
 }
@@ -990,12 +1014,14 @@ func (d *Dispatcher) datasetList(ctx context.Context, raw json.RawMessage) (any,
 	result := ipc.DatasetListResult{Datasets: make([]ipc.DatasetInfoResult, 0, len(datasets))}
 	for _, ds := range datasets {
 		result.Datasets = append(result.Datasets, ipc.DatasetInfoResult{
-			Name:       ds.Name,
-			Used:       ds.Used,
-			Available:  ds.Available,
-			Quota:      ds.Quota,
-			Mountpoint: ds.Mountpoint,
-			CreatedAt:  ds.CreatedAt,
+			Name:        ds.Name,
+			Used:        ds.Used,
+			Available:   ds.Available,
+			Quota:       ds.Quota,
+			Mountpoint:  ds.Mountpoint,
+			CreatedAt:   ds.CreatedAt,
+			RecordSize:  ds.RecordSize,
+			Compression: ds.Compression,
 		})
 	}
 	return result, nil

@@ -5,6 +5,7 @@ import type { StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, Fai
 import { appItem, auditEvent, hostItem, labEvent, latest } from '../../dashboard/live'
 import type { PoolSummary, StorageDataset } from '../../dashboard/types'
 import { protectionStatus } from '../../dashboard/protection'
+import { readPlacement } from '../../compose/placement'
 import UiPlateCard from '../UiPlateCard.vue'
 import UiButton from '../UiButton.vue'
 import UiInput from '../UiInput.vue'
@@ -67,8 +68,8 @@ const failoverPools = ref<NetworkPool[]>([])
 const primaryFenced = ref(false)
 let previewGeneration = 0
 const moveHosts = (stack?: Stack) => stack ? nodes.value.filter(node => node.id !== stack.primary_node && node.status !== 'offline') : []
-const canMove = (stack: Stack) => Boolean(props.api.moveStack && props.api.getOperation && stack.state === 'RunningPrimary' && moveHosts(stack).length)
-const canFailover = (stack: Stack) => Boolean(stack.secondary_node && stack.state === 'RunningPrimary' && props.api.previewFailover && props.api.triggerFailover && props.api.getOperation)
+const canMove = (stack: Stack) => Boolean(props.api.moveStack && stack.state === 'RunningPrimary' && moveHosts(stack).length)
+const canFailover = (stack: Stack) => Boolean(stack.secondary_node && stack.state === 'RunningPrimary' && props.api.previewFailover && props.api.triggerFailover)
 const isPending = (progress?: OperationProgress) => progress?.state === 'pending' || progress?.state === 'running'
 const operationPending = (id: string) => isPending(moves.value[id]) || isPending(failovers.value[id])
 const moveCheckpoint: Record<string, string> = {
@@ -240,7 +241,7 @@ async function openMove(id: string) {
 }
 async function pollOperation(id: string, mode: 'move' | 'failover') {
   const progress = (mode === 'move' ? moves : failovers).value[id]
-  if (!active || !progress?.operationId || !isPending(progress) || pollingOperations.has(id) || !props.api.getOperation) return
+  if (!active || !progress?.operationId || !isPending(progress) || pollingOperations.has(id)) return
   pollingOperations.add(id)
   try {
     const status = await props.api.getOperation(progress.operationId)
@@ -302,13 +303,37 @@ async function openFailover(id: string) {
   const generation = ++previewGeneration
   const current = () => active && generation === previewGeneration && selectedApp.value === id && utility.value === 'failover'
   try {
-    const preview = await props.api.previewFailover(id, stack.secondary_node)
+    const placements = readPlacement(stack.compose_file) ?? []
+    const destinations = placements.filter(item => item.role === 'secondary')
+      .map(item => nodes.value.find(node => node.name === item.name)?.id)
+      .filter((node): node is string => node !== undefined)
+    let preview: FailoverPreview | undefined
+    let pools: NetworkPool[] | undefined
+    let firstError: unknown
+    for (const destination of new Set([...destinations, stack.secondary_node])) {
+      try {
+        const candidate = await props.api.previewFailover(id, destination)
+        if (!current()) return
+        if (candidate.requires_network) {
+          if (candidate.eligible_network_pool_ids?.length === 0) throw new Error('The standby has no eligible network pool')
+          if (props.api.listNetworkPools) {
+            pools ??= await props.api.listNetworkPools()
+            if (!current()) return
+            failoverPools.value = pools.filter(pool => candidate.eligible_network_pool_ids?.includes(pool.id)
+              ?? (pool.membership_resolved && pool.node_ids.length === 1 && pool.node_ids.includes(candidate.destination_node_id)))
+          }
+        }
+        preview = candidate
+        break
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 401) throw cause
+        firstError ??= cause
+      }
+      if (!current()) return
+    }
+    if (!preview) throw firstError
     if (!current()) return
     failoverPreview.value = preview
-    if (preview.requires_network && props.api.listNetworkPools) {
-      const pools = await props.api.listNetworkPools()
-      if (current()) failoverPools.value = pools.filter(pool => pool.membership_resolved && pool.node_ids.length === 1 && pool.node_ids.includes(preview.destination_node_id))
-    }
   } catch (cause) {
     if (!current()) return
     if (cause instanceof ApiError && cause.status === 401) { active = false; emit('logout'); return }
@@ -400,7 +425,6 @@ function action(name: string, id?: string) {
   origin = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   selected.value = ''; selectedApp.value = ''; utility.value = name
 }
-async function createApp(args: string[]) { creating.value = false; await nextTick(); commandConsole.value?.launch(args) }
 function catalogAccepted(name: string, warnings: string) {
   catalogNotice.value = `Install requested for ${name}.`
   catalogWarning.value = warnings
@@ -438,7 +462,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="catalogAccepted" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
         <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="events" readonly /></DetailPanel>
-        <WorkloadDetail v-if="selectedStack && !['backups', 'replication', 'move', 'failover'].includes(utility)" :key="selectedStack.id" :app="selectedItem" :initial-tab="utility === 'logs' ? 'logs' : 'containers'" :stack="selectedStack" :api="api" @close="close" @action="name => action(`app-${name}`, selectedStack?.id)" @command="workloadCommand" @updated="refresh" />
+        <WorkloadDetail v-if="selectedStack && !['backups', 'replication', 'move', 'failover'].includes(utility)" :key="selectedStack.id" :app="selectedItem" :initial-tab="utility === 'logs' ? 'logs' : 'containers'" :stack="selectedStack" :api="api" :nodes="nodes" @close="close" @action="name => action(`app-${name}`, selectedStack?.id)" @command="workloadCommand" @updated="refresh" />
         <DetailPanel v-if="utility === 'move'" :title="`Move ${selectedMove?.name ?? selectedStack?.name ?? 'app'}`" @close="close">
           <template v-if="selectedMove">
             <p role="status">{{ moveMessage(selectedMove) }}</p>
@@ -494,7 +518,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
       </template>
       <template #footer-actions><div class="dashboard-controls"><span v-if="raft?.dev_mode" role="status">Development mode</span></div></template>
     </LabDashboard>
-    <CreateApp v-if="creating" :nodes="nodes" @close="creating = false" @create="createApp" />
+    <CreateApp v-if="creating" :nodes="nodes" :api="api" @close="creating = false" @created="refresh" @started="refresh" />
   </main>
 </template>
 <style scoped>

@@ -66,6 +66,22 @@ describe('Backup destinations', () => {
     await wrapper.get('[aria-label="Restore Compose"]').setValue(compose.replace('alpine', 'alpine:3.20'))
     expect(wrapper.get('[aria-label="Restore snapshot"]').findAll('option')).toHaveLength(1)
   })
+  it('lists backup nodes by the saved restore preference', async () => {
+    const props = fixture()
+    props.nodes.push({ ...props.nodes[1]!, id: 'c', name: 'Gamma' })
+    props.stacks[0]!.compose_file = `services: {}
+x-fl-stack:
+  nodes:
+    Alpha: {type: primary}
+    Beta: {type: backup, priority: 2}
+    Gamma: {type: backup, priority: 1}
+`
+    const api = { ...props.api, getBackupConfig: vi.fn(), listBackups: vi.fn(), restoreBackup: vi.fn() }
+    const wrapper = mount(BackupTargets, { props: { ...props, api } })
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Restore backup node"]').findAll('option').map(option => option.element.value))
+      .toEqual(['', 'c', 'b', 'a'])
+  })
   it('explains incomplete backups, supports supplied config and shows restore errors', async () => {
     const props = fixture()
     const restoreApi: BackupRestoreApi = {getBackupConfig:vi.fn(), listBackups:vi.fn().mockResolvedValue([]), restoreBackup:vi.fn().mockRejectedValue(new Error('Restore rejected'))}

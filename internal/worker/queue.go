@@ -89,6 +89,7 @@ func (w *Worker) registerHandlers() {
 	w.handlers[TaskReplTrigger] = w.handleReplTrigger
 	w.handlers[TaskStackUpgrade] = w.handleStackUpgrade
 	w.handlers[TaskStackRestart] = w.handleStackRestart
+	w.handlers[TaskStackApply] = w.handleStackApply
 	w.handlers[TaskStackDelete] = w.handleStackDelete
 	w.handlers[TaskStackRestore] = w.handleStackRestore
 	w.handlers[TaskDatasetRollback] = w.handleDatasetRollback
@@ -756,6 +757,13 @@ func (w *Worker) poll(ctx context.Context) error {
 			return w.db.Execute(ctx, []rqlite.Statement{{SQL: `UPDATE tasks SET state='pending',attempts=1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=?`, Params: []any{execErr.Error(), taskID}}})
 		}
 		if fenced || errors.Is(execErr, errScheduledReplicationRetired) || errors.Is(execErr, errScheduledReplicationSnapshotFailed) || int(attempts)+1 >= maxAttempts {
+		if taskType == TaskStackApply && !fenced && int(attempts)+1 >= maxAttempts {
+			// Keep the recovery checkpoint until Apply can finish or roll back.
+			result, err := w.db.Request(ctx, rqlite.Statement{SQL: `UPDATE tasks SET state='pending',attempts=1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=? AND json_extract(payload, '$.phase') <> ''`, Params: []any{execErr.Error(), taskID}})
+			if err != nil || result.RowsAffected != 0 {
+				return err
+			}
+		}
 			terminal := []rqlite.Statement{{SQL: `UPDATE tasks SET state='failed',attempts=attempts+1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=?`, Params: []interface{}{execErr.Error(), taskID}}}
 			if taskType == TaskStackUpgrade {
 				var upgrade StackUpgradePayload

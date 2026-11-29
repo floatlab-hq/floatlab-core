@@ -32,6 +32,7 @@ export interface DashboardApi {
   getNodeLogs(id: string): Promise<LogLine[]>;
 }
 export type Operation = components["schemas"]["Operation"];
+export type ApplyComposeAccepted = operations["applyStackCompose"]["responses"][202]["content"]["application/json"];
 export type StackMoveRequest = operations["moveStack"]["requestBody"]["content"]["application/json"];
 export type StackMoveAccepted = operations["moveStack"]["responses"][202]["content"]["application/json"];
 export interface StackMoveApi {
@@ -90,11 +91,13 @@ export interface FloatLabApi {
   execContainer(stackId: string, containerId: string, command: string[], idempotencyKey: string): Promise<ExecResult>;
   listNodes(): Promise<Node[]>;
   listContainers(stackId: string): Promise<Container[]>;
-  validateCompose(body: { name?: string; stack_id?: string; compose_file: string }): Promise<void>;
-  createStack(body: { name: string; compose_file: string }, idempotencyKey: string): Promise<Stack>;
+  validateCompose(body: { name?: string; stack_id?: string; compose_file: string; deployment?: boolean }): Promise<void>;
+  createStack(body: { name: string; compose_file: string; deployment?: boolean }, idempotencyKey: string): Promise<Stack>;
   updateCompose(id: string, compose_file: string, idempotencyKey: string, expected_compose_file?: string): Promise<Stack>;
   startStack(id: string, idempotencyKey: string): Promise<unknown>;
   stopStack(id: string, idempotencyKey: string): Promise<unknown>;
+  applyCompose(id: string, compose_file: string, idempotencyKey: string, expected_compose_file?: string): Promise<ApplyComposeAccepted>;
+  getOperation(id: string): Promise<Operation>;
   startContainer(stackId: string, containerId: string, idempotencyKey: string): Promise<Container>;
   stopContainer(stackId: string, containerId: string, idempotencyKey: string): Promise<Container>;
   deleteStack(id: string, purge: boolean, idempotencyKey: string): Promise<unknown>;

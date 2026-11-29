@@ -136,11 +136,19 @@ func (s *Store) PutBackupTarget(ctx context.Context, t BackupTarget) error {
 }
 
 func (s *Store) RemoveBackupTarget(ctx context.Context, stackID, dataset, nodeID string) error {
-	return s.db.Execute(ctx, []rqlite.Statement{{SQL: `UPDATE backup_targets SET enabled=0,generation=generation+1,cleanup_pending=1,error='',updated_at=? WHERE stack_id=? AND dataset=? AND node_id=? AND enabled=1`, Params: []interface{}{time.Now().UTC().Format(time.RFC3339Nano), stackID, dataset, nodeID}}})
+	return s.disableBackupTarget(ctx, stackID, dataset, nodeID, true)
+}
+
+func (s *Store) disableBackupTarget(ctx context.Context, stackID, dataset, nodeID string, cleanup bool) error {
+	return s.db.Execute(ctx, []rqlite.Statement{{SQL: `UPDATE backup_targets SET enabled=0,generation=generation+1,cleanup_pending=?,error='',updated_at=? WHERE stack_id=? AND dataset=? AND node_id=? AND cleanup_pending=0 AND (enabled=1 OR ?)`, Params: []interface{}{cleanup, time.Now().UTC().Format(time.RFC3339Nano), stackID, dataset, nodeID, cleanup}}})
 }
 
 // SyncBackupTargets commits a new Compose configuration without forgetting pending cleanup.
 func (s *Store) SyncBackupTargets(ctx context.Context, st *Stack) error {
+	return s.syncBackupTargets(ctx, st, false)
+}
+
+func (s *Store) syncBackupTargets(ctx context.Context, st *Stack, retainReplicas bool) error {
 	spec, err := compose.ParseLifecycle(st.ComposeYAML, st.Name)
 	if err != nil {
 		return nil
@@ -177,7 +185,8 @@ func (s *Store) SyncBackupTargets(ctx context.Context, st *Stack) error {
 	}
 	for _, t := range existing {
 		if t.Origin == "compose" && !desired[t.Dataset+"\x00"+t.NodeID] {
-			if err := s.RemoveBackupTarget(ctx, t.StackID, t.Dataset, t.NodeID); err != nil {
+			_, stillMounted := spec.Mounts[t.Dataset]
+			if err := s.disableBackupTarget(ctx, t.StackID, t.Dataset, t.NodeID, stillMounted && !retainReplicas && t.Enabled); err != nil {
 				return err
 			}
 		}

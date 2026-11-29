@@ -35,6 +35,10 @@ components:
         requires_network:
           type: boolean
           description: The recovered stack needs a newly allocated IP address and MAC address on a physical network.
+        eligible_network_pool_ids:
+          type: array
+          description: Destination pools eligible for this recovery. Present for a published workload.
+          items: {type: string}
         datasets:
           type: array
           items:

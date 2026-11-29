@@ -134,7 +134,8 @@ func (s *Server) idempotency(next http.Handler) http.Handler {
 
 		now := time.Now().UTC()
 		payload := ""
-		if strings.Contains(r.Header.Get("Content-Type"), "json") || strings.Contains(r.Header.Get("Content-Type"), "yaml") {
+		applyCompose := r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/compose/apply")
+		if !applyCompose && (strings.Contains(r.Header.Get("Content-Type"), "json") || strings.Contains(r.Header.Get("Content-Type"), "yaml")) {
 			if bytes, err := io.ReadAll(bodyFile); err == nil {
 				payload = string(bytes)
 				_, _ = bodyFile.Seek(0, io.SeekStart)

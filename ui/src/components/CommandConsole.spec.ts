@@ -15,7 +15,7 @@ function api(overrides: Partial<FloatLabApi> = {}): FloatLabApi {
     listNodes: vi.fn().mockResolvedValue([]),
     listContainers: vi.fn().mockResolvedValue([]),
     validateCompose: vi.fn().mockResolvedValue(undefined),
-    createStack: vi.fn(), updateCompose: vi.fn(), startStack: vi.fn(), stopStack: vi.fn(),
+    createStack: vi.fn(), updateCompose: vi.fn(), applyCompose: vi.fn(), getOperation: vi.fn(), startStack: vi.fn(), stopStack: vi.fn(),
     startContainer: vi.fn(), stopContainer: vi.fn(), deleteStack: vi.fn(),
     getStackLogs: vi.fn(), getContainerLogs: vi.fn(), searchLogs: vi.fn(),
     upgradeStack: vi.fn(), createSnapshot: vi.fn(), listSnapshots: vi.fn(),
@@ -295,17 +295,27 @@ describe("CommandPalette", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await settle();
-    const editor = document.querySelector<HTMLTextAreaElement>("#palette-compose-input")!;
+    const editor = document.querySelector<HTMLTextAreaElement>("#palette-compose-input textarea")!;
+    const save = document.querySelector<HTMLButtonElement>(".palette-compose .primary")!;
+    expect(document.activeElement).toBe(editor);
+    editor.value = "services: [";
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+    expect(save.disabled).toBe(true);
+    save.click();
+    expect(fake.validateCompose).not.toHaveBeenCalled();
     editor.value = "not: valid";
     editor.dispatchEvent(new Event("input", { bubbles: true }));
-    document.querySelector<HTMLButtonElement>(".palette-compose .primary")!.click();
+    await settle();
+    expect(save.disabled).toBe(false);
+    save.click();
     await settle();
     expect(document.querySelector("[role='alertdialog']")?.textContent).toContain("Edit and try again?");
     expect(document.querySelector("[role='alertdialog']")?.textContent).toContain("invalid Compose");
     expect(document.querySelector("#palette-compose-input")).toBeNull();
     document.querySelector<HTMLButtonElement>("[role='alertdialog'] .danger")!.click();
     await settle();
-    expect(document.querySelector<HTMLTextAreaElement>("#palette-compose-input")?.value).toBe("not: valid");
+    expect(document.querySelector<HTMLTextAreaElement>("#palette-compose-input textarea")?.value).toBe("not: valid");
     expect(fake.validateCompose).toHaveBeenCalled();
     document.querySelector<HTMLButtonElement>(".palette-compose button")!.click();
     await settle();

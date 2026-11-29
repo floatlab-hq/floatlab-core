@@ -110,6 +110,8 @@ paths:
     $ref: './stacks.yaml#/paths/~1settings~1workload-upgrades'
   /stacks/{id}/start:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1start'
+  /stacks/{id}/compose/apply:
+    $ref: './stacks.yaml#/paths/~1stacks~1{id}~1compose~1apply'
   /stacks/{id}/stop:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1stop'
   /stacks/{id}/restart:

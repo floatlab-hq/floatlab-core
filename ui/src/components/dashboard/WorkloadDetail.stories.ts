@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import WorkloadDetail from './WorkloadDetail.vue'
-import { interactiveFixtureApi, stack } from '../../dashboard/live-fixtures'
+import { interactiveFixtureApi, node, stack } from '../../dashboard/live-fixtures'
 const meta: Meta<typeof WorkloadDetail> = {
   title: '2. Pattern/Workload Detail', component: WorkloadDetail,
-  args: { stack, api: interactiveFixtureApi([stack]) },
+  args: { stack, nodes: [node], api: interactiveFixtureApi([stack]) },
   parameters: { docs: { description: { component: 'App detail tabs contain live logs, metrics, Compose, inspection, validated Compose editing and image upgrade forms. Container logs and inspection open in these tabs. Cached peer views omit mutation tabs.' } } },
   argTypes: { onAction: { action: 'action' }, onCommand: { action: 'command' }, onClose: { action: 'close' } },
 }
@@ -19,5 +19,5 @@ export const Logs: StoryObj<typeof meta> = { args: { initialTab: 'logs' } }
 export const Metrics: StoryObj<typeof meta> = { args: { initialTab: 'metrics', api: { ...interactiveFixtureApi([stack]), getStackStats: async () => [{ label: 'CPU usage', unit: '%', points: [{ timestamp: 1793750400, value: 12.4 }] }, { label: 'Memory', unit: 'bytes', points: [{ timestamp: 1793750400, value: 134217728 }] }] } } }
 export const Compose: StoryObj<typeof meta> = { args: { initialTab: 'compose' } }
 export const Inspect: StoryObj<typeof meta> = { args: { initialTab: 'inspect' } }
-export const EditCompose: StoryObj<typeof meta> = { args: { initialTab: 'edit' } }
+export const EditCompose: StoryObj<typeof meta> = { args: { initialTab: 'edit', api: interactiveFixtureApi([{ ...stack, compose_file: 'name: plex\nservices:\n  web:\n    image: nginx:alpine\n    ports: ["8080:80"]\nx-fl-stack:\n  nodes:\n    lab-alpha: {type: primary}\n' }]) } }
 export const UpgradeImages: StoryObj<typeof meta> = { args: { initialTab: 'upgrade', api: interactiveFixtureApi([{ ...stack, compose_file: 'services:\n  web:\n    image: nginx:1.29.0\n  database:\n    image: postgres:18.1\n    x-fl-auto-upgrade: disabled\n' }]) } }

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { idempotencyKey, type Container, type FloatLabApi, type LogLine, type Stack, type StackMetricSeries } from '@floatlab/client'
+import { ApiError, idempotencyKey, type Container, type FloatLabApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
 import { isMap, parseDocument } from 'yaml'
+import type { Assignment } from '../../compose/placement'
+import ComposeEditor from '../ComposeEditor.vue'
 import DetailPanel from '../DetailPanel.vue'
 import UiButton from '../UiButton.vue'
 import UiDropdown from '../UiDropdown.vue'
@@ -9,13 +11,12 @@ import UiInput from '../UiInput.vue'
 import UiPlateCard from '../UiPlateCard.vue'
 import UiSelect from '../UiSelect.vue'
 import UiTabs from '../UiTabs.vue'
-import UiTextarea from '../UiTextarea.vue'
 import AppPlateActions from './AppPlateActions.vue'
+import ComposePlacement from './ComposePlacement.vue'
 import { appItem } from '../../dashboard/live'
 import type { DirectoryApp } from '../../dashboard/types'
-const props = withDefaults(defineProps<{ stack: Stack; api: FloatLabApi; app?: DirectoryApp; initialTab?: string }>(), { app: undefined, initialTab: 'containers' })
+const props = withDefaults(defineProps<{ stack: Stack; api: FloatLabApi; nodes?: Node[]; app?: DirectoryApp; initialTab?: string }>(), { nodes: () => [], app: undefined, initialTab: 'containers' })
 const emit = defineEmits<{ close: []; command: [args: string[], run?: boolean]; action: [action: string]; updated: [] }>()
-const item = computed(() => props.app ?? appItem(props.stack, []))
 const tab = ref(props.initialTab)
 const tabs = computed(() => [
   { id: 'containers', label: 'Containers' }, { id: 'logs', label: 'Logs' }, { id: 'metrics', label: 'Metrics' },
@@ -32,13 +33,28 @@ const metrics = ref<StackMetricSeries[]>([])
 const inspected = ref<Stack>()
 const compose = ref<string>()
 const draft = ref('')
+const composeValid = ref(false)
+const applyError = ref('')
+const applyProgress = ref('')
+const composeConflict = ref(false)
+const fallbackPlacement = computed<Assignment[]>(() => {
+  const name = (id: string) => props.nodes.find(node => node.id === id)?.name ?? id
+  const nodes: Assignment[] = [{ name: name(props.stack.primary_node), role: 'primary' }]
+  if (props.stack.secondary_node) nodes.push({ name: name(props.stack.secondary_node), role: 'secondary' })
+  return nodes
+})
 const range = ref('1h')
 const logContainer = ref('all')
 const inspectContainer = ref('app')
 const images = ref<Record<string, string>>({})
 const saving = ref(false)
+const item = computed(() => {
+  const app = props.app ?? appItem(props.stack, [])
+  return saving.value ? { ...app, actionPending: true } : app
+})
 const message = ref('')
 const imageWarnings = ref<string[]>([])
+const visibleImageWarnings = computed(() => [...new Set([...(props.stack.image_warnings ?? []), ...imageWarnings.value])])
 const upgradeOptions = [{ value: 'disabled', label: 'Disabled' }, { value: 'patch', label: 'Patch' }, { value: 'minor', label: 'Minor' }, { value: 'major', label: 'Major' }]
 const policyDraft = ref<Record<string, string>>({})
 const policyServices = computed(() => {
@@ -61,6 +77,8 @@ let active = true
 let containerGeneration = 0
 let tabGeneration = 0
 let timer: ReturnType<typeof setInterval> | undefined
+let applyTimer: ReturnType<typeof setTimeout> | undefined
+let applyRequest: { original: string; value: string; key: string } | undefined
 watch(() => props.initialTab, value => { tab.value = value })
 watch(() => props.stack, async () => {
   const generation = ++containerGeneration
@@ -96,29 +114,101 @@ async function loadTab() {
   finally { if (active && generation === tabGeneration) tabLoading.value = false }
 }
 watch([tab, range, logContainer], () => { void loadTab() }, { immediate: true })
-async function save(kind: 'compose' | 'images' | 'policies') {
+
+const canApply = computed(() => !saving.value && !props.stack.replica && !props.app?.actionPending && compose.value !== undefined && composeValid.value && draft.value.trim() !== '' && draft.value !== compose.value && !composeConflict.value)
+
+async function pollApply(id: string) {
+  try {
+    const result = await props.api.getOperation(id)
+    if (!active) return
+    applyError.value = ''
+    if (result.state === 'failed') {
+      saving.value = false
+      applyProgress.value = ''
+      applyError.value = result.error || 'Could not apply Compose'
+      emit('updated')
+      return
+    }
+    if (result.state === 'succeeded') {
+      applyProgress.value = 'Changes applied. Reloading Compose…'
+      const value = await props.api.getStackConfig(props.stack.id)
+      if (!active) return
+      compose.value = value
+      draft.value = value
+      policyDraft.value = {}
+      applyProgress.value = 'Compose applied.'
+      saving.value = false
+      emit('updated')
+      return
+    }
+  } catch (cause) {
+    if (active) applyError.value = cause instanceof Error ? cause.message : 'Could not read apply status'
+  }
+  if (active) applyTimer = setTimeout(() => { void pollApply(id) }, 2_000)
+}
+
+async function applyCompose() {
+  if (!canApply.value || compose.value === undefined) return
+  saving.value = true
+  applyError.value = ''
+  applyProgress.value = 'Validating Compose…'
+  imageWarnings.value = []
+  const original = compose.value
+  const value = draft.value
+  try {
+    await props.api.validateCompose({ stack_id: props.stack.id, compose_file: value, deployment: true })
+    if (!active) return
+    if (applyRequest?.value !== value || applyRequest.original !== original) applyRequest = { original, value, key: idempotencyKey() }
+    const accepted = await props.api.applyCompose(props.stack.id, value, applyRequest.key, original)
+    if (!active) return
+    applyRequest = undefined
+    imageWarnings.value = accepted.image_warnings ?? []
+    applyProgress.value = 'Applying Compose…'
+    void pollApply(accepted.operation_id)
+  } catch (cause) {
+    if (!active) return
+    if (!(cause instanceof ApiError) || cause.status !== 0) applyRequest = undefined
+    composeConflict.value = cause instanceof ApiError && cause.code === 'compose_changed'
+    saving.value = false
+    applyProgress.value = ''
+    applyError.value = cause instanceof Error ? cause.message : 'Could not apply Compose'
+  }
+}
+
+async function reloadSavedCompose() {
+  if (saving.value) return
+  saving.value = true
+  try {
+    const saved = await props.api.getStackConfig(props.stack.id)
+    if (!active) return
+    compose.value = saved
+    composeConflict.value = false
+    applyError.value = ''
+    applyProgress.value = 'Saved Compose reloaded. Review it before applying your draft.'
+  } catch (cause) {
+    if (active) applyError.value = cause instanceof Error ? cause.message : 'Could not load saved Compose'
+  } finally { if (active) saving.value = false }
+}
+
+async function save(kind: 'images' | 'policies') {
   if (saving.value || props.stack.replica) return
-  if (kind === 'compose' && (!draft.value.trim() || draft.value === compose.value)) return
   if (kind === 'images' && !Object.keys(imageChanges.value).length) return
   if (kind === 'policies' && !policyChanges.value.length) return
   saving.value = true; tabError.value = ''; message.value = ''
   try {
-    if (kind !== 'images') {
+    if (kind === 'policies') {
       const original = compose.value
-      let value = draft.value
-      if (kind === 'policies') {
-        const document = parseDocument(original ?? '')
-        for (const service of policyChanges.value) document.setIn(['services', service.name, 'x-fl-auto-upgrade'], policyDraft.value[service.name])
-        value = document.toString()
-      }
+      const document = parseDocument(original ?? '')
+      for (const service of policyChanges.value) document.setIn(['services', service.name, 'x-fl-auto-upgrade'], policyDraft.value[service.name])
+      const value = document.toString()
       await props.api.validateCompose({ stack_id: props.stack.id, compose_file: value })
       const saved = await props.api.updateCompose(props.stack.id, value, idempotencyKey(), original)
       if (active) {
         compose.value = saved.compose_file
         imageWarnings.value = saved.image_warnings ?? []
-        if (kind === 'compose' || draft.value === original) draft.value = saved.compose_file
+        if (draft.value === original) draft.value = saved.compose_file
         policyDraft.value = {}
-        message.value = kind === 'policies' ? 'Upgrade settings saved.' : 'Compose saved.'
+        message.value = 'Upgrade settings saved.'
       }
     } else {
       await props.api.upgradeStack(props.stack.id, imageChanges.value, idempotencyKey())
@@ -138,7 +228,7 @@ function appAction(action: string) {
   else emit('action', action)
 }
 onMounted(() => { timer = setInterval(() => { if (document.visibilityState === 'visible' && ['logs', 'metrics'].includes(tab.value) && !tabLoading.value) void loadTab() }, 5_000) })
-onBeforeUnmount(() => { active = false; clearInterval(timer); containerGeneration++; tabGeneration++ })
+onBeforeUnmount(() => { active = false; clearInterval(timer); clearTimeout(applyTimer); containerGeneration++; tabGeneration++ })
 const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Starting', paused: 'Paused', error: 'Error' }
 </script>
 <template>
@@ -149,8 +239,8 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
     <UiTabs v-model="tab" :tabs="tabs" label="App detail">
       <p v-if="tabError" role="alert">{{ tabError }} <UiButton v-if="!['edit', 'upgrade'].includes(tab)" variant="plain" @click="loadTab">Retry</UiButton></p>
       <p v-if="message" role="status">{{ message }}</p>
-      <ul v-if="imageWarnings.length && ['edit', 'upgrade'].includes(tab)" aria-label="Image resolution warnings">
-        <li v-for="warning in imageWarnings" :key="warning">{{ warning }}</li>
+      <ul v-if="visibleImageWarnings.length && ['edit', 'upgrade'].includes(tab)" aria-label="Image resolution warnings">
+        <li v-for="warning in visibleImageWarnings" :key="warning">{{ warning }}</li>
       </ul>
       <template v-if="tab === 'containers'">
         <p v-if="error" role="alert">{{ error }}</p>
@@ -164,7 +254,7 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
             <UiButton variant="surface" @click="showContainer(container.id, 'inspect')">Inspect</UiButton>
             <template v-if="!stack.replica">
               <UiDropdown :label="`${container.name} state`" :heading="container.service ?? container.name" :summary="container.status" :items="[{ id: 'start', label: 'Start container', disabled: ['running', 'starting', 'paused'].includes(container.status) }, { id: 'stop', label: 'Stop container', disabled: !['running', 'starting', 'paused'].includes(container.status) }]" @select="name => emit('command', [name, stack.id, container.id])">
-                <template #trigger="{ toggle, open, controls }"><UiPlateCard :label="containerLabels[container.status]" :busy="container.status === 'starting'" :tone="container.status === 'error' ? 'error' : 'default'" :active="container.status === 'running'" :disabled="app?.actionPending" :aria-label="`${container.name} state actions`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
+                <template #trigger="{ toggle, open, controls }"><UiPlateCard :label="containerLabels[container.status]" :busy="container.status === 'starting'" :tone="container.status === 'error' ? 'error' : 'default'" :active="container.status === 'running'" :disabled="item.actionPending" :aria-label="`${container.name} state actions`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
               </UiDropdown>
               <UiButton variant="surface" @click="emit('command', ['exec', stack.id, container.id, '--'], false)">Run command…</UiButton>
             </template>
@@ -189,11 +279,19 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
         <UiSelect v-model="inspectContainer" :options="[{ value: 'app', label: 'App' }, ...containerOptions.slice(1)]" aria-label="Inspect target" />
         <pre v-if="inspectValue">{{ JSON.stringify(inspectValue, null, 2) }}</pre><p v-else-if="!tabError">Loading inspection…</p>
       </template>
-      <form v-else-if="tab === 'edit' && !stack.replica" @submit.prevent="save('compose')">
-        <label for="app-compose-editor">Compose configuration</label><UiTextarea id="app-compose-editor" v-model="draft" aria-label="Compose configuration" spellcheck="false" :disabled="saving || compose === undefined" />
-        <p>Validate and save the app's Compose configuration.</p><UiButton variant="surface" type="submit" :disabled="saving || compose === undefined || !draft.trim() || draft === compose">{{ saving ? 'Saving…' : 'Save Compose' }}</UiButton>
+      <section v-else-if="tab === 'edit' && !stack.replica" class="compose-edit" aria-label="Compose configuration">
+        <div class="compose-layout">
+          <ComposeEditor id="app-compose-editor" v-model="draft" :disabled="saving || compose === undefined" @validity="composeValid = $event" @keydown.esc.stop />
+          <ComposePlacement :model-value="compose ?? ''" :nodes="nodes" :fallback="fallbackPlacement" read-only />
+        </div>
+        <p v-if="applyError" role="alert">{{ applyError }}</p>
+        <p v-if="applyProgress" role="status">{{ applyProgress }}</p>
+        <div class="workload-actions">
+          <UiButton variant="surface" :disabled="!canApply" @click="applyCompose">Save &amp; Apply</UiButton>
+          <UiButton v-if="composeConflict" variant="plain" :disabled="saving" @click="reloadSavedCompose">Reload saved Compose</UiButton>
+        </div>
         <UiButton v-if="compose === undefined && !tabLoading" variant="plain" @click="loadTab">Retry loading Compose</UiButton>
-      </form>
+      </section>
       <template v-else-if="tab === 'upgrade' && !stack.replica">
         <form aria-label="Manual image upgrade" @submit.prevent="save('images')">
           <p>Set replacement images for the services you want to upgrade.</p><p v-if="error" role="alert">{{ error }}</p><p v-else-if="!services.length">{{ loading ? 'Loading images…' : 'No container images available' }}</p>
@@ -228,8 +326,9 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
 pre { max-height: 480px; overflow: auto; padding: 12px; background: var(--surface-canvas); font-size: var(--text-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 .metric-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
 dd { margin: 0; }
-form { display: grid; gap: 12px; }
-form .ui-textarea { min-height: 320px; width: 100%; }
+form, .compose-edit { display: grid; gap: 12px; }
+.compose-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 26%); align-items: start; gap: 12px; }
+@media (max-width: 780px) { .compose-layout { grid-template-columns: minmax(0, 1fr); } }
 .image-field { display: grid; gap: 6px; }
 .upgrade-policy { margin-top: 24px; }
 p { overflow-wrap: anywhere; }

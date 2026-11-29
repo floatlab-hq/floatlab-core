@@ -130,20 +130,29 @@ func StackService(ctx context.Context, db *rqlite.Client, stackID string) (hostn
 	return hostnetwork.Service{StackID: stackID, PoolID: poolID, Address: fmt.Sprintf("%s/%d", ip, prefix.Bits())}, true, nil
 }
 func CheckStackDestination(ctx context.Context, db *rqlite.Client, hosts *hostclient.Pool, stackID, node string) error {
+	_, err := CheckStackNetworkPool(ctx, db, hosts, stackID, node, "")
+	return err
+}
+
+// CheckStackNetworkPool validates an existing allocation for a proposed Compose network pool.
+func CheckStackNetworkPool(ctx context.Context, db *rqlite.Client, hosts *hostclient.Pool, stackID, node, requested string) (bool, error) {
 	service, ok, err := StackService(ctx, db, stackID)
 	if err != nil || !ok {
-		return err
+		return false, err
 	}
 	pools, err := ListPools(ctx, db)
 	if err != nil {
-		return err
+		return true, err
 	}
 	for _, pool := range pools {
 		if pool.ID == service.PoolID {
-			return Eligible(ctx, hosts, pool, node)
+			if requested != "" && requested != pool.Name {
+				return true, fmt.Errorf("changing the network pool of a published stack requires a placement move")
+			}
+			return true, Eligible(ctx, hosts, pool, node)
 		}
 	}
-	return fmt.Errorf("ipam: allocation pool missing")
+	return true, fmt.Errorf("ipam: allocation pool missing")
 }
 
 // RestoreNodeServices uses cluster allocation ownership after reboot. A host must

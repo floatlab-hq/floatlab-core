@@ -274,6 +274,15 @@ func (s *Store) listStackCatalog(ctx context.Context, filter string) ([]*Stack, 
 }
 
 func (s *Store) UpdateStackCompose(ctx context.Context, id, composeYAML string) error {
+	return s.updateStackCompose(ctx, id, composeYAML, nil)
+}
+
+// UpdateAppliedStackCompose publishes an apply or rollback, retaining superseded replicas.
+func (s *Store) UpdateAppliedStackCompose(ctx context.Context, id, source, expected string) error {
+	return s.updateStackCompose(ctx, id, source, &expected)
+}
+
+func (s *Store) updateStackCompose(ctx context.Context, id, composeYAML string, expected *string) error {
 	if s.readCompose != nil && !s.ProjectComposeEnabled() {
 		return errors.New("config: project Compose is read-only")
 	}
@@ -283,9 +292,18 @@ func (s *Store) UpdateStackCompose(ctx context.Context, id, composeYAML string) 
 	if err != nil {
 		return err
 	}
+	if expected != nil {
+		current, err := s.readStackCompose(ctx, stack)
+		if err != nil {
+			return err
+		}
+		if current != *expected && current != composeYAML {
+			return errors.New("config: saved Compose changed during apply")
+		}
+	}
 	stack.ComposeYAML = composeYAML
 	if stack.ComposeFile {
-		return s.publishStackCompose(ctx, stack, true)
+		return s.publishStackCompose(ctx, stack, true, expected != nil)
 	}
 	if err := s.db.Execute(ctx, []rqlite.Statement{{
 		SQL:    `UPDATE stacks SET compose_yaml=?, updated_at=? WHERE id=?`,
@@ -293,7 +311,7 @@ func (s *Store) UpdateStackCompose(ctx context.Context, id, composeYAML string) 
 	}}); err != nil {
 		return fmt.Errorf("config: update stack compose: %w", err)
 	}
-	return s.stackComposeUpdated(ctx, id)
+	return s.stackComposeUpdated(ctx, id, expected != nil)
 }
 
 func (s *Store) UpdateStackComposeAndSecondary(ctx context.Context, id, source, secondary string) error {
@@ -326,15 +344,15 @@ func (s *Store) UpdateStackComposeAndSecondary(ctx context.Context, id, source, 
 		return fmt.Errorf("config: stack secondary assignment changed")
 	}
 	if stack.ComposeFile {
-		return s.publishStackCompose(ctx, stack, true)
+		return s.publishStackCompose(ctx, stack, true, false)
 	}
-	return s.stackComposeUpdated(ctx, id)
+	return s.stackComposeUpdated(ctx, id, false)
 }
 
-func (s *Store) stackComposeUpdated(ctx context.Context, id string) error {
+func (s *Store) stackComposeUpdated(ctx context.Context, id string, retainReplicas bool) error {
 	if st, err := s.GetStack(ctx, id); err != nil {
 		return err
-	} else if err = s.SyncBackupTargets(ctx, st); err != nil {
+	} else if err = s.syncBackupTargets(ctx, st, retainReplicas); err != nil {
 		return err
 	}
 	s.notify(ChangeEvent{Entity: "stack", Action: "update", ID: id})

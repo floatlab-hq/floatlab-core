@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/floatlab/floatlab-core/internal/ipam"
 	"github.com/floatlab/floatlab-core/internal/worker"
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/config"
@@ -89,6 +90,7 @@ func registerStackRoutes(r chi.Router, s *Server) {
 		r.Post("/stacks", s.handleCreateStack)
 		r.Get("/stacks/{id}", s.handleGetStack)
 		r.Put("/stacks/{id}/compose", s.handleUpdateStackCompose)
+		r.Post("/stacks/{id}/compose/apply", s.handleApplyStackCompose)
 		r.Post("/stacks/{id}/start", s.handleStartStack)
 		r.Post("/stacks/{id}/stop", s.handleStopStack)
 		r.Post("/stacks/{id}/move", s.handleStackMove)
@@ -167,6 +169,7 @@ type createStackRequest struct {
 	PrimaryNodeID *string `json:"primary_node,omitempty"`
 	BackupNodeID  *string `json:"secondary_node,omitempty"`
 	ComposeFile   string  `json:"compose_file"`
+	Deployment    bool    `json:"deployment,omitempty"`
 	FailoverMode  *string `json:"failover_mode,omitempty"`
 	AutoTrigger   *string `json:"auto_trigger_after,omitempty"`
 }
@@ -175,6 +178,7 @@ type validateStackRequest struct {
 	Name        string `json:"name"`
 	ComposeFile string `json:"compose_file"`
 	StackID     string `json:"stack_id"`
+	Deployment  bool   `json:"deployment,omitempty"`
 }
 
 func validateCompose(source, name string) (string, *compose.LifecycleSpec, error) {
@@ -190,6 +194,42 @@ func validateCompose(source, name string) (string, *compose.LifecycleSpec, error
 		return "", nil, errors.New("compose: x-fl-stack.nodes requires one primary")
 	}
 	return canonical, spec, nil
+}
+
+func validateComposeDeployment(source, name string) (string, *compose.LifecycleSpec, error) {
+	if err := compose.ValidateSingleFile(source); err != nil {
+		return "", nil, err
+	}
+	canonical, spec, err := validateCompose(source, name)
+	if err == nil {
+		err = spec.ValidateDeployment()
+	}
+	return canonical, spec, err
+}
+
+func (s *Server) checkComposeNetwork(ctx context.Context, id, node string, spec *compose.LifecycleSpec) error {
+	if !spec.HasPorts {
+		return nil
+	}
+	if id != "" {
+		reserved, err := ipam.CheckStackNetworkPool(ctx, s.db, s.hosts, id, node, spec.NetworkPool)
+		if reserved || err != nil {
+			return err
+		}
+	}
+	status, err := ipam.HostStatus(ctx, s.hosts, node)
+	if err != nil {
+		return err
+	}
+	pools, err := ipam.ListPools(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	pool, err := ipam.SelectPool(pools, spec.NetworkPool, status.Config.DefaultPoolID, node)
+	if err != nil {
+		return err
+	}
+	return ipam.Eligible(ctx, s.hosts, *pool, node)
 }
 
 func (s *Server) composePlacement(ctx context.Context, extension compose.StackExtension) (primary, secondary string, err error) {
@@ -217,6 +257,28 @@ func checkStackNodeUpdate(stack *config.Stack, primary, secondary string) error 
 	return nil
 }
 
+func (s *Server) checkComposeNodeUpdate(ctx context.Context, stack *config.Stack, spec *compose.LifecycleSpec) (string, string, error) {
+	primary, secondary, err := s.composePlacement(ctx, spec.Extension)
+	if err != nil {
+		return "", "", err
+	}
+	if err := checkStackNodeUpdate(stack, primary, secondary); err != nil {
+		return "", "", err
+	}
+	source, err := s.store.ReadStackCompose(ctx, stack.ID)
+	if err != nil {
+		return "", "", err
+	}
+	_, policy, err := compose.ReadStackExtension(source)
+	if err == nil {
+		previous := policy.NodeNames("secondary")
+		if len(previous) != 0 && !slices.Equal(previous, spec.Extension.NodeNames("secondary")) {
+			return "", "", errors.New("compose updates cannot change established secondary assignments or priorities")
+		}
+	}
+	return primary, secondary, nil
+}
+
 func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 	var req validateStackRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -227,6 +289,10 @@ func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, http.StatusBadRequest, "compose_validation", "compose_file is required")
 		return
 	}
+	validate := validateCompose
+	if req.Deployment {
+		validate = validateComposeDeployment
+	}
 	if req.StackID != "" {
 		st, err := s.store.CatalogStack(r.Context(), req.StackID)
 		if err != nil {
@@ -234,14 +300,14 @@ func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Name = st.Name
-		_, spec, err := validateCompose(req.ComposeFile, req.Name)
+		_, spec, err := validate(req.ComposeFile, req.Name)
 		if err != nil {
 			writeComposeValidationError(w, err)
 			return
 		}
-		primary, secondary, err := s.composePlacement(r.Context(), spec.Extension)
-		if err == nil {
-			err = checkStackNodeUpdate(st, primary, secondary)
+		primary, _, err := s.checkComposeNodeUpdate(r.Context(), st, spec)
+		if err == nil && req.Deployment {
+			err = s.checkComposeNetwork(r.Context(), st.ID, primary, spec)
 		}
 		if err != nil {
 			writeComposeValidationError(w, err)
@@ -259,9 +325,13 @@ func (s *Server) handleValidateStack(w http.ResponseWriter, r *http.Request) {
 		writeComposeValidationError(w, err)
 		return
 	}
-	_, spec, err := validateCompose(req.ComposeFile, name)
+	_, spec, err := validate(req.ComposeFile, name)
 	if err == nil {
-		_, _, err = s.composePlacement(r.Context(), spec.Extension)
+		var primary string
+		primary, _, err = s.composePlacement(r.Context(), spec.Extension)
+		if err == nil && req.Deployment {
+			err = s.checkComposeNetwork(r.Context(), "", primary, spec)
+		}
 	}
 	if err != nil {
 		writeComposeValidationError(w, err)
@@ -289,7 +359,11 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		writeComposeValidationError(w, err)
 		return
 	}
-	canonical, spec, err := validateCompose(req.ComposeFile, name)
+	validate := validateCompose
+	if req.Deployment {
+		validate = validateComposeDeployment
+	}
+	canonical, spec, err := validate(req.ComposeFile, name)
 	if err != nil {
 		writeComposeValidationError(w, err)
 		return
@@ -302,6 +376,12 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	if s.cfg != nil && s.cfg.LocalNodeID != "" && primary != s.cfg.LocalNodeID {
 		writeErrorCode(w, 409, "workload_owner_mismatch", "create this stack through its owner node")
 		return
+	}
+	if req.Deployment {
+		if err := s.checkComposeNetwork(r.Context(), "", primary, spec); err != nil {
+			writeComposeValidationError(w, err)
+			return
+		}
 	}
 	if req.PrimaryNodeID != nil && primary != *req.PrimaryNodeID {
 		writeError(w, http.StatusBadRequest, "compose node assignments must match the request")
@@ -383,10 +463,7 @@ func (s *Server) handleUpdateStackCompose(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var body struct {
-		ComposeFile         string  `json:"compose_file"`
-		ExpectedComposeFile *string `json:"expected_compose_file,omitempty"`
-	}
+	var body updateStackComposeRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
@@ -395,9 +472,16 @@ func (s *Server) handleUpdateStackCompose(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "compose_file is required")
 		return
 	}
-	if body.ExpectedComposeFile != nil && *body.ExpectedComposeFile != st.ComposeYAML {
-		writeErrorCode(w, http.StatusConflict, "compose_changed", "the saved Compose configuration changed; reload it before saving")
-		return
+	if body.ExpectedComposeFile != nil {
+		current, err := s.store.ReadStackCompose(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		if *body.ExpectedComposeFile != current {
+			writeErrorCode(w, http.StatusConflict, "compose_changed", "the saved Compose configuration changed; reload it before saving")
+			return
+		}
 	}
 
 	canonical, spec, err := validateCompose(body.ComposeFile, st.Name)
@@ -405,10 +489,7 @@ func (s *Server) handleUpdateStackCompose(w http.ResponseWriter, r *http.Request
 		writeComposeValidationError(w, err)
 		return
 	}
-	primary, secondary, err := s.composePlacement(r.Context(), spec.Extension)
-	if err == nil {
-		err = checkStackNodeUpdate(st, primary, secondary)
-	}
+	_, secondary, err := s.checkComposeNodeUpdate(r.Context(), st, spec)
 	if err != nil {
 		writeComposeValidationError(w, err)
 		return
@@ -458,9 +539,16 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength == 0 {
-		if _, err := s.store.GetStack(r.Context(), id); err != nil {
+		saved, err := s.store.GetStack(r.Context(), id)
+		if err != nil {
 			writeError(w, http.StatusConflict, err.Error())
 			return
+		}
+		if s.store.ProjectComposeEnabled() {
+			if err := s.preflightSavedCompose(r.Context(), saved); err != nil {
+				writeComposeValidationError(w, err)
+				return
+			}
 		}
 	}
 	if r.ContentLength != 0 {
@@ -501,10 +589,7 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 		}
 		secondary := st.BackupNodeID
 		if len(spec.Extension.Nodes) > 0 {
-			primary, configuredSecondary, err := s.composePlacement(r.Context(), spec.Extension)
-			if err == nil {
-				err = checkStackNodeUpdate(st, primary, configuredSecondary)
-			}
+			_, configuredSecondary, err := s.checkComposeNodeUpdate(r.Context(), st, spec)
 			if err != nil {
 				writeComposeValidationError(w, err)
 				return
@@ -579,6 +664,33 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 		response["image_warnings"] = strings.Join(warnings, "\n")
 	}
 	writeJSON(w, http.StatusAccepted, response)
+}
+
+func (s *Server) preflightSavedCompose(ctx context.Context, stack *config.Stack) error {
+	spec, err := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
+	if err != nil {
+		return err
+	}
+	if err := spec.ValidateDeployment(); err != nil {
+		return err
+	}
+	address := ""
+	if spec.HasPorts {
+		service, ok, err := ipam.StackService(ctx, s.db, stack.ID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("compose: published ports require an allocated stack IP")
+		}
+		address, _, _ = strings.Cut(service.Address, "/")
+	}
+	runtime, err := compose.RuntimeYAML(stack.ComposeYAML, stack.Name, address)
+	if err != nil {
+		return err
+	}
+	_, err = s.hosts.Execute(ctx, stack.PrimaryNodeID, "compose.validate", ipc.ComposeUpPayload{StackID: stack.ID, DatasetPath: stack.ZFSDataset, ComposeFile: runtime})
+	return err
 }
 
 func (s *Server) handleCreateAndStartStack(w http.ResponseWriter, r *http.Request, requestedName, requestedNode string) {

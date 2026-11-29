@@ -43,6 +43,7 @@ type replicaFailoverPreview struct {
 	SnapshotAt        time.Time                      `json:"snapshot_at"`
 	PotentialDataLoss int64                          `json:"potential_data_loss_seconds"`
 	RequiresNetwork   bool                           `json:"requires_network"`
+	EligiblePools     *[]string                      `json:"eligible_network_pool_ids,omitempty"`
 	Datasets          []worker.BackupRestoreSnapshot `json:"datasets"`
 	stack             *config.Stack
 	ownerGeneration   int64
@@ -98,6 +99,20 @@ func (s *Server) handleFailoverPreview(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, 409, err.Error())
 		return
+	}
+	if preview.RequiresNetwork {
+		pools, err := ipam.ListPools(r.Context(), s.db)
+		if err != nil {
+			writeError(w, 503, err.Error())
+			return
+		}
+		eligible := []string{}
+		for _, pool := range pools {
+			if ipam.Member(pool, preview.DestinationNodeID) && validateFailoverPool(pool, preview) == nil && ipam.Eligible(r.Context(), s.hosts, pool, preview.DestinationNodeID) == nil {
+				eligible = append(eligible, pool.ID)
+			}
+		}
+		preview.EligiblePools = &eligible
 	}
 	writeJSON(w, 200, preview)
 }
@@ -180,8 +195,14 @@ func (s *Server) handleReplicaFailover(w http.ResponseWriter, r *http.Request, i
 			writeError(w, 400, "a takeover retains the original stack name")
 			return
 		}
-		stack.BackupNodeID = ""
 		stack.ComposeYAML, err = compose.MoveSource(stack.ComposeYAML, destination.Name, "", pool)
+		if err == nil {
+			var policy compose.StackExtension
+			_, policy, err = compose.ReadStackExtension(stack.ComposeYAML)
+			if err == nil {
+				_, stack.BackupNodeID, err = s.composePlacement(ctx, policy)
+			}
+		}
 		if err != nil {
 			writeError(w, 409, err.Error())
 			return
@@ -229,18 +250,22 @@ func (s *Server) failoverNetworkPool(ctx context.Context, requested string, prev
 	if err != nil {
 		return "", err
 	}
-	if ipam.Member(*pool, preview.SourceNodeID) || len(pool.NodeIDs) != 1 {
-		return "", fmt.Errorf("failover requires a pool owned exclusively by the destination")
+	return name, validateFailoverPool(*pool, preview)
+}
+
+func validateFailoverPool(pool ipam.Pool, preview replicaFailoverPreview) error {
+	if ipam.Member(pool, preview.SourceNodeID) || len(pool.NodeIDs) != 1 {
+		return fmt.Errorf("failover requires a pool owned exclusively by the destination")
 	}
 	old, err := netip.ParseAddr(preview.sourceAddress)
 	if err == nil {
 		start, _ := netip.ParseAddr(pool.StartIP)
 		end, _ := netip.ParseAddr(pool.EndIP)
 		if old.Compare(start) >= 0 && old.Compare(end) <= 0 {
-			return "", fmt.Errorf("the destination pool contains the original stack IP")
+			return fmt.Errorf("the destination pool contains the original stack IP")
 		}
 	}
-	return name, nil
+	return ipam.ValidatePool(pool)
 }
 
 func (s *Server) previewReplicaFailover(ctx context.Context, id string) (replicaFailoverPreview, error) {
@@ -266,6 +291,10 @@ func (s *Server) previewReplicaFailover(ctx context.Context, id string) (replica
 	if active > 2 {
 		preview.Mode = "takeover"
 	}
+	local, err := s.store.GetNode(ctx, s.cfg.LocalNodeID)
+	if err != nil {
+		return preview, err
+	}
 	var sourceGuard bool
 	var generation int64
 	err = s.eachReplica(ctx, func(db *rqlite.Client, identity rqlite.LocalIdentity, _ time.Time) error {
@@ -273,7 +302,7 @@ func (s *Server) previewReplicaFailover(ctx context.Context, id string) (replica
 		if err != nil {
 			return nil
 		}
-		if stack.PrimaryNodeID != identity.NodeID || stack.BackupNodeID != s.cfg.LocalNodeID {
+		if stack.PrimaryNodeID != identity.NodeID || !nominatedSecondary(stack, local) {
 			return nil
 		}
 		if _, ok := s.peerWorkloads.lookup(identity.NodeID); !ok {
@@ -370,6 +399,17 @@ func (s *Server) previewReplicaFailover(ctx context.Context, id string) (replica
 	}
 	preview.RecoveryPoint = fmt.Sprintf("%x", sha256.Sum256(bound))
 	return preview, nil
+}
+
+func nominatedSecondary(stack *config.Stack, node *config.Node) bool {
+	_, policy, err := compose.ReadStackExtension(stack.ComposeYAML)
+	if err != nil {
+		return false
+	}
+	if len(policy.Nodes) == 0 {
+		return stack.BackupNodeID == node.ID
+	}
+	return policy.Nodes[node.Name].Type == "secondary"
 }
 
 func (s *Server) replicaRecoveryPoints(ctx context.Context, source string, spec *compose.LifecycleSpec) (map[string]map[string]string, error) {

@@ -46,7 +46,7 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 		return s
 	}
 	owner := makeServer("node-b")
-	if err := owner.store.CreateNode(t.Context(), &config.Node{ID: "node-b", Name: "node-b"}); err != nil {
+	if err := owner.store.CreateNode(t.Context(), &config.Node{ID: "node-b", Name: "lab-backend"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := owner.SetWorkloadPeers(t.TempDir(), &http.Client{}, func(string) (string, bool) { return "", false }); err != nil {
@@ -80,7 +80,7 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 		t.Fatalf("unexpected stack: %+v %v", stack, err)
 	}
 	parsed, err := compose.ParseAndValidate(t.Context(), stack.ComposeYAML, stack.Name)
-	if err != nil || parsed.Extension.PrimaryNode != "node-b" {
+	if err != nil || parsed.Extension.NodeName("primary") != "lab-backend" {
 		t.Fatalf("invalid placement: %+v %v", parsed, err)
 	}
 	op, err := owner.ops.ActiveForStack(t.Context(), id)

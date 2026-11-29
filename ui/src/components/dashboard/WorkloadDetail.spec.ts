@@ -1,18 +1,22 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import type { FloatLabApi } from '@floatlab/client'
+import { ApiError, type FloatLabApi } from '@floatlab/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { interactiveFixtureApi, stack } from '../../dashboard/live-fixtures'
+import { interactiveFixtureApi, node, stack } from '../../dashboard/live-fixtures'
 import AppPlateActions from './AppPlateActions.vue'
 import WorkloadDetail from './WorkloadDetail.vue'
+vi.mock('../ComposeEditor.vue', () => ({ default: {
+  props: ['modelValue', 'disabled'], emits: ['update:modelValue', 'validity'],
+  template: '<textarea :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value); $emit(\'validity\', true)" />',
+} }))
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Workload detail', () => {
   it('shows related data and settings in tabs without routing to the command palette', async () => {
     const api: FloatLabApi = interactiveFixtureApi([stack])
     const config = vi.spyOn(api, 'getStackConfig'), getStack = vi.spyOn(api, 'getStack')
-    const validate = vi.spyOn(api, 'validateCompose'), update = vi.spyOn(api, 'updateCompose'), upgrade = vi.spyOn(api, 'upgradeStack')
+    const validate = vi.spyOn(api, 'validateCompose'), apply = vi.spyOn(api, 'applyCompose'), upgrade = vi.spyOn(api, 'upgradeStack')
     const stats = vi.spyOn(api, 'getStackStats').mockResolvedValue([{ label: 'CPU', unit: '%', points: [{ timestamp: 1, value: 25 }] }])
-    const wrapper = mount(WorkloadDetail, { props: { stack, api } })
+    const wrapper = mount(WorkloadDetail, { props: { stack, api, nodes: [node] } })
     await flushPromises()
     expect(wrapper.findAll('.workload-plates .plate-card')).toHaveLength(3)
     const select = async (label: string) => { await wrapper.findAll('[role="tab"]').find(tab => tab.text() === label)!.trigger('click'); await flushPromises() }
@@ -31,10 +35,13 @@ describe('Workload detail', () => {
     expect(getStack).toHaveBeenCalledWith(stack.id)
     expect(wrapper.get('pre').text()).toContain(stack.id)
     await select('Edit Compose')
+    expect(wrapper.get('[aria-label="Node placement"]').text()).toContain(node.name)
+    expect(wrapper.get('[aria-label="Node placement"]').find('input').exists()).toBe(false)
     await wrapper.get('textarea').setValue('services:\n  web:\n    image: nginx:stable')
-    await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(validate).toHaveBeenCalledWith({ stack_id: stack.id, compose_file: 'services:\n  web:\n    image: nginx:stable' })
-    expect(update).toHaveBeenCalledWith(stack.id, expect.stringContaining('nginx:stable'), expect.any(String), stack.compose_file)
+    await wrapper.findAll('button').find(button => button.text() === 'Save & Apply')!.trigger('click'); await flushPromises()
+    expect(validate).toHaveBeenCalledWith({ stack_id: stack.id, compose_file: 'services:\n  web:\n    image: nginx:stable', deployment: true })
+    expect(apply).toHaveBeenCalledWith(stack.id, expect.stringContaining('nginx:stable'), expect.any(String), stack.compose_file)
+    expect(wrapper.get('[role="tabpanel"]').text()).toContain('Compose applied.')
     await select('Upgrade images')
     await wrapper.get('[aria-label="Image for web"]').setValue('nginx:latest')
     await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -65,16 +72,16 @@ describe('Workload detail', () => {
     expect(wrapper.emitted('command')).toEqual([[['exec', stack.id, 'container-1', '--'], false]])
   })
   it('preserves unsaved Compose across tabs and dashboard refreshes and surfaces validation errors', async () => {
-    const api = interactiveFixtureApi([stack]), update = vi.spyOn(api, 'updateCompose')
+    const api = interactiveFixtureApi([stack]), apply = vi.spyOn(api, 'applyCompose')
     vi.spyOn(api, 'validateCompose').mockRejectedValue(new Error('Invalid Compose'))
     const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: 'edit' } })
     await flushPromises()
     await wrapper.get('textarea').setValue('unsaved draft')
     await wrapper.setProps({ stack: { ...stack } }); await flushPromises()
     expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('unsaved draft')
-    await wrapper.get('form').trigger('submit'); await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Save & Apply')!.trigger('click'); await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Invalid Compose')
-    expect(update).not.toHaveBeenCalled()
+    expect(apply).not.toHaveBeenCalled()
     await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Compose')!.trigger('click')
     await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Edit Compose')!.trigger('click'); await flushPromises()
     expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('unsaved draft')
@@ -109,21 +116,90 @@ describe('Workload detail', () => {
   it('retries loading Compose and prevents unchanged or duplicate saves', async () => {
     const api = interactiveFixtureApi([stack])
     vi.spyOn(api, 'getStackConfig').mockRejectedValueOnce(new Error('Config offline'))
-    const update = vi.spyOn(api, 'updateCompose')
+    const apply = vi.spyOn(api, 'applyCompose')
     let finish!: () => void
     vi.spyOn(api, 'validateCompose').mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
     const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: 'edit' } })
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('Config offline')
     await wrapper.findAll('button').find(button => button.text() === 'Retry loading Compose')!.trigger('click'); await flushPromises()
-    await wrapper.get('form').trigger('submit')
-    expect(update).not.toHaveBeenCalled()
+    const applyButton = wrapper.findAll('button').find(button => button.text() === 'Save & Apply')!
+    await applyButton.trigger('click')
+    expect(apply).not.toHaveBeenCalled()
     await wrapper.get('textarea').setValue('services: { web: { image: nginx } }')
-    await wrapper.get('form').trigger('submit')
-    await wrapper.get('form').trigger('submit')
+    await applyButton.trigger('click')
+    await applyButton.trigger('click')
     expect(api.validateCompose).toHaveBeenCalledOnce()
     finish(); await flushPromises()
-    expect(update).toHaveBeenCalledOnce()
+    expect(apply).toHaveBeenCalledOnce()
+  })
+  it('polls Save & Apply and retains the attempted YAML after the server rolls back', async () => {
+    vi.useFakeTimers()
+    const api = interactiveFixtureApi([stack])
+    const apply = vi.spyOn(api, 'applyCompose').mockResolvedValue({ operation_id: 'op', stack_id: stack.id, status: 'pending' })
+    const operation = { operation_id: 'op', stack_id: stack.id, actor: 'operator', action: 'compose-apply', checkpoint: '', created_at: node.created_at, updated_at: node.updated_at }
+    const get = vi.spyOn(api, 'getOperation').mockResolvedValueOnce({ ...operation, state: 'running' }).mockResolvedValueOnce({ ...operation, state: 'failed', error: 'Health check failed. Previous Compose restored.' })
+    const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: 'edit' } })
+    await flushPromises()
+    const draft = 'services: {web: {image: nginx:latest}}'
+    await wrapper.get('textarea').setValue(draft)
+    const button = wrapper.findAll('button').find(control => control.text() === 'Save & Apply')!
+    await button.trigger('click'); await flushPromises()
+    expect(apply).toHaveBeenCalledOnce()
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(get).toHaveBeenCalledWith('op')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Previous Compose restored')
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe(draft)
+    expect(button.attributes('disabled')).toBeUndefined()
+  })
+  it('retries an unavailable apply status and reloads canonical Compose on success', async () => {
+    vi.useFakeTimers()
+    const configured = { ...stack, image_warnings: ['Existing image has no digest'] }
+    const api = interactiveFixtureApi([configured])
+    const apply = vi.spyOn(api, 'applyCompose').mockResolvedValue({ operation_id: 'op', stack_id: stack.id, status: 'pending', image_warnings: ['Registry could not resolve web'] })
+    const operation = { operation_id: 'op', stack_id: stack.id, actor: 'operator', action: 'compose-apply', checkpoint: '', created_at: node.created_at, updated_at: node.updated_at }
+    const get = vi.spyOn(api, 'getOperation').mockRejectedValueOnce(new ApiError('Status unavailable', 503)).mockResolvedValueOnce({ ...operation, state: 'succeeded' })
+    const canonical = 'name: plex\nservices:\n  web:\n    image: nginx:stable\n'
+    const source = vi.spyOn(api, 'getStackConfig').mockResolvedValueOnce(configured.compose_file).mockResolvedValueOnce(canonical)
+    const wrapper = mount(WorkloadDetail, { props: { stack: configured, api, initialTab: 'edit' } })
+    await flushPromises()
+    const draft = 'services: {web: {image: nginx:stable}}'
+    await wrapper.get('textarea').setValue(draft)
+    const button = wrapper.findAll('button').find(control => control.text() === 'Save & Apply')!
+    await button.trigger('click'); await flushPromises()
+    const warnings = wrapper.get('[aria-label="Image resolution warnings"]')
+    expect(warnings.findAll('li').map(line => line.text())).toEqual(['Existing image has no digest', 'Registry could not resolve web'])
+    expect(wrapper.get('[role="alert"]').text()).toBe('Status unavailable')
+    expect(source).toHaveBeenCalledOnce()
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe(draft)
+    expect(button.attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(get.mock.calls).toEqual([['op'], ['op']])
+    expect(apply).toHaveBeenCalledOnce()
+    expect(source).toHaveBeenCalledTimes(2)
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe(canonical)
+    expect(wrapper.get('[role="tabpanel"]').text()).toContain('Compose applied.')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(button.attributes('disabled')).toBeDefined()
+  })
+  it('reloads a stale saved baseline without discarding the pending draft', async () => {
+    const api = interactiveFixtureApi([stack])
+    const apply = vi.spyOn(api, 'applyCompose').mockRejectedValueOnce(new ApiError('Compose changed', 409, 'compose_changed'))
+    const read = vi.spyOn(api, 'getStackConfig')
+    const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: 'edit' } })
+    await flushPromises()
+    const draft = 'services: {web: {image: nginx:latest}}'
+    await wrapper.get('textarea').setValue(draft)
+    const button = wrapper.findAll('button').find(control => control.text() === 'Save & Apply')!
+    await button.trigger('click'); await flushPromises()
+    expect(button.attributes('disabled')).toBeDefined()
+    const current = 'services: {web: {image: caddy}}'
+    read.mockResolvedValueOnce(current)
+    await wrapper.findAll('button').find(control => control.text() === 'Reload saved Compose')!.trigger('click'); await flushPromises()
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe(draft)
+    await button.trigger('click'); await flushPromises()
+    expect(apply).toHaveBeenLastCalledWith(stack.id, draft, expect.any(String), current)
   })
   it('reports image upgrade failures within the upgrade tab', async () => {
     const api = interactiveFixtureApi([stack])

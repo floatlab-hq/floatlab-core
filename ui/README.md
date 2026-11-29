@@ -24,23 +24,32 @@ The live dashboard renders the same Lab Dashboard component as Storybook, with
 the Everfloat palette, a three-event preview, and host/app directories. Full event
 history and the node key open in the detail panel. Refresh and sign-out actions
 sit in the legend footer; backup management sits with workload details.
-App state and Tools open the workload panel: start/stop, logs, metrics,
-Compose, inspection, snapshots, image upgrades and deletion use the shared CLI
-command engine. Containers expose start/stop, logs, inspection and command
-execution. Cached peer entries expose read operations only. Restart, app links,
+App state and Tools open the workload panel for start/stop, logs, metrics,
+Compose, inspection, snapshots, image upgrades, and deletion. Containers expose
+start/stop, logs, inspection, and command execution. Cached peer entries expose
+read operations only. Restart, app links,
 network editing, column selection and filters are not exposed without a wired
 implementation.
 
-**Add app** collects the name, primary node, optional standby and start preference,
-then opens the CLI's validated Compose editor. **Host** prepares `lab invite` in
-the command palette; it does not register a fictitious node. **Settings** opens
-the implemented alert-rule list; rule edits and other lab/backup operations remain
-available through the command palette.
+**Add app** opens Monaco for pasting a `compose.yaml` file. The name field at the
+top stays in sync with `name:`. Select and reorder the primary, secondaries, and
+backups in the node sidebar. New secondaries default to `h/24` and new backups
+to `h/24 d/60`. FloatLab validates the file before creation and starts the app
+after provisioning if you select **Start after creation**.
 
-Storybook's **Live Dashboard** includes interactive empty, stopped, running,
-creation, workload-action, and cached-peer views. **Create App** and **Workload
-Detail** document their individual states. These use isolated in-memory fixtures;
-they do not contact or mutate a real appliance.
+**Edit Compose** uses the same editor and shows the app's saved placement. The
+browser-based language server provides live diagnostics and autocomplete for
+Compose and FloatLab settings. Inline actions edit environment variables, ports,
+and managed volume settings directly in the YAML. **Save & Apply** runs server
+validation before updating the app. A stopped app stays stopped. If applying
+fails, FloatLab attempts to restore the previous configuration and running state
+and keeps the draft open for retry. The browser command console also uses Monaco
+for `create` and `edit`.
+
+**Host** prepares `lab invite` in the command palette. **Settings** offers alert
+rules, the node key, and sign-out.
+
+
 
 ## Contracts and checks
 

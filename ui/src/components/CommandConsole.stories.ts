@@ -31,6 +31,18 @@ export const ApiModules: StoryObj<typeof meta> = {
     await userEvent.type(command, 'api ')
   },
 }
+export const EditCompose: StoryObj<typeof meta> = {
+  args: { api: {
+    ...fixtureApi(),
+    getStackConfig: async () => 'name: plex\nservices:\n  plex:\n    image: linuxserver/plex\n    ports: ["32400:32400"]\nx-fl-stack:\n  nodes:\n    lab-alpha: {type: primary}\n',
+  } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open command palette' }))
+    const page = within(canvasElement.ownerDocument.body)
+    await userEvent.type(await page.findByRole('combobox', { name: 'Command' }), 'edit plex{Enter}')
+    await page.findByRole('textbox', { name: 'Compose configuration' })
+  },
+}
 export const QuotedResourceName: StoryObj<typeof meta> = {
   args: { api: { ...fixtureApi(), listStacks: async () => (await fixtureApi().listStacks()).slice(0, 1).map(stack => ({ ...stack, name: 'media stack' })) } },
   play: async ({ canvasElement }) => {

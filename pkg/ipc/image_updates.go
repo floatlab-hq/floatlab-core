@@ -17,8 +17,9 @@ type RunningImage struct {
 }
 
 type ComposeRunningImages struct {
-	Matches bool                    `json:"matches"`
-	Images  map[string]RunningImage `json:"images"`
+	Matches              bool                    `json:"matches"`
+	ConfigurationMatches bool                    `json:"configuration_matches"`
+	Images               map[string]RunningImage `json:"images"`
 }
 
 type InspectStackImagesPayload struct {

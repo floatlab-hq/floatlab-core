@@ -405,6 +405,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks/{id}/compose/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save and apply the Compose configuration
+         * @description Validate and provision the proposed configuration, reconciling services when the stack is running. Poll the operation to see the result.
+         */
+        post: operations["applyStackCompose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks/{id}/stop": {
         parameters: {
             query?: never;
@@ -2173,6 +2195,8 @@ export interface components {
              */
             secondary_node?: string | null;
             compose_file: string;
+            /** @description Require a deployable, single-file Compose project. */
+            deployment?: boolean;
             /**
              * @deprecated
              * @description Deprecated compatibility field; derived from x-fl-stack.failover.mode.
@@ -2198,6 +2222,8 @@ export interface components {
              * @description Existing stack to validate an edit for.
              */
             stack_id?: string;
+            /** @description Also validate the rendered project and its deployment requirements. */
+            deployment?: boolean;
         };
         ComposeUpdate: {
             compose_file: string;
@@ -2456,6 +2482,8 @@ export interface components {
             potential_data_loss_seconds: number;
             /** @description The recovered stack needs a newly allocated IP address and MAC address on a physical network. */
             requires_network: boolean;
+            /** @description Destination pools eligible for this recovery. Present for a published workload. */
+            eligible_network_pool_ids?: string[];
             datasets: {
                 dataset: string;
                 snapshot: string;
@@ -4265,6 +4293,65 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    applyStackCompose: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique key used to safely retry this mutation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComposeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Apply operation accepted. */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operation_id: string;
+                        /** Format: uuid */
+                        stack_id: string;
+                        /** @enum {string} */
+                        status: "pending";
+                        image_warnings?: string[];
+                    };
+                };
+            };
+            /** @description Compose validation failure. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stack not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The saved configuration changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

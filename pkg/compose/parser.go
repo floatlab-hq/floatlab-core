@@ -39,6 +39,10 @@ func Parse(ctx context.Context, yamlContent, projectName string) (*ParsedStack, 
 }
 
 func loadProjectAt(yamlContent, projectName, workingDir string) (*types.Project, error) {
+	return loadProject(yamlContent, projectName, workingDir, false)
+}
+
+func loadProject(yamlContent, projectName, workingDir string, normalize bool) (*types.Project, error) {
 	project, err := loader.LoadWithContext(context.Background(), types.ConfigDetails{
 		ConfigFiles: []types.ConfigFile{
 			{Content: []byte(yamlContent)},
@@ -46,7 +50,7 @@ func loadProjectAt(yamlContent, projectName, workingDir string) (*types.Project,
 		WorkingDir:  workingDir,
 		Environment: map[string]string{},
 	}, func(o *loader.Options) {
-		o.SkipNormalization = true
+		o.SkipNormalization = !normalize
 		o.SetProjectName(projectName, false)
 	})
 	if err != nil {

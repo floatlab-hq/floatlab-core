@@ -2,6 +2,7 @@ package compose
 
 import (
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"path/filepath"
@@ -186,12 +187,20 @@ func RuntimeYAML(source, requestedName, stackIP string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return spec.runtimeYAML(stackIP)
+}
+
+func (spec *LifecycleSpec) runtimeYAML(stackIP string) (string, error) {
 	if spec.HasPorts && !validateIPv4(stackIP) {
 		return "", fmt.Errorf("compose: valid stack IPv4 address is required for published ports")
 	}
-	project := spec.Project
+	project := *spec.Project
+	project.Services = maps.Clone(project.Services)
 
 	for name, service := range project.Services {
+		service.Extensions = maps.Clone(service.Extensions)
+		service.Volumes = slices.Clone(service.Volumes)
+		service.Ports = slices.Clone(service.Ports)
 		delete(service.Extensions, UpgradePolicyKey)
 		delete(service.Extensions, ManagedImageKey)
 		for i, volume := range service.Volumes {
@@ -212,7 +221,7 @@ func RuntimeYAML(source, requestedName, stackIP string) (string, error) {
 		}
 		project.Services[name] = service
 	}
-	data, err := yaml.Marshal(project)
+	data, err := marshalResolvedProject(&project)
 	if err != nil {
 		return "", fmt.Errorf("compose: marshal runtime project: %w", err)
 	}
@@ -225,8 +234,13 @@ func CanonicalSource(source, requestedName string) (string, error) {
 		return "", err
 	}
 	var document yaml.Node
-	if err := yaml.Unmarshal([]byte(source), &document); err != nil || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+	decoder := yaml.NewDecoder(strings.NewReader(source))
+	if err := decoder.Decode(&document); err != nil || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
 		return "", fmt.Errorf("compose: invalid YAML document")
+	}
+	var extra yaml.Node
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return "", fmt.Errorf("compose: expected exactly one YAML document")
 	}
 	root := document.Content[0]
 	name := mappingValue(root, "name")
@@ -234,6 +248,8 @@ func CanonicalSource(source, requestedName string) (string, error) {
 		root.Content = append([]*yaml.Node{{Kind: yaml.ScalarNode, Value: "name"}, {Kind: yaml.ScalarNode, Value: slug}}, root.Content...)
 	} else if name.Value != slug {
 		return "", fmt.Errorf("compose: name must be %q", slug)
+	} else {
+		return source, nil
 	}
 	data, err := yaml.Marshal(&document)
 	return string(data), err

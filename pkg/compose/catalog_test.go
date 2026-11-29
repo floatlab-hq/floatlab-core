@@ -51,7 +51,7 @@ volumes:
 		if err != nil || !bytes.Equal(clean, roundTrip) {
 			t.Fatalf("sanitizing twice changed output: %v\n%s", err, roundTrip)
 		}
-		withPlacement := string(clean) + "x-fl-stack:\n  primary_node: test-node\n  storage: {pool: floatlab}\n"
+		withPlacement := string(clean) + "x-fl-stack:\n  nodes: {test-node: {type: primary}}\n  storage: {pool: floatlab}\n"
 		if _, err := ParseAndValidate(context.Background(), withPlacement, "example-app"); err != nil {
 			t.Fatal(err)
 		}

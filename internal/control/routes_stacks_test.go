@@ -70,6 +70,40 @@ func TestValidateStackRejectsEditNodeChange(t *testing.T) {
 	}
 }
 
+func TestValidateDeploymentRejectsFatalErrorsBeforeProvisioning(t *testing.T) {
+	database := testDatabase(t, nil, nil)
+	defer database.Close()
+	s := &Server{store: config.NewStore(rqlite.NewClient(database.URL))}
+	for _, tc := range []struct{ source, message string }{
+		{validStackCompose, "at least one service"},
+		{validStackCompose + "\n---\nservices: {}", "exactly one YAML document"},
+		{"include: [/unavailable/private.yaml]\n" + validStackCompose, "additional Compose files"},
+		{strings.Replace(validStackCompose, "services: {}", "services:\n  one: {image: alpine, ports: ['127.0.0.1:8080:80']}\n  two: {image: alpine, ports: ['127.0.0.2:8080:80']}", 1), "8080/tcp"},
+	} {
+		body := `{"name":"demo","deployment":true,"compose_file":` + jsonString(tc.source) + `}`
+		response := httptest.NewRecorder()
+		s.handleValidateStack(response, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), tc.message) {
+			t.Fatalf("validation status = %d, body = %s, want message %q", response.Code, response.Body.String(), tc.message)
+		}
+	}
+}
+
+func TestValidateStackRejectsChangingAnEstablishedLowerPrioritySecondary(t *testing.T) {
+	row := stackRow("stack-1", "demo", "node-a", "node-b")
+	row[5] = strings.Replace(validStackCompose, "  storage:", "    node-c: {type: secondary, priority: 2}\n  storage:", 1)
+	row[5] = strings.Replace(row[5].(string), "node-b: {type: secondary}", "node-b: {type: secondary, priority: 1}", 1)
+	database := testDatabase(t, row, nil)
+	defer database.Close()
+	s := &Server{store: config.NewStore(rqlite.NewClient(database.URL))}
+	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"stack_id":"stack-1","compose_file":`+jsonString(validStackCompose)+`}`))
+	response := httptest.NewRecorder()
+	s.handleValidateStack(response, request)
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "established secondary assignments") {
+		t.Fatalf("changed secondaries status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
 func TestCreateStackRejectsLegacyMismatch(t *testing.T) {
 	database := testDatabase(t, nil, nil)
 	defer database.Close()

@@ -4,6 +4,8 @@ import { loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => ({
   plugins: [vue()],
+  resolve: { alias: [{ find: /^path$/, replacement: 'path-browserify' }] },
+  worker: { format: 'es' },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts'],

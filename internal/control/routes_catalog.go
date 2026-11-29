@@ -132,11 +132,15 @@ func (c appCatalog) install(s *Server) http.HandlerFunc {
 				writeError(w, http.StatusBadGateway, "catalog app template is incompatible with this FloatLab version")
 				return
 			}
-			node := chi.URLParam(r, "id")
-			clean = fmt.Appendf(clean, "x-fl-stack:\n  schema_version: 1\n  primary_node: %s\n  storage: {pool: floatlab}\n", strconv.Quote(node))
+			node, err := s.store.GetNode(r.Context(), chi.URLParam(r, "id"))
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "selected execution node is unavailable")
+				return
+			}
+			clean = fmt.Appendf(clean, "x-fl-stack:\n  nodes:\n    %s: {type: primary}\n  storage: {pool: floatlab}\n", strconv.Quote(node.Name))
 			r.Body = io.NopCloser(bytes.NewReader(clean))
 			r.Header.Set("Content-Type", "application/yaml")
-			s.handleCreateAndStartStack(w, r, name, node)
+			s.handleCreateAndStartStack(w, r, name, node.ID)
 			return
 		}
 		writeError(w, http.StatusNotFound, "app is no longer in the FloatLab catalog")

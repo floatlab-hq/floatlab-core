@@ -13,7 +13,6 @@ func TestStackNodePolicyValidation(t *testing.T) {
 		"legacy backup":       strings.Replace(valid, "  nodes:", "  backup: {enabled: true}\n  nodes:", 1),
 		"missing primary":     strings.Replace(valid, "type: primary", "type: backup", 1),
 		"duplicate primary":   strings.Replace(valid, "type: secondary", "type: primary", 1),
-		"duplicate secondary": strings.Replace(valid, "type: backup", "type: secondary", 1),
 		"duplicate node name": strings.Replace(valid, "server2:", "alpha:", 1),
 		"invalid role":        strings.Replace(valid, "type: backup", "type: spare", 1),
 		"invalid schedule":    strings.Replace(valid, "h/8", "h/0", 1),

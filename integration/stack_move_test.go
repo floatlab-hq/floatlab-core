@@ -312,7 +312,11 @@ func TestStackMoveWebDAVFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime, err := compose.RuntimeYAML(source, name, "198.19.1.128")
-	if err != nil || !strings.Contains(runtime, `kill -TERM "$!"`) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := compose.ParseLifecycle(runtime, name)
+	if err != nil || !strings.Contains(strings.Join(loaded.Project.Services["webdav"].Command, "\n"), `kill -TERM "$!"`) {
 		t.Fatalf("runtime Compose must preserve the WebDAV shutdown handler: %v\n%s", err, runtime)
 	}
 }

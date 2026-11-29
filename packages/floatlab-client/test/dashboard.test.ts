@@ -42,3 +42,19 @@ test("stack moves use a keyed request and poll the accepted operation", async ()
   expect(requests[0]!.init.body).toBe(JSON.stringify(request));
   expect(new Headers(requests[1]!.init.headers).get("authorization")).toBe("Bearer admin");
 });
+
+test("Compose apply sends the draft with its saved baseline", async () => {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const api = createApiClient({ baseUrl: "https://host", fetch: async (input, init) => {
+    requests.push({ url: String(input), init: init ?? {} });
+    return Response.json({ operation_id: "apply/one", stack_id: "stack/a", status: "pending" }, { status: 202 });
+  } });
+  const accepted = await api.applyCompose("stack/a", "services: {web: {image: nginx}}", "apply-key", "services: {}\n");
+  expect(accepted.operation_id).toBe("apply/one");
+  expect(requests[0]!.url).toBe("https://host/api/v1/stacks/stack%2Fa/compose/apply");
+  expect(requests[0]!.init.method).toBe("POST");
+  expect(new Headers(requests[0]!.init.headers).get("idempotency-key")).toBe("apply-key");
+  expect(JSON.parse(String(requests[0]!.init.body))).toEqual({
+    compose_file: "services: {web: {image: nginx}}", expected_compose_file: "services: {}\n",
+  });
+});

@@ -155,3 +155,55 @@ services:
 		}
 	}
 }
+
+func TestComposeApplyCanRetireAndRestoreReplicaSchedulesWithoutCleanup(t *testing.T) {
+	ctx := t.Context()
+	db := testdb.Start(t)
+	if err := rqlite.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(db)
+	for _, node := range []string{"primary", "backup"} {
+		if err := store.CreateNode(ctx, &Node{ID: node, Name: node}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const previous = `x-fl-stack:
+  nodes:
+    primary: {type: primary}
+    backup: {type: backup, snapshots: h/24 d/60}
+services:
+  web: {image: nginx, volumes: [data:/data]}
+volumes: {data: {}}
+`
+	const candidate = `x-fl-stack:
+  nodes:
+    primary: {type: primary}
+services:
+  web: {image: nginx}
+`
+	stack := &Stack{ID: "app", Name: "demo", PrimaryNodeID: "primary", ZFSDataset: "floatlab/demo", ComposeYAML: previous}
+	if err := store.CreateStack(ctx, stack); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateAppliedStackCompose(ctx, stack.ID, candidate, "stale source"); err == nil {
+		t.Fatal("applied over a different saved source")
+	}
+	if err := store.UpdateAppliedStackCompose(ctx, stack.ID, candidate, previous); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := store.BackupTargets(ctx, stack.ID)
+	if err != nil || len(targets) != 1 || targets[0].Enabled || targets[0].CleanupPending {
+		t.Fatalf("expected a retired backup with data retained: %+v, %v", targets, err)
+	}
+	if err := store.UpdateAppliedStackCompose(ctx, stack.ID, previous, candidate); err != nil {
+		t.Fatal(err)
+	}
+	targets, err = store.BackupTargets(ctx, stack.ID)
+	if err != nil || len(targets) != 1 || !targets[0].Enabled || targets[0].Schedule != "h/24 d/60" {
+		t.Fatalf("expected restored schedule: %+v, %v", targets, err)
+	}
+}
