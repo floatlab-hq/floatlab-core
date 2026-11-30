@@ -1,4 +1,4 @@
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apps } from '../../dashboard/fixtures'
 import AppDirectory from './AppDirectory.vue'
@@ -37,7 +37,7 @@ describe('App directory', () => {
     await row.trigger('keydown', { key: ' ' })
     await row.get('.app-open').trigger('click')
     expect(wrapper.emitted('open')).toEqual(Array.from({ length: 4 }, () => ['postgres']))
-    expect(row.attributes('aria-expanded')).toBe('true')
+    expect(row.attributes('aria-selected')).toBe('true')
     await row.get('[data-plate-kind="runtime"] button').trigger('click')
     await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Stop')!.trigger('click')
     expect(wrapper.emitted('command')).toEqual([['postgres', 'stop']])
@@ -118,8 +118,8 @@ describe('App directory', () => {
     expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['Ten', 'Two'])
     await wrapper.get('.app-address').trigger('click')
     await wrapper.get('.port-chip').trigger('click')
-    expect(wrapper.emitted('open')).toEqual([['ten']])
-    expect(wrapper.get('.app-row').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.emitted('open')).toEqual([['ten'], ['ten']])
+    expect(wrapper.get('.app-row').attributes('aria-selected')).toBe('true')
     expect(wrapper.findAll('.port-chip').map(chip => chip.text())).toEqual(['443', '8080', '80'])
   })
   it('normalizes runtime states, restart transitions, and missing protection for sorting', async () => {
@@ -141,56 +141,52 @@ describe('App directory', () => {
   })
 })
 
-describe('App keyboard selection and containers', () => {
-  it('selects in sorted order, expands real services, and leaves nested menus alone', async () => {
-    const loadContainers = vi.fn(async () => [{ id: 'container', node_id: 'node', stack_id: 'stack', name: 'web-1', service: 'web', image: 'nginx:alpine', status: 'running' as const }])
-    const wrapper = mount(AppDirectory, { props: { apps: apps.slice(0, 3), loadContainers }, attachTo: document.body })
-    const rows = () => wrapper.findAll('.app-row')
-    await rows()[0]!.trigger('click')
-    await flushPromises()
-    expect(loadContainers).toHaveBeenCalledWith(rows()[0]!.attributes('data-app-id'))
-    expect(wrapper.get('.service-row').text()).toContain('webnginx:alpinerunning')
-    await rows()[0]!.trigger('keydown', { key: 'ArrowDown' })
-    await flushPromises()
-    expect(document.activeElement).toBe(rows()[1]!.element)
-    expect(rows()[1]!.attributes('aria-expanded')).toBe('true')
-    await rows()[1]!.trigger('keydown', { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(rows()[0]!.element)
-    await rows()[0]!.trigger('keydown', { key: 'ArrowLeft' })
+describe('App selection', () => {
+  it('opens the pane on every row click and never loads inline containers', async () => {
+    const loadContainers = vi.fn(async () => [])
+    const wrapper = mount(AppDirectory, { props: { apps: apps.slice(0, 3), loadContainers } })
+    const rows = wrapper.findAll('.app-row')
+    await rows[0]!.trigger('click')
+    await rows[0]!.trigger('click')
+    expect(wrapper.emitted('open')).toHaveLength(2)
+    expect(rows[0]!.attributes('aria-selected')).toBe('true')
     expect(wrapper.find('.app-services').exists()).toBe(false)
-    const beforeExpand = wrapper.emitted('open')!.length
-    await rows()[0]!.trigger('keydown', { key: 'ArrowRight' })
-    await flushPromises()
-    expect(wrapper.find('.app-services').exists()).toBe(true)
-    expect(wrapper.emitted('open')).toHaveLength(beforeExpand + 1)
-    await rows()[0]!.get('[data-plate-kind="runtime"] button').trigger('keydown', { key: 'ArrowDown' })
-    expect(rows()[0]!.classes()).toContain('selected')
-    await rows()[0]!.trigger('keydown', { key: 'End' })
-    expect(document.activeElement).toBe(rows()[2]!.element)
-    await rows()[2]!.trigger('keydown', { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(rows()[2]!.element)
-    await rows()[2]!.trigger('keydown', { key: 'Home' })
-    await flushPromises()
-    expect(document.activeElement).toBe(rows()[0]!.element)
-    await wrapper.get('.service-row').trigger('click')
-    expect(wrapper.emitted('open')?.at(-1)).toEqual([rows()[0]!.attributes('data-app-id')])
+    expect(loadContainers).not.toHaveBeenCalled()
+    for (const key of ['ArrowDown', 'ArrowUp', 'End', 'Home']) await rows[0]!.trigger('keydown', { key })
+    expect(wrapper.emitted('open')).toHaveLength(6)
+    await rows[0]!.get('[data-plate-kind="runtime"] button').trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.emitted('open')).toHaveLength(6)
   })
-  it('handles empty results, loading, errors, and late responses from another selection', async () => {
-    let resolve!: (value: []) => void
-    const wrapper = mount(AppDirectory, { props: { apps: apps.slice(0, 2), loadContainers: vi.fn(() => new Promise<[]>(done => { resolve = done })) } })
-    await wrapper.get('.app-row').trigger('click')
-    expect(wrapper.get('[role="status"]').text()).toBe('Loading containers…')
-    const finishFirst = resolve
-    await wrapper.findAll('.app-row')[1]!.trigger('click')
-    resolve([])
-    await flushPromises()
-    expect(wrapper.text()).toContain('No containers')
-    finishFirst([])
-    await flushPromises()
-    await wrapper.setProps({ loadContainers: async () => { throw new Error('Host offline') }, apps: [...apps.slice(0, 2)] })
-    await flushPromises()
-    expect(wrapper.get('[role="alert"]').text()).toBe('Host offline')
-    await wrapper.setProps({ apps: [] })
-    expect(wrapper.find('.app-services').exists()).toBe(false)
+  it('selects checkboxes and numeric cells without opening details; exposes valid drag handles', async () => {
+    const wrapper = mount(AppDirectory, { props: { apps: [{ ...apps[0]!, state: 'Running', metrics: { cpu: 20 } }], spreadsheet: true } })
+    await wrapper.get('input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-numeric-cell="cpu"]').trigger('click')
+    expect(wrapper.emitted('open')).toBeUndefined()
+    expect(wrapper.emitted('select')).toEqual([[apps[0]!.id, true]])
+    expect(wrapper.get('.row-handle').attributes('data-movable')).toBeDefined()
+    await wrapper.setProps({ managed: true })
+    expect(wrapper.get('.row-handle').attributes('disabled')).toBeDefined()
   })
+})
+
+it('sorts spreadsheet metrics numerically and keeps unavailable values last', async () => {
+  const wrapper = mount(AppDirectory, { props: { spreadsheet: true, apps: [
+    { ...apps[0]!, id: 'a', name: 'A', metrics: { cpu: 20 } },
+    { ...apps[0]!, id: 'b', name: 'B', metrics: { cpu: 3 } },
+    { ...apps[0]!, id: 'c', name: 'C' },
+  ] } })
+  await wrapper.get('[aria-label="Sort by CPU"]').trigger('click')
+  expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['B', 'A', 'C'])
+  await wrapper.get('[aria-label="Sort by CPU"]').trigger('click')
+  expect(wrapper.findAll('.app-open').map(button => button.text())).toEqual(['A', 'B', 'C'])
+  expect(wrapper.findAll('.app-metric').some(cell => cell.text() === '—')).toBe(true)
+})
+
+it('renders each HA destination as a quiet tag and leaves empty destinations as a dash', () => {
+  const wrapper = mount(AppDirectory, { props: { spreadsheet: true, apps: [
+    { ...apps[0]!, id: 'three', replicaHosts: ['a', 'b', 'c'], standby: 'a', replication: { label: 'Synced', host: 'a' } },
+    { ...apps[0]!, id: 'none', replicaHosts: [] },
+  ] } })
+  expect(wrapper.get('[data-app-id="three"] .app-ha').findAll('.plate-card').map(tag => tag.text())).toEqual(['a', 'b', 'c'])
+  expect(wrapper.get('[data-app-id="none"] .app-ha').text()).toBe('—')
 })

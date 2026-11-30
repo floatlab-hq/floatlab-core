@@ -11,7 +11,7 @@ describe('UiButton', () => {
     expect(wrapper.classes()).toEqual(['button'])
   })
 
-  it.each(['plain', 'primary', 'outline', 'ghost', 'surface'] as const)('applies the %s variant', (variant) => {
+  it.each(['plain', 'primary', 'outline', 'ghost', 'surface', 'soft'] as const)('applies the %s variant', (variant) => {
     const wrapper = mount(UiButton, { props: { variant } })
 
     expect(wrapper.classes()).toEqual(['button', variant])

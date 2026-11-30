@@ -9,3 +9,4 @@ return { open } }, template: '<UiButton variant="surface" @click="open = !open">
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
+export const DetailOpen: StoryObj<typeof meta> = { render: () => ({ components: { SplitView }, template: '<SplitView open><p>Compressed dashboard</p><template #detail><p>Selected detail</p></template></SplitView>' }) }

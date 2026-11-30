@@ -11,7 +11,7 @@ import UiNodePlate from './UiNodePlate.vue'
 import UiHealthMark from './UiHealthMark.vue'
 import AppDirectory from './AppDirectory.vue'
 const props = defineProps<{ host: HostItem; apps: DirectoryApp[] }>()
-defineEmits<{ close: []; action: [action: string]; save: [values: Record<string, unknown>] }>()
+defineEmits<{ close: []; action: [action: string, id?: string]; save: [values: Record<string, unknown>] }>()
 const tab = ref('overview')
 const values = ref<FormValues>({ name: props.host.name, hostname: `${props.host.name}.local`, role: 'secondary', zfs_pool: 'floatlab' })
 const preferences = ref<FormValues>({ resource_alerts: true, automatic_updates: false })
@@ -29,7 +29,7 @@ const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'apps', label: 'Apps'
           <ApiForm v-model="values" :schema="coreForms.NodeUpdate" @submit="$emit('save', $event)" />
           <template v-if="active === 'overview'"><h3>Host preferences <small>Design preview</small></h3><ApiForm v-model="preferences" :schema="hostPreferences" submit-label="Preview preferences" /></template>
         </template>
-        <template v-else-if="active === 'apps'"><h3>Apps on this host</h3><AppDirectory :apps="apps.filter(app => app.host === host.name)" @open="$emit('action', 'Open app')" /></template>
+        <template v-else-if="active === 'apps'"><h3>Apps on this host</h3><AppDirectory spreadsheet :apps="apps.filter(app => app.host === host.name)" @open="$emit('action', 'app-open', $event)" @command="(id, action) => $emit('action', 'app-' + action, id)" /></template>
         <template v-else-if="active === 'storage'"><h3>Storage</h3><dl><dt>ZFS pool</dt><dd>{{ values.zfs_pool }}</dd></dl></template>
         <template v-else><h3>Logs</h3><p class="empty-detail">No log stream connected in this local preview.</p></template>
       </template>

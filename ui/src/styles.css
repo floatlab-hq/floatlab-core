@@ -1,8 +1,11 @@
 @charset "utf-8";
 @import "./styles/design-tokens.css";
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
 
 :root {
-  --font-mono: "IBM Plex Mono", "Courier New", monospace;
+  --font-mono: "Geist Mono Variable", "Courier New", monospace;
+  --font-ui: "Geist Variable", sans-serif;
   --radius: 2px;
   --bg: var(--omarchy-background);
   --panel: var(--omarchy-dark-background);

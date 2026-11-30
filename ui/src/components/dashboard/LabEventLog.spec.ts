@@ -24,3 +24,10 @@ describe('Lab event log', () => {
     expect(mount(LabEventLog, { props: { events: [] } }).findAll('.lab-event-row')).toHaveLength(0)
   })
 })
+
+it('offers compact spreadsheet rows while retaining event actions', async () => {
+  const wrapper = mount(LabEventLog, { props: { events, dense: true } })
+  expect(wrapper.classes()).toContain('dense')
+  await wrapper.get('button').trigger('click')
+  expect(wrapper.emitted('select')).toEqual([[events[0]!.id]])
+})

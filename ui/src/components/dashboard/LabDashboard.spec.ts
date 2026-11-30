@@ -1,57 +1,46 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it } from 'vitest'
 import { hosts, apps, events } from '../../dashboard/fixtures'
 import LabDashboard from './LabDashboard.vue'
+import NodeAppDirectory from './NodeAppDirectory.vue'
 import DashboardNavigation from './DashboardNavigation.vue'
-import HostDirectory from './HostDirectory.vue'
-import AppDirectory from './AppDirectory.vue'
-import LabEventLog from './LabEventLog.vue'
 import CommandPalette from '../CommandPalette.vue'
 import SplitView from '../SplitView.vue'
-
+enableAutoUnmount(afterEach)
 const fixture = { hosts, apps, events }
-
-describe('Lab dashboard', () => {
-  it('uses the same composition for live data while hiding unwired controls', async () => {
-    const wrapper = mount(LabDashboard, { props: { ...fixture, live: true, labName: 'My lab', detailOpen: true }, slots: { detail: '<p>Host details</p>', 'footer-actions': '<button>Refresh</button>' } })
-    expect(wrapper.get('h1').text()).toBe('Nodes')
-    expect(wrapper.find('.dashboard-quorum').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="Filter apps"]').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="Choose app columns"]').exists()).toBe(false)
-    expect(wrapper.find('.dashboard-filter-note').exists()).toBe(false)
-    expect(wrapper.find('.event-action').exists()).toBe(false)
-    expect(wrapper.getComponent(AppDirectory).props('managed')).toBe(true)
-    expect(wrapper.get('.split-detail').text()).toContain('Host details')
-    expect(wrapper.get('.dashboard-footer').text()).toContain('Refresh')
-    await wrapper.get('.dashboard-command').trigger('click')
-    expect(wrapper.emitted('action')).toContainEqual(['command'])
-    wrapper.getComponent(SplitView).vm.$emit('closed')
-    expect(wrapper.emitted('closed')).toHaveLength(1)
-  })
+describe('Lab dashboard workspace', () => {
   it('offers catalog installation alongside manual creation when available', async () => {
     const wrapper = mount(LabDashboard, { props: { ...fixture, live: true } })
     expect(wrapper.findAll('button').some(button => button.text() === 'Install app')).toBe(false)
     await wrapper.setProps({ catalogAvailable: true })
     await wrapper.findAll('button').find(button => button.text() === 'Install app')!.trigger('click')
     expect(wrapper.emitted('action')).toContainEqual(['install-app'])
-    expect(wrapper.findAll('button').some(button => button.text() === 'Add app')).toBe(true)
+    expect(wrapper.findAll('button').some(button => button.text() === 'App')).toBe(true)
   })
 
-  it('uses proper heading levels, composes the patterns, and exposes filters', async () => {
-    const wrapper = mount(LabDashboard, { props: fixture })
-    expect(wrapper.get('h1').text()).toBe('Nodes')
-    expect(wrapper.get('h2').text()).toBe('Container Apps')
-    expect(wrapper.getComponent(HostDirectory).props('hosts')).toEqual(hosts)
-    expect(wrapper.getComponent(AppDirectory).props('apps')).toEqual(apps)
-    expect(wrapper.getComponent(LabEventLog).props('events')).toEqual(events)
-    expect(wrapper.get('.dashboard-filter-note').text()).toContain('3 filters applied')
-    await wrapper.get('.dashboard-filter-note button').trigger('click')
-    expect(wrapper.emitted('action')).toContainEqual(['clear-filters'])
-    await wrapper.setProps({ filterCount: 0 })
-    expect(wrapper.find('.dashboard-filter-note').exists()).toBe(false)
-  })
 
-  it('opens, selects, and closes the existing command palette', async () => {
+  it('keeps a dedicated command field, event navigation and details alongside the grouped directory', async () => {
+    const wrapper = mount(LabDashboard, { props: { ...fixture, live: true, labName: 'My lab', detailOpen: true }, slots: { detail: '<p>Host details</p>', 'footer-actions': '<button>Refresh</button>', command: '<input aria-label="Command" />' } })
+    expect(wrapper.get('h1').text()).toBe('My lab')
+    expect(wrapper.get('.dashboard-command-container input').attributes('aria-label')).toBe('Command')
+    expect(wrapper.getComponent(NodeAppDirectory).props('managed')).toBe(true)
+    expect(wrapper.find('.dashboard-events-space').exists()).toBe(false)
+    expect(wrapper.get('.split-detail').text()).toContain('Host details')
+    expect(wrapper.get('.dashboard-footer').text()).toContain('Refresh')
+    wrapper.getComponent(SplitView).vm.$emit('closed')
+    expect(wrapper.emitted('closed')).toHaveLength(1)
+  })
+  it('disables creation while live hosts are unavailable', async () => {
+    const wrapper = mount(LabDashboard, { props: { hosts: [], apps: [], events: [], live: true } })
+    expect(wrapper.get('.add-app').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ hosts, loading: true })
+    expect(wrapper.get('.add-app').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.get('.add-app').attributes('disabled')).toBeUndefined()
+    await wrapper.get('.add-app').trigger('click')
+    expect(wrapper.emitted('action')).toContainEqual(['add-app'])
+  })
+  it('opens and closes the existing command palette', async () => {
     const wrapper = mount(LabDashboard, { props: fixture })
     await wrapper.get('.dashboard-command').trigger('click')
     expect(wrapper.getComponent(CommandPalette).props('open')).toBe(true)
@@ -62,30 +51,11 @@ describe('Lab dashboard', () => {
     expect(wrapper.emitted('action')).toContainEqual(['add-host'])
     expect(wrapper.getComponent(CommandPalette).props('open')).toBe(false)
   })
-
-  it('forwards actions from its child patterns', async () => {
-    const wrapper = mount(LabDashboard, { props: fixture })
-    wrapper.getComponent(DashboardNavigation).vm.$emit('events')
-    wrapper.getComponent(DashboardNavigation).vm.$emit('settings')
-    wrapper.getComponent(LabEventLog).vm.$emit('select', 'backup')
-    const host = wrapper.getComponent(HostDirectory)
-    host.vm.$emit('tools', 'node-01')
-    host.vm.$emit('inspect', 'node-02')
-    host.vm.$emit('connect', 'node-01', 'network')
-    const app = wrapper.getComponent(AppDirectory)
-    app.vm.$emit('open', 'postgres')
-    app.vm.$emit('command', 'postgres', 'stop')
-    await wrapper.get('[aria-label="Filter apps"]').trigger('click')
-    const buttons = wrapper.findAll('.dashboard-section-heading button')
-    await buttons[0]!.trigger('click')
-    await buttons[2]!.trigger('click')
-    wrapper.getComponent(DashboardNavigation).vm.$emit('nodeKey')
-    wrapper.getComponent(DashboardNavigation).vm.$emit('logout')
-    expect(wrapper.emitted('action')).toEqual([
-      ['events'], ['settings'], ['event', 'backup'], ['host-tools', 'node-01'], ['host-inspect', 'node-02'],
-      ['host-network', 'node-01'],
-      ['app-open', 'postgres'], ['app-stop', 'postgres'], ['filters'],
-      ['add-host'], ['add-app'], ['node-key'], ['logout'],
-    ])
+  it('forwards navigation, workload and event actions without changing their contracts', async () => {
+    const wrapper = mount(LabDashboard, { props: { ...fixture, live: true } })
+    const navigation = wrapper.getComponent(DashboardNavigation)
+    for (const event of ['command', 'events', 'settings', 'nodeKey', 'logout']) navigation.vm.$emit(event)
+    wrapper.getComponent(NodeAppDirectory).vm.$emit('action', 'app-stop', 'postgres')
+    expect(wrapper.emitted('action')).toEqual([['command'], ['events'], ['settings'], ['node-key'], ['logout'], ['app-stop', 'postgres']])
   })
 })

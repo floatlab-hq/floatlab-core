@@ -83,3 +83,51 @@ describe('Plate card', () => {
     expect(wrapper.find('time').exists()).toBe(false)
   })
 })
+
+it('renders compact runtime and destination controls without duplicating host badges', async () => {
+  const wrapper = mount(UiPlateCard, { props: { compact: true, label: 'Running', active: true, host: 'fl-main' } })
+  expect(wrapper.get('.compact-caption').text()).toBe('Running')
+  expect(wrapper.find('.plate-host').exists()).toBe(false)
+  await wrapper.setProps({ kind: 'replication', active: false, busy: true, label: 'Syncing', progress: 42, count: 2 })
+  expect(wrapper.get('.compact-caption').text()).toContain('fl-main')
+  expect(wrapper.get('[role=progressbar]').attributes('aria-valuenow')).toBe('42')
+  expect(wrapper.text()).toContain('+1')
+})
+
+it('distinguishes standby and takeover tags from plain destination copies', async () => {
+  const wrapper = mount(UiPlateCard, { props: { compact: true, kind: 'replication', label: 'Synced', host: 'fl-main', mode: 'standby' } })
+  expect(wrapper.attributes('data-mode')).toBe('standby')
+  expect(wrapper.classes()).toContain('has-mode')
+  expect(wrapper.find('.asset-icon').exists()).toBe(true)
+  await wrapper.setProps({ mode: 'takeover', label: 'In use' })
+  expect(wrapper.attributes('data-mode')).toBe('takeover')
+  await wrapper.setProps({ mode: undefined, kind: 'backup' })
+  expect(wrapper.classes()).not.toContain('has-mode')
+  expect(wrapper.find('.asset-icon').exists()).toBe(false)
+})
+it('places sync progress behind the entire tag and removes it when syncing ends', async () => {
+  const wrapper = mount(UiPlateCard, { props: { compact: true, kind: 'replication', label: 'Syncing', host: 'fl-main', mode: 'standby', busy: true } })
+  const progress = wrapper.get('[role=progressbar]')
+  expect(progress.element.parentElement).toBe(wrapper.element)
+  expect(wrapper.get('.compact-caption').find('[role=progressbar]').exists()).toBe(false)
+  expect(progress.attributes('aria-valuenow')).toBeUndefined()
+  expect(progress.classes()).toContain('indeterminate')
+  await wrapper.setProps({ progress: 65 })
+  expect(progress.attributes('aria-valuenow')).toBe('65')
+  expect(progress.attributes('style')).toContain('scaleX(0.65)')
+  expect(progress.classes()).not.toContain('indeterminate')
+  await wrapper.setProps({ busy: false, label: 'Synced' })
+  expect(wrapper.find('[role=progressbar]').exists()).toBe(false)
+})
+
+it.each([['Running', true, 'running'], ['Stopped', false, 'stopped'], ['Paused', false, 'paused']] as const)('uses the exact quiet %s status asset', (label, active, asset) => {
+  const wrapper = mount(UiPlateCard, { props: { label, active, compact: true, quiet: true } })
+  expect(wrapper.get('img.status-dot').attributes('src')).toBe(`/assets/dashboard/figma/direction/status-${asset}.svg`)
+  expect(wrapper.get('img.status-dot').attributes('width')).toBe('6')
+  expect(wrapper.text()).toBe(label)
+})
+
+it('keeps individual quiet destination tags free of an aggregate copy count', () => {
+  const wrapper = mount(UiPlateCard, { props: { label: 'Synced', kind: 'backup', host: 'fl-main', count: 3, compact: true, quiet: true } })
+  expect(wrapper.text()).toBe('fl-main')
+})

@@ -1,9 +1,11 @@
 export type Health = 'ready' | 'stopped' | 'standby' | 'degraded' | 'unknown'
-export type AppState = 'Running' | 'Stopped' | import('@floatlab/client').Stack['state']
+export type AppState = 'Running' | 'Stopped' | 'Paused' | import('@floatlab/client').Stack['state']
 export interface HostItem {
   id: string
   name: string
   health: Health
+  replicaStorageBytes?: number
+  replicaPercent?: number
   role?: string
   network?: string
   address?: string
@@ -13,6 +15,9 @@ export interface HostItem {
   cpu: string
   memory?: number
   disk?: number
+  networkRate?: number
+  networkUtilization?: number
+  cpuHistory?: number[]
 }
 export interface TransferStatus {
   label: string
@@ -34,9 +39,11 @@ export interface DirectoryApp {
   dataset?: string
   storageUsedBytes?: number
   host: string
+  replicaHosts?: string[]
   standby: string
   backup: string
   group: string
+  metrics?: { cpu?: number; memory?: number; disk?: number; network?: number }
   actionPending?: boolean
   moveAvailable?: boolean
   runtimeMotion?: 'restart'

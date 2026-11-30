@@ -274,6 +274,10 @@ describe('Workload detail', () => {
     const label = status[0]!.toUpperCase() + status.slice(1)
     expect(wrapper.get('.container-detail .plate-card').text()).toContain(label)
     await wrapper.get('.container-detail .plate-card').trigger('click')
+    const pause = wrapper.findAll('[role="menuitem"]').find(button => /^(Pause|Resume) container$/.test(button.text()))
+    expect(Boolean(pause)).toBe(['running', 'paused'].includes(status))
+    if (pause) expect(pause.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.container-detail .plate-card').classes()).toContain('compact')
     const running = ['running', 'starting', 'paused'].includes(status)
     const action = wrapper.findAll('[role="menuitem"]').find(button => button.text() === (running ? 'Stop container' : 'Start container'))!
     expect(action.attributes('disabled')).toBeUndefined()

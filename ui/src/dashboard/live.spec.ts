@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composeNetwork, appItem, auditEvent, hostItem, labEvent, latest, percentage } from './live'
+import { workloadMetrics, composeNetwork, appItem, auditEvent, hostItem, labEvent, latest, percentage } from './live'
 import { node, stack } from './live-fixtures'
 describe('Live dashboard mapping', () => {
   it('maps workload history without inventing missing hosts or workloads', () => {
@@ -51,4 +51,10 @@ describe('Live dashboard mapping', () => {
     expect(composeNetwork('[')).toEqual({ address: '—', ports: [] })
   })
 
+})
+
+it('maps workload metrics without inventing missing disk or network data', () => {
+  const point = (label: string, value: number) => ({ label, unit: '', points: [{ timestamp: 1, value }] })
+  expect(workloadMetrics([point('cpu', 12), point('mem', 50), point('net_rx', 2), point('net_tx', 3)], { node_id: 'n', range: '1h', series: { memory_total_bytes: { name: '', labels: {}, points: [{ ts: 1, value: 200 }] } } })).toEqual({ cpu: 12, memory: 25, network: 5 })
+  expect(workloadMetrics([point('cpu', NaN), point('net_rx', 2)])).toEqual({ cpu: undefined, memory: undefined, network: undefined })
 })

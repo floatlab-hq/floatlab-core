@@ -14,3 +14,5 @@ export const Default: StoryObj<typeof meta> = {}
 export const Empty: StoryObj<typeof meta> = { args: { events: [] } }
 
 export const ReadOnly: StoryObj<typeof meta> = { args: { readonly: true } }
+
+export const Spreadsheet: StoryObj<typeof meta> = { args: { dense: true } }

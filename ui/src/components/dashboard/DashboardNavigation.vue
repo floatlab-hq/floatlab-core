@@ -32,7 +32,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 <template>
   <header class="dashboard-navigation">
     <a class="dashboard-brand" href="#dashboard" aria-label="FloatLab dashboard">
-      <UiAssetIcon src="/assets/dashboard/imgFloatLabLogo.svg" :size="34" />
+      <UiAssetIcon src="/assets/dashboard/figma/direction/logo.svg" :size="30" />
       <span>FloatLab</span>
     </a>
     <div class="dashboard-command-container">
@@ -58,17 +58,17 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 </template>
 
 <style scoped>
-.dashboard-navigation { display: flex; align-items: center; gap: var(--space-3); height: var(--height-control); }
-.dashboard-brand { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--text-primary); text-decoration: none; font-size: var(--text-heading); line-height: var(--line-heading); }
+.dashboard-navigation { display: flex; align-items: center; gap: 10px; height: 48px; font-family: var(--font-ui); }
+.dashboard-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text-primary); text-decoration: none; font-size: 24px; font-weight: 600; line-height: 35px; }
 .dashboard-brand .asset-icon { color: var(--omarchy-accent); }
-.dashboard-command-container { flex: 1; min-width: 0; }
-.dashboard-command { width: 100%; justify-content: space-between; min-width: 0; text-align: left; }
+.dashboard-command-container { margin-left: auto; min-width: 0; }.dashboard-command-container:has(.command-console) { flex: 1; }
+.dashboard-command { width: 32px; min-height: 32px; padding: 0; justify-content: center; border-radius: 8px; background: transparent; }.command-title { display: none; }
 .command-hint { color: var(--text-placeholder); }
-.dashboard-events { gap: 10px; }
+.dashboard-events { gap: 5px; min-height: 32px; padding: 0 8px; border-radius: 8px; background: transparent; font-size: 12px; }.dashboard-events > span:first-child { display: none; }
 .dashboard-events.has-errors { color: var(--status-error); }
 .dashboard-events.has-warnings { color: var(--status-warning); }
 .dashboard-settings-container { position: relative; }
-.dashboard-settings { width: var(--height-control); padding: 0; }
+.dashboard-settings { width: 32px; min-height: 32px; padding: 0; border-radius: 8px; background: transparent; }
 .dashboard-settings-dropdown { position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); display: grid; min-width: 160px; padding: 4px; background: var(--surface-recessed); border: 1px solid var(--line); border-radius: var(--radius); }
 .dashboard-settings-dropdown .button { text-align: left; }
 @media (max-width: 800px) { .command-hint { display: none; } }
