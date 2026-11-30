@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- Track archive-import ownership on workload datasets so interrupted imports can safely resume or clean up.
+- Report node storage and system metrics to the dashboard, and handle a missing ZFS pool on blank installer disks.
+- In-place host upgrades require a qualified source version. This release has no qualified sources.
+
 ## 0.4.0
 
 - Check the appliance ZFS pool daily and after boot. Start a scrub when no full scrub has completed in the last 30 days, leaving active or paused scans alone. Report scrub state, progress, repaired bytes, and errors to management.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- Redesign the dashboard around nodes and their apps, with workload metrics, multi-select actions, and drag-to-move.
+- Use **Add app** to install from the catalogue, restore a stack archive, or create an app with the Compose editor. Export a stopped app with its configuration and persistent data.
+- Guide initial lab setup with host and DNS alerts. Configure notification delivery to messaging services, webhooks, and browsers.
+- Keep dashboard sessions signed in across refreshes and support the 0.5.x host series.
+
 ## 0.4.0
 
 - Move a running stack to another lab host from the dashboard, CLI, or API. Seed the destination while the source runs, then stop the source for the final sync. The former primary becomes a backup target, and published services get an address from the destination pool.
