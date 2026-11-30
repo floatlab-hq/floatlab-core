@@ -308,7 +308,7 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 			srv.Handler().ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/v1/storage/backups") || strings.HasPrefix(r.URL.Path, "/api/v1/storage/replication") || strings.HasPrefix(r.URL.Path, "/api/v1/stacks") || strings.HasPrefix(r.URL.Path, "/api/v1/operations/") || strings.HasPrefix(r.URL.Path, "/api/v1/failover/") || (r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes/"+hostNodeID+"/health") {
+		if allowsPeerWorkloadRequest(r, hostNodeID) {
 			srv.Handler().ServeHTTP(w, r)
 			return
 		}
@@ -354,4 +354,19 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 		}
 	}()
 	return nil
+}
+
+func allowsPeerWorkloadRequest(r *http.Request, hostNodeID string) bool {
+	if r.Method == http.MethodPost {
+		if route, ok := strings.CutPrefix(r.URL.Path, "/api/v1/app-catalog/"); ok {
+			app, ok := strings.CutSuffix(route, "/"+hostNodeID+"/start")
+			return ok && app != "" && !strings.Contains(app, "/")
+		}
+	}
+	return strings.HasPrefix(r.URL.Path, "/api/v1/storage/backups") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/storage/replication") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/stacks") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/operations/") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/failover/") ||
+		(r.Method == http.MethodGet && r.URL.Path == "/api/v1/nodes/"+hostNodeID+"/health")
 }
