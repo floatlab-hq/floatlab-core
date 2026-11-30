@@ -7,6 +7,18 @@ const args = { api: interactiveFixtureApi() }
 const meta: Meta<typeof LiveDashboard> = { title: '2. Pattern/Live Dashboard', component: LiveDashboard, args, parameters: { layout: 'fullscreen', docs: { description: { component: 'Routine lifecycle, sync, snapshot, and backup actions execute directly from their controls. Requests disable duplicate actions while pending, errors appear inline, and the command palette draft is preserved.' } } }, render: args => ({ components: { LiveDashboard }, setup: () => ({ args }), template: '<LiveDashboard v-bind="args" />' }) }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
+export const InitialSetup: StoryObj<typeof meta> = {
+  args: { api: {
+    ...interactiveFixtureApi([]),
+    listAlerts: async () => [
+      { id: 'dns', rule_id: 'setup.dns', kind: 'setup', severity: 'info', state: 'active', message: 'Connect DNS for management HTTPS.', created_at: node.created_at },
+      { id: 'host', rule_id: 'setup.second_host', kind: 'setup', severity: 'info', state: 'active', message: 'Add a second host for backups.', created_at: node.created_at },
+      { id: 'quorum', rule_id: 'setup.third_host', kind: 'setup', severity: 'info', state: 'active', message: 'Add a third host for failover quorum.', created_at: node.created_at },
+    ],
+    getLabDNS: async () => ({ state: 'unconfigured', message: 'Connect DNS for management HTTPS.' }),
+    configureLabDNS: async () => ({ state: 'checking', message: 'Waiting for the first DNS check.' }),
+  } },
+}
 export const Activity: StoryObj<typeof meta> = {
   args: { api: { ...interactiveFixtureApi(), listNotifications: async () => [], listAuditLog: async () => [
     { id: 'audit-1', actor: 'admin', action: 'StartStack', resource_type: 'stack', resource_id: stack.id, ts: '2026-11-02T05:00:00Z', outcome: 'failed' },

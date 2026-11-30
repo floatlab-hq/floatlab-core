@@ -1,6 +1,6 @@
 import type { Container, ExecResult, FloatLabApi, HostNetworkApi, HostNetworkStatus, HostNetworkChange, NetworkPool, LogLine, Node, Stack, StackMetricSeries, UpdateApi, UpdateRelease, UpdateStatus } from "./types";
 import type { AuditEntry, DashboardApi, StackMoveApi, FailoverApi, TokenResponse, RaftHealth, Notification, NodeStats, StorageStats } from "./types";
-import type { LabApi, BackupApi, BackupRestoreApi } from "./types";
+import type { LabApi, LabDNSApi, BackupApi, BackupRestoreApi } from "./types";
 import type { AlertsApi } from "./types";
 import type { HttpApi, HttpRequest } from "./types";
 import type { StackArchiveApi, StackImportAccepted } from './archives';
@@ -20,7 +20,7 @@ export function normalizeApiUrl(url: string): string {
   return parsed.toString().replace(/\/$/, "");
 }
 
-export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNetworkApi & DashboardApi & StackMoveApi & FailoverApi & UpdateApi & LabApi & BackupApi & BackupRestoreApi & AlertsApi & StackArchiveApi & HttpApi {
+export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNetworkApi & DashboardApi & StackMoveApi & FailoverApi & UpdateApi & LabApi & LabDNSApi & BackupApi & BackupRestoreApi & AlertsApi & StackArchiveApi & HttpApi {
   const baseUrl = normalizeApiUrl(options.baseUrl);
   const send = async <T>(path: string, init: HttpRequest = {}, negotiated = false): Promise<T> => {
     const headers = new Headers(init.headers);
@@ -85,7 +85,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
       return response;
     },
     importStackArchive: (file, name, networkPool, key, signal) => send<StackImportAccepted>(`/stacks/import${query({ name, network_pool: networkPool })}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'idempotency-key': key }, body: file, signal }),
-    listAlerts: state => send(`/alerts${query({state})}`),
+    listAlerts: (state, kind) => send(`/alerts${query({state, kind})}`),
     getAlert: id => send(`/alerts/${encodeURIComponent(id)}`),
     silenceAlert: (id, until, key) => mutation(`/alerts/${encodeURIComponent(id)}/silence`, "POST", key, {until}),
     listAlertRules: () => send('/alert-rules'),
@@ -107,6 +107,8 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
  triggerReplication: (stack, node, dataset, key) => mutation(`/storage/replication/${encodeURIComponent(stack)}/trigger${query({dest_node_id:node,dataset})}`, "POST", key),
  listReplication: stack => send(`/storage/replication${query({stack_id:stack})}`),
  getLabStatus: () => send("/lab/status"),
+ getLabDNS: () => send("/lab/dns"),
+ configureLabDNS: request => send("/lab/dns", { method: "PUT", body: JSON.stringify(request) }),
     listLabMembers: () => send("/lab/members"),
     createLabInvitation: () => send("/lab/invitations", { method: "POST" }),
     joinLab: request => send("/lab/join", { method: "POST", body: JSON.stringify(request) }),

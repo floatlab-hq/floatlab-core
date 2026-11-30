@@ -3,7 +3,7 @@
   networking.useNetworkd = true;
   networking.useDHCP = lib.mkForce false;
   networking.networkmanager.enable = lib.mkForce false;
-  networking.firewall.allowedTCPPorts = [ 8080 ];
+  networking.firewall.allowedTCPPorts = [ 8080 8443 ];
   systemd.network.enable = true;
   systemd.network.wait-online.extraArgs = [ "--interface=floatlab-lan:routable" "--ipv4" ];
   services.resolved.enable = true;

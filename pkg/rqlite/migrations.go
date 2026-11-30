@@ -6,6 +6,13 @@ import "context"
 // Safe to call on every startup (uses CREATE TABLE IF NOT EXISTS).
 func Migrate(ctx context.Context, c *Client) error {
 	stmts := []Statement{
+		{SQL: `CREATE TABLE IF NOT EXISTS lab_dns (
+			id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL,
+			provider TEXT NOT NULL, domain TEXT NOT NULL, hostname TEXT NOT NULL,
+			node_id TEXT NOT NULL, token TEXT NOT NULL, published_at INTEGER NOT NULL DEFAULT 0,
+			verified_day TEXT NOT NULL DEFAULT '', checked_at INTEGER NOT NULL DEFAULT 0,
+			message TEXT NOT NULL DEFAULT '', tls_ready INTEGER NOT NULL DEFAULT 0
+		)`},
 		{SQL: `CREATE TABLE IF NOT EXISTS monitoring_checks (id TEXT PRIMARY KEY, producer TEXT NOT NULL, state_json TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 0)`},
 		{SQL: `CREATE TABLE IF NOT EXISTS monitoring_observations (id TEXT PRIMARY KEY, check_id TEXT NOT NULL, recorded_at TEXT NOT NULL, result_json TEXT NOT NULL)`},
 		{SQL: `CREATE INDEX IF NOT EXISTS idx_monitoring_observations_check ON monitoring_observations(check_id,recorded_at)`},

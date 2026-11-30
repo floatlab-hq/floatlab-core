@@ -55,6 +55,45 @@ paths:
                     items: {$ref: '#/components/schemas/LabMember'}
         '401': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /lab/dns:
+    get:
+      operationId: getLabDNS
+      summary: Read lab DNS and management HTTPS status
+      tags: [lab]
+      responses:
+        '200':
+          description: Lab DNS status without credentials
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LabDNSStatus'}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    put:
+      operationId: configureLabDNS
+      summary: Configure a DNS provider and issue a management certificate on this host
+      tags: [lab]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, domain, hostname, api_token, agree_to_lets_encrypt_terms]
+              properties:
+                provider: {$ref: '#/components/schemas/LabDNSProvider'}
+                domain: {type: string, description: Provider-managed public DNS zone}
+                hostname: {type: string, description: Management hostname in this DNS zone}
+                api_token: {type: string, format: password, minLength: 1, description: Provider API token with permission to read the zone and write DNS records}
+                agree_to_lets_encrypt_terms: {type: boolean, enum: [true]}
+      responses:
+        '202':
+          description: Settings saved and scheduled for verification
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LabDNSStatus'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /lab/invitations:
     post:
       operationId: createLabInvitation
@@ -214,6 +253,20 @@ components:
             properties:
               error: {type: string}
   schemas:
+    LabDNSProvider:
+      type: string
+      enum: [cloudflare, digitalocean]
+    LabDNSStatus:
+      type: object
+      required: [state, message]
+      properties:
+        provider: {$ref: '#/components/schemas/LabDNSProvider'}
+        domain: {type: string}
+        hostname: {type: string}
+        node_id: {type: string, description: Host responsible for DNS verification and management HTTPS}
+        https_url: {type: string, format: uri}
+        state: {type: string, enum: [unconfigured, checking, attention, ready]}
+        message: {type: string}
     WorkloadIdentity:
       type: object
       required: [node_id, generation, revision]

@@ -13,7 +13,7 @@ export type Alert = components["schemas"]["Alert"];
 export type AlertRule = components["schemas"]["AlertRule"];
 export type AlertRuleUpdate = Partial<components["schemas"]["AlertRuleUpdate"]>;
 export interface AlertsApi {
-  listAlerts(state?: Alert["state"]): Promise<Alert[]>;
+  listAlerts(state?: Alert["state"], kind?: string): Promise<Alert[]>;
   getAlert(id: string): Promise<Alert>;
   silenceAlert(id: string, until: string, key: string): Promise<Alert>;
   listAlertRules(): Promise<AlertRule[]>;
@@ -141,6 +141,12 @@ export interface UpdateApi {
 
 export type LabInvitation = { lab_id: string; bootstrap_url: string; token: string; fingerprint: string; expires_at: string };
 export type LabJoinRequest = { invitation: LabInvitation; peer_url: string; raft_address: string; rqlite_address: string };
+export type LabDNSStatus = operations["getLabDNS"]["responses"][200]["content"]["application/json"];
+export type LabDNSRequest = operations["configureLabDNS"]["requestBody"]["content"]["application/json"];
+export interface LabDNSApi {
+  getLabDNS(): Promise<LabDNSStatus>;
+  configureLabDNS(request: LabDNSRequest): Promise<LabDNSStatus>;
+}
 export interface LabApi {
   getLabStatus(): Promise<Record<string, unknown>>;
   listLabMembers(): Promise<Record<string, unknown>>;

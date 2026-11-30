@@ -549,6 +549,11 @@ paths:
       operationId: listAlerts
       tags: [config]
       parameters:
+        - name: kind
+          in: query
+          description: Producer incident kind, such as setup.
+          schema:
+            type: string
         - name: state
           in: query
           schema:

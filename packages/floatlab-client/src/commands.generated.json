@@ -998,6 +998,15 @@
                 "description": "List alerts",
                 "options": [
                   {
+                    "name": "--query-kind",
+                    "arguments": [
+                      {
+                        "name": "kind",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
                     "name": "--query-state",
                     "arguments": [
                       {
@@ -1042,6 +1051,14 @@
                         "method": "GET",
                         "path": "/alerts",
                         "parameters": [
+                          {
+                            "name": "kind",
+                            "in": "query",
+                            "option": "--query-kind",
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
                           {
                             "name": "state",
                             "in": "query",
@@ -1093,6 +1110,7 @@
                         {
                           "operationId": "listAlerts",
                           "inputs": {
+                            "query/kind": "option:--query-kind",
                             "query/state": "option:--query-state",
                             "query/severity": "option:--query-severity",
                             "query/stack_id": "option:--query-stack-id",
@@ -2328,6 +2346,115 @@
             "name": "lab",
             "commands": [
               {
+                "name": "configureLabDNS",
+                "description": "Configure a DNS provider and issue a management certificate on this host",
+                "options": [
+                  {
+                    "name": "--body",
+                    "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                    "arguments": [
+                      {
+                        "name": "body",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body-file",
+                    "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                    "arguments": [
+                      {
+                        "name": "path",
+                        "required": true,
+                        "metadata": [
+                          {
+                            "name": "floatlab",
+                            "value": {
+                              "provider": "files"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "metadata": [
+                      {
+                        "name": "floatlab",
+                        "value": {
+                          "capability": "files"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "PUT",
+                        "path": "/lab/dns",
+                        "parameters": [],
+                        "requestBody": {
+                          "required": true,
+                          "content": {
+                            "application/json": {
+                              "schema": {
+                                "type": "object",
+                                "required": [
+                                  "provider",
+                                  "domain",
+                                  "hostname",
+                                  "api_token",
+                                  "agree_to_lets_encrypt_terms"
+                                ],
+                                "properties": {
+                                  "provider": {
+                                    "type": "string",
+                                    "enum": [
+                                      "cloudflare",
+                                      "digitalocean"
+                                    ]
+                                  },
+                                  "domain": {
+                                    "type": "string",
+                                    "description": "Provider-managed public DNS zone"
+                                  },
+                                  "hostname": {
+                                    "type": "string",
+                                    "description": "Management hostname in this DNS zone"
+                                  },
+                                  "api_token": {
+                                    "type": "string",
+                                    "format": "password",
+                                    "minLength": 1,
+                                    "description": "Provider API token with permission to read the zone and write DNS records"
+                                  },
+                                  "agree_to_lets_encrypt_terms": {
+                                    "type": "boolean",
+                                    "enum": [
+                                      true
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "configureLabDNS",
+                          "inputs": {
+                            "body": "option:--body"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
                 "name": "createLabInvitation",
                 "description": "Issue a single-use 15-minute enrollment invitation",
                 "metadata": [
@@ -2343,6 +2470,29 @@
                       "api": [
                         {
                           "operationId": "createLabInvitation",
+                          "inputs": {}
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "getLabDNS",
+                "description": "Read lab DNS and management HTTPS status",
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/lab/dns",
+                        "parameters": [],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "getLabDNS",
                           "inputs": {}
                         }
                       ]

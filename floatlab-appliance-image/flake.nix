@@ -52,7 +52,7 @@
         preBuild = pkgs.lib.optionalString instrument ''
           export GOFLAGS="$GOFLAGS -cover -coverpkg=./... -covermode=atomic"
         '';
-        vendorHash = "sha256-04JKC0oqQh2krUWYXeE3Gb6A76AlVCcDeId3Ngcl520=";
+        vendorHash = "sha256-KsjL98RTQub2r0eQSY1qQinm1+08AxyQVluvCmw21zQ=";
       };
       floatlab-binaries = buildBinaries "floatlab-host" hostVersion [ "cmd/floatlab-hostd" ];
       floatlab-manage-binaries = buildBinaries "floatlab-manage" "0.1.0-dev" [ "cmd/floatlab-control" ];

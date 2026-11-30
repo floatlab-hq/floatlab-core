@@ -45,6 +45,9 @@ func (s *Server) runUpdateBackground(ctx context.Context) {
 		var checks sync.WaitGroup
 		checks.Go(func() { s.runPeerReachability(ctx) })
 		checks.Go(func() { s.runNotificationDelivery(ctx) })
+		if s.labSetup != nil {
+			checks.Go(func() { s.runLabSetup(ctx) })
+		}
 		s.runAlertEvaluator(ctx)
 		checks.Wait()
 	})

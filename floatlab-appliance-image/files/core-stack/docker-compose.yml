@@ -60,6 +60,7 @@ services:
       - --register-local-node
     ports:
       - "9443:9443"
+      - "8443:8443"
       - "0.0.0.0:8080:8080"
     volumes:
       - /run/floatlab:/run/floatlab

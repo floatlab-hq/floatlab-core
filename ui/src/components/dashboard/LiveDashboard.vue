@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { IconDownload, IconFileImport, IconFilePlus } from '@tabler/icons-vue'
 import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
-import type { StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
+import type { Alert, AlertsApi, LabDNSApi, LabDNSStatus, StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
 import { appItem, auditEvent, hostItem, labEvent, latest } from '../../dashboard/live'
 import type { PoolSummary, StorageDataset } from '../../dashboard/types'
 import { protectionStatus } from '../../dashboard/protection'
@@ -25,10 +25,11 @@ import UiNodePlate from './UiNodePlate.vue'
 import LiveHostDetail from './LiveHostDetail.vue'
 import ApplianceUpdates from './ApplianceUpdates.vue'
 import BackupTargets from './BackupTargets.vue'
+import LabDNSSettings from './LabDNSSettings.vue'
 import StackArchive from './StackArchive.vue'
 import NotificationDestinations from './NotificationDestinations.vue'
 import { notificationSettingsApi, type StackArchiveApi } from '@floatlab/client'
-const props = defineProps<{ api: DashboardApi & FloatLabApi & Partial<UpdateApi & BackupApi & BackupRestoreApi & StackMoveApi & FailoverApi & HttpApi & StackArchiveApi & Pick<HostNetworkApi, 'listNetworkPools'>> }>()
+const props = defineProps<{ api: DashboardApi & FloatLabApi & Partial<UpdateApi & BackupApi & BackupRestoreApi & StackMoveApi & FailoverApi & HttpApi & StackArchiveApi & Pick<HostNetworkApi, 'listNetworkPools'> & Pick<AlertsApi, 'listAlerts'> & LabDNSApi> }>()
 const archiveApi = computed(() => props.api.exportStackArchive && props.api.importStackArchive ? props.api as StackArchiveApi & Partial<Pick<StackMoveApi, 'getOperation'>> : undefined)
 const notificationApi = computed(() => props.api.request ? notificationSettingsApi(props.api as HttpApi) : undefined)
 const updateApi = computed(() => props.api.listUpdateReleases && props.api.getUpdateStatus && props.api.runUpdateAction ? props.api as UpdateApi : undefined)
@@ -38,6 +39,9 @@ const nodes = ref<Node[]>([])
 const stacks = ref<Stack[]>([])
 const notifications = ref<Notification[]>([])
 const activity = ref<AuditEntry[]>([])
+const setupAlerts = ref<Alert[]>([])
+const labDNS = ref<LabDNSStatus>()
+const hasDNSAlert = computed(() => setupAlerts.value.some(alert => alert.rule_id === 'setup.dns'))
 const raft = ref<RaftHealth>()
 const stats = ref<Record<string, NodeStats>>({})
 const storage = ref<Record<string, StorageStats>>({})
@@ -186,6 +190,13 @@ async function refreshAppStorage() {
     appStorage.value = usage
   })
 }
+async function refreshLabDNS() {
+  if (!props.api.getLabDNS) return
+  await read('Lab DNS', props.api.getLabDNS().catch(cause => {
+    if (cause instanceof ApiError && (cause.code === 'lab_dns_unavailable' || cause.status === 404)) return undefined
+    throw cause
+  }), value => { labDNS.value = value })
+}
 async function refresh() {
   if (loading.value || !active) return
   loading.value = true; errors.value = []
@@ -197,6 +208,8 @@ async function refresh() {
     read('Activity', props.api.listAuditLog(), value => { activity.value = value }),
     read('Cluster', props.api.getRaftHealth(), value => { raft.value = value }),
     refreshAppStorage(),
+    ...(props.api.listAlerts ? [read('Setup alerts', props.api.listAlerts('active', 'setup'), value => { setupAlerts.value = value })] : []),
+    refreshLabDNS(),
   ])
   if (!active) return
   await refreshProtection()
@@ -460,6 +473,16 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
       <template #messages>
         <p v-if="catalogNotice" role="status">{{ catalogNotice }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
         <div v-if="errors.length" role="alert"><p v-for="error in errors" :key="error">{{ error }}</p></div>
+        <section v-if="setupAlerts.length" aria-labelledby="setup-heading" class="setup-alerts">
+          <h2 id="setup-heading">Lab setup</h2>
+          <ul>
+            <li v-for="alert in setupAlerts" :key="alert.id">
+              <span>{{ alert.message }}</span>
+              <UiButton v-if="alert.rule_id === 'setup.dns' && labDNS && api.configureLabDNS" variant="plain" @click="action('lab-dns')">DNS settings</UiButton>
+              <UiButton v-if="alert.rule_id === 'setup.second_host' || alert.rule_id === 'setup.third_host'" variant="plain" @click="action('add-host')">Invite a host</UiButton>
+            </li>
+          </ul>
+        </section>
         <template v-for="(move, id) in moves" :key="id">
           <div v-if="utility !== 'move' || selectedApp !== id" role="status">{{ moveMessage(move) }}<span v-if="move.error"> · {{ move.error }}</span></div>
         </template>
@@ -492,6 +515,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
           </div>
         </DetailPanel>
         <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="catalogAccepted" @unauthorized="emit('logout')" />
+        <LabDNSSettings v-if="utility === 'lab-dns' && labDNS && api.configureLabDNS" :status="labDNS" :save="api.configureLabDNS" @close="close" @saved="labDNS = $event" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
         <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="events" readonly /></DetailPanel>
         <DetailPanel v-if="utility === 'notifications'" title="Notification destinations" @close="close"><NotificationDestinations v-if="notificationApi" :api="notificationApi" /><p v-else>Notification settings are unavailable from this client.</p></DetailPanel>
@@ -551,7 +575,12 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <LiveHostDetail v-if="selectedNode" :key="selectedNode.id" :node="selectedNode" :apps="selectedApps" :load-pool="loadPool" :load-datasets="loadDatasets" :stats="stats[selected]" :logs="logs[selected]" :loading="loading" @close="close" />
         <ApplianceUpdates v-if="selectedNode && updateApi" :key="selectedNode.id + '-updates'" :api="updateApi" :node-id="selectedNode.id" />
       </template>
-      <template #footer-actions><div class="dashboard-controls"><span v-if="raft?.dev_mode" role="status">Development mode</span></div></template>
+      <template #footer-actions>
+        <div class="dashboard-controls">
+          <span v-if="raft?.dev_mode" role="status">Development mode</span>
+          <UiButton v-if="labDNS && api.configureLabDNS && !hasDNSAlert" variant="plain" @click="action('lab-dns')">Lab DNS settings</UiButton>
+        </div>
+      </template>
     </LabDashboard>
     <CreateApp v-if="creating" :nodes="nodes" :api="api" @close="closeCreate" @created="refresh" @started="refresh" />
   </main>
@@ -570,4 +599,8 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 .add-app-options strong { color: var(--text-primary); }
 .move-form { display: grid; gap: 8px; justify-items: start; }
 [role="alert"] { color: var(--status-error); }
+.setup-alerts h2 { font-size: var(--text-control); margin-bottom: var(--space-2); }
+.setup-alerts ul { margin: 0; padding-left: var(--space-5); }
+.setup-alerts li { margin-bottom: var(--space-1); }
+.setup-alerts .button { margin-left: var(--space-2); }
 </style>
