@@ -7,7 +7,11 @@ const meta: Meta<typeof AppCatalog> = {
   component: AppCatalog,
   args: {
     nodes: [node, { ...node, id: 'node-2', name: 'lab-beta' }],
-    request: async (path) => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : { status: 'pending' },
+    request: async (path) => path === '/app-catalog' ? [
+      { id: 'pingvin-share', title: 'Pingvin Share', tagline: 'Self-hosted file sharing', description: 'Share files with expiring links and password protection.', category: 'Productivity', icon: 'https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@07178f6d2c2797bd93e4260ba72f3ee972b1041e/Apps/Pingvin-Share/icon.svg' },
+      { id: 'actualbudget', title: 'Actual Budget', tagline: 'Private envelope budgeting', description: 'Track spending and manage a household budget.', category: 'Finance', icon: 'https://cdn.jsdelivr.net/gh/IceWhaleTech/CasaOS-AppStore@07178f6d2c2797bd93e4260ba72f3ee972b1041e/Apps/ActualBudget/icon.svg' },
+      { id: 'legacy-app' },
+    ] : { status: 'pending' },
   },
   argTypes: { onAccepted: { action: 'accepted' }, onClose: { action: 'close' } },
 }

@@ -4097,6 +4097,15 @@ export interface operations {
                         id: string;
                         /** @description Compose path within the published catalog repository. */
                         compose: string;
+                        title?: string;
+                        tagline?: string;
+                        description?: string;
+                        category?: string;
+                        /**
+                         * Format: uri
+                         * @description HTTPS URL of the catalog app's icon.
+                         */
+                        icon?: string;
                     }[];
                 };
             };

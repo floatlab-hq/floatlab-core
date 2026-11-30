@@ -425,10 +425,11 @@ In **Container Apps**, choose **Install app**, select an app from the
 [FloatLab catalog](https://github.com/floatlab-hq/floatlab-apps), and choose
 the target node. FloatLab provisions and starts the app as a regular workload.
 Apps that publish ports use the node's configured service network.
+Search the catalog by app name, description, or category.
 
 #### Importing catalog templates
 
-Call `compose.SanitizeCatalogCompose` from Go or build the standalone importer
+Call `compose.SanitizeCatalogTemplate` from Go or build the standalone importer
 with `go build ./cmd/floatlab-catalog-sanitize`.
 
 ```sh
@@ -440,10 +441,25 @@ catalog entry was skipped, with the reason on stderr. Exit status `1` indicates
 a usage or I/O error.
 
 The sanitizer accepts image-based Compose on the default project network and
-converts declared mounts to project-relative directory binds. These directories
-start empty, including those converted from named volumes. CasaOS metadata is
-discarded. The installer supplies the workload name and its trusted `x-fl-stack`
-placement and storage settings when creating the workload.
+converts declared mounts to project-relative directory binds such as
+`./hugo-project:/project`. These directories start empty, including those
+converted from named volumes. Published templates preserve `x-casaos` metadata. When
+installing, FloatLab drops the catalog metadata and supplies the workload name,
+placement, and storage settings.
+Templates that mount the Docker socket are skipped.
+
+Direct references such as `TZ=$TZ` are supported for `TZ`, `PGID`, and `PUID` in
+service environments. The installer resolves them from the management service
+environment on the selected node. An unset variable resolves to an empty string.
+
+To regenerate the catalog from upstream Git checkouts, pass the official source
+first. The first compatible template for each app ID is published. The output
+directory must be new and contains the templates, index, skip report, and
+upstream licenses.
+
+```sh
+floatlab-catalog-sanitize --catalog generated-catalog /path/to/CasaOS-AppStore /path/to/zimaos-apps
+```
 
 ### FloatLab Net - Networking Management
 

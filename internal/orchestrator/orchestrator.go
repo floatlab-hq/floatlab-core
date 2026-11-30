@@ -235,7 +235,27 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	log = log.With(zap.String("stack", stack.Name), zap.String("node_id", stack.PrimaryNodeID))
 	log.Info("orchestrator: provisioning")
 
+	var networkAttempted bool
+	var staged map[string]compose.Mount
 	fail := func(err error) {
+		instance, ok := o.raft.FSM().State(stack.ID)
+		if !ok || instance.State != run.StateProvisioning || !instance.UpdatedAt.Equal(generation) {
+			return
+		}
+		if networkAttempted {
+			cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancelCleanup()
+			if cleanupErr := ipam.RemoveStackIPv4(cleanupCtx, o.db, o.pool, stack.ID, stack.PrimaryNodeID); cleanupErr != nil {
+				log.Warn("orchestrator: clean up network", zap.Error(cleanupErr))
+				err = errors.Join(err, fmt.Errorf("release network: %w", cleanupErr))
+			}
+		}
+		for _, mount := range staged {
+			if cleanupErr := compose.RestoreUncreatedBindData(stack.Name, mount); cleanupErr != nil {
+				log.Warn("orchestrator: recover staged data", zap.Error(cleanupErr))
+				err = errors.Join(err, cleanupErr)
+			}
+		}
 		if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
 			return
 		}
@@ -261,9 +281,22 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		fail(restoreErr)
 		return
 	}
+	if spec.HasPorts {
+		networkAttempted = true
+		if err := ipam.PrepareStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID, spec.NetworkPool); err != nil {
+			log.Error("orchestrator: provision: configure network", zap.Error(err))
+			fail(err)
+			return
+		}
+	}
 	importProjectData := len(restoreTasks.Values) == 0
 	if importProjectData {
-		if err := compose.StageBindData(stack.Name, spec.Mounts); err != nil {
+		staged, err = o.newProvisionBinds(ctx, stack, spec.Mounts)
+		if err != nil {
+			fail(fmt.Errorf("inspect existing bind datasets: %w", err))
+			return
+		}
+		if err := compose.StageBindData(stack.Name, staged); err != nil {
 			log.Error("orchestrator: provision: stage bind data", zap.Error(err))
 			fail(err)
 			return
@@ -282,6 +315,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 			fail(err)
 			return
 		}
+		staged = nil
 	}
 	if o.store.ProjectComposeEnabled() {
 		err = o.store.PublishStackCompose(ctx, stack)
@@ -293,12 +327,9 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		fail(err)
 		return
 	}
-	if spec.HasPorts {
-		if err := ipam.EnsureStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID, spec.NetworkPool); err != nil {
-			if cleanupErr := ipam.RemoveStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID); cleanupErr != nil {
-				log.Warn("orchestrator: clean up network", zap.Error(cleanupErr))
-			}
-			log.Error("orchestrator: provision: configure network", zap.Error(err))
+	if networkAttempted {
+		if err := ipam.ActivateIPv4(ctx, o.db, stack.ID); err != nil {
+			log.Error("orchestrator: provision: activate network", zap.Error(err))
 			fail(err)
 			return
 		}

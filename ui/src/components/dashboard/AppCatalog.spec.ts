@@ -16,7 +16,7 @@ describe('App catalog', () => {
     await flushPromises()
     expect(wrapper.get('#catalog-name').element).toHaveProperty('value', 'pingvin-share')
     expect(wrapper.get('#catalog-node').findAll('option').map(option => option.attributes('value'))).toEqual(['', node.id, target.id])
-    await wrapper.get('#catalog-app').setValue('another-app')
+    await wrapper.get('.catalog-result:not([aria-pressed="true"])').trigger('click')
     expect(wrapper.get('#catalog-name').element).toHaveProperty('value', 'another-app')
     await wrapper.get('#catalog-name').setValue(' My app ')
     await wrapper.get('#catalog-node').setValue(target.id)
@@ -30,6 +30,38 @@ describe('App catalog', () => {
     accept({ image_warnings: 'Image warning' })
     await flushPromises()
     expect(wrapper.emitted('accepted')).toEqual([['My app', 'Image warning']])
+    wrapper.unmount()
+  })
+
+  it('searches metadata and IDs, shows app icons and descriptions, and retains the edited install name', async () => {
+    const icon = 'https://cdn.jsdelivr.net/gh/example/apps@revision/Apps/Example/icon.svg'
+    const request = vi.fn().mockResolvedValue([
+      { id: 'pingvin-share', title: 'Pingvin Share', tagline: 'Share files', description: 'Create protected download links.', category: 'Productivity', icon },
+      { id: 'no-metadata' },
+    ])
+    const wrapper = mount(AppCatalog, { props: { request, nodes: [node] } })
+    await flushPromises()
+    expect(wrapper.get('.catalog-result img').attributes('src')).toBe(icon)
+    expect(wrapper.get('form').text()).toContain('Create protected download links.')
+    expect(wrapper.get('.catalog-result').text()).toContain('Share files')
+    await wrapper.get('.catalog-result img').trigger('error')
+    expect(wrapper.find('img').exists()).toBe(false)
+    expect(wrapper.get('.catalog-result svg').attributes('aria-hidden')).toBe('true')
+    await wrapper.get('#catalog-name').setValue('my-share')
+    const search = wrapper.get('#catalog-search')
+    for (const query of ['PINGVIN share', 'productivity protected', 'share files', 'pingvin-share']) {
+      await search.setValue(query)
+      expect(wrapper.findAll('.catalog-result').map(entry => entry.text())).toEqual(['Pingvin ShareShare files'])
+    }
+    await search.setValue('no-metadata')
+    expect(wrapper.get('.catalog-result').text()).toBe('no-metadata')
+    expect(wrapper.find('form').exists()).toBe(false)
+    await search.setValue('missing')
+    expect(wrapper.get('[role="status"]').text()).toBe('No apps match your search.')
+    await search.setValue('')
+    expect(wrapper.findAll('.catalog-result')).toHaveLength(2)
+    expect(wrapper.get('#catalog-name').element).toHaveProperty('value', 'my-share')
+    expect(request).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

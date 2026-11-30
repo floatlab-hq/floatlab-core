@@ -13,6 +13,17 @@ import (
 
 // EnsureStackIPv4 installs an address, resuming an interrupted reservation when present.
 func EnsureStackIPv4(ctx context.Context, db *rqlite.Client, hosts *hostclient.Pool, stackID, nodeID, networkPool string) error {
+	if err := PrepareStackIPv4(ctx, db, hosts, stackID, nodeID, networkPool); err != nil {
+		return err
+	}
+	if err := ActivateIPv4(ctx, db, stackID); err != nil {
+		return fmt.Errorf("activate network allocation: %w", err)
+	}
+	return nil
+}
+
+// PrepareStackIPv4 reserves and installs the address without announcing it.
+func PrepareStackIPv4(ctx context.Context, db *rqlite.Client, hosts *hostclient.Pool, stackID, nodeID, networkPool string) error {
 	service, reserved, err := StackService(ctx, db, stackID)
 	if err != nil {
 		return err
@@ -49,9 +60,6 @@ func EnsureStackIPv4(ctx context.Context, db *rqlite.Client, hosts *hostclient.P
 	}
 	if _, err := hosts.Execute(ctx, nodeID, "net.service.add", service); err != nil {
 		return fmt.Errorf("add host network service: %w", err)
-	}
-	if err := ActivateIPv4(ctx, db, stackID); err != nil {
-		return fmt.Errorf("activate network allocation: %w", err)
 	}
 	return nil
 }
