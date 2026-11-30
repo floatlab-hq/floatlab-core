@@ -111,6 +111,10 @@ volumes:
 		{name: "label file", service: "    label_file: [/other/labels]\n", reason: "label_file"},
 		{name: "unknown extensions", root: "x-fl-stack: {}\n", reason: "x-fl-stack"},
 		{name: "implicit environment", service: "    environment: [SECRET]\n", reason: "explicit value"},
+		{name: "other environment reference", service: "    environment: {SECRET: $SECRET}\n", reason: "interpolation"},
+		{name: "cross-variable environment reference", service: "    environment: [TZ=$PUID]\n", reason: "interpolation"},
+		{name: "environment reference with default", service: "    environment: {PGID: '${PGID:-1000}'}\n", reason: "interpolation"},
+		{name: "reference in command", service: "    command: 'echo $TZ'\n", reason: "interpolation"},
 		{name: "interpolation", service: "    command: '${COMMAND}'\n", reason: "interpolation"},
 		{name: "Docker socket source", service: "    volumes: ['/var/run/docker.sock:/socket:ro']\n", reason: "Docker socket"},
 		{name: "Docker socket target in another service", service: "  sidecar:\n    image: busybox\n    privileged: true\n    volumes: [{type: bind, source: /DATA/socket, target: /run/docker.sock}]\n", root: "networks: {custom: {}}\n", reason: "services.sidecar.volumes[0]: Docker socket"},
@@ -131,6 +135,53 @@ volumes:
 				t.Fatalf("expected incompatibility mentioning %q, got %q, %v", test.reason, clean, err)
 			}
 		})
+	}
+}
+
+func TestCatalogDirectEnvironmentReferences(t *testing.T) {
+	t.Setenv("TZ", "Australia/Melbourne")
+	t.Setenv("PGID", "")
+	t.Setenv("PUID", "1050")
+	const source = `
+services:
+  app:
+    image: nginx
+    environment:
+      TZ: $TZ
+      PGID: ${PGID}
+  worker:
+    image: busybox
+    environment: ['PUID=${PUID}', TZ=$TZ, KEEP=literal]
+`
+	template, err := SanitizeCatalogTemplate("example", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"TZ: $TZ", "PGID: ${PGID}", "PUID=${PUID}", "TZ=$TZ"} {
+		if !strings.Contains(string(template), value) {
+			t.Errorf("missing %q in published template:\n%s", value, template)
+		}
+	}
+	if strings.Contains(string(template), "Australia/Melbourne") || strings.Contains(string(template), "1050") {
+		t.Fatalf("published template captured the generator environment:\n%s", template)
+	}
+	installed, err := SanitizeCatalogCompose("example", template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := ParseLifecycle(string(installed), "example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for service, variables := range map[string]map[string]string{
+		"app":    {"TZ": "Australia/Melbourne", "PGID": ""},
+		"worker": {"TZ": "Australia/Melbourne", "PUID": "1050", "KEEP": "literal"},
+	} {
+		for name, want := range variables {
+			if value := project.Project.Services[service].Environment[name]; value == nil || *value != want {
+				t.Errorf("%s.%s did not resolve to %q:\n%s", service, name, want, installed)
+			}
+		}
 	}
 }
 

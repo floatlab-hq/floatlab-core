@@ -19,7 +19,8 @@ type catalogTransport func(*http.Request) (*http.Response, error)
 func (f catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
-	const source = "services:\n  app:\n    image: nginx:1.28\n    volumes: [/DATA/app:/data]\nx-casaos: {title: Test App}\n"
+	t.Setenv("TZ", "Australia/Melbourne")
+	const source = "services:\n  app:\n    image: nginx:1.28\n    volumes: [/DATA/app:/data]\n    environment: {TZ: $TZ}\nx-casaos: {title: Test App}\n"
 	const index = `{"apps":[
 		{"id":"test-app","compose":"apps/test-app/docker-compose.yml","title":"Test App","description":"Example description","tagline":"Example tagline","category":"Utilities","icon":"https://cdn.jsdelivr.net/gh/example/apps@commit/Apps/Test/icon.svg"},
 		{"id":"unsafe","compose":"apps/unsafe/docker-compose.yml","icon":"https://other.example/icon.svg"},
@@ -86,6 +87,9 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	stack, err := owner.store.GetStack(t.Context(), id)
 	if err != nil || stack.Name != "my-test-app" || stack.PrimaryNodeID != "node-b" || !strings.Contains(stack.ComposeYAML, "./nginx-data:/data") || strings.Contains(stack.ComposeYAML, "x-casaos") {
 		t.Fatalf("unexpected stack: %+v %v", stack, err)
+	}
+	if !strings.Contains(stack.ComposeYAML, "TZ: Australia/Melbourne") {
+		t.Fatalf("catalog environment was not resolved before storing the workload:\n%s", stack.ComposeYAML)
 	}
 	parsed, err := compose.ParseAndValidate(t.Context(), stack.ComposeYAML, stack.Name)
 	if err != nil || parsed.Extension.NodeName("primary") != "lab-backend" {

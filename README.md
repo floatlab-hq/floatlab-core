@@ -390,6 +390,10 @@ installing, FloatLab drops the catalog metadata and supplies the workload name,
 placement, and storage settings.
 Templates that mount the Docker socket are skipped.
 
+Direct references such as `TZ=$TZ` are supported for `TZ`, `PGID`, and `PUID` in
+service environments. The installer resolves them from the management service
+environment on the selected node. An unset variable resolves to an empty string.
+
 To regenerate the catalog from upstream Git checkouts, pass the official source
 first. The first compatible template for each app ID is published. The output
 directory must be new and contains the templates, index, skip report, and

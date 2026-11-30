@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -21,27 +22,27 @@ var ErrIncompatibleCatalogCompose = errors.New("incompatible catalog Compose")
 
 // SanitizeCatalogCompose adapts a standalone, image-based Compose template for
 // a fresh FloatLab workload. It uses the default project network and turns
-// declared volumes into project-local directory binds. The caller supplies the
-// workload name. Incompatible input returns no output and an error wrapping
-// ErrIncompatibleCatalogCompose.
+// declared volumes into project-local directory binds. Direct references to TZ,
+// PGID, and PUID use the process environment. The caller supplies the workload
+// name. Incompatible input wraps ErrIncompatibleCatalogCompose and returns no output.
 func SanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
 	return sanitizeCatalogCompose(name, source, false)
 }
 
-// SanitizeCatalogTemplate prepares a published template with its CasaOS metadata.
+// SanitizeCatalogTemplate preserves CasaOS metadata and supported environment references.
 func SanitizeCatalogTemplate(name string, source []byte) ([]byte, error) {
 	return sanitizeCatalogCompose(name, source, true)
 }
 
-func sanitizeCatalogCompose(name string, source []byte, preserveMetadata bool) ([]byte, error) {
-	result, err := sanitizeCatalogDocument(name, source, preserveMetadata)
+func sanitizeCatalogCompose(name string, source []byte, publish bool) ([]byte, error) {
+	result, err := sanitizeCatalogDocument(name, source, publish)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrIncompatibleCatalogCompose, err)
 	}
 	return result, nil
 }
 
-func sanitizeCatalogDocument(name string, source []byte, preserveMetadata bool) ([]byte, error) {
+func sanitizeCatalogDocument(name string, source []byte, publish bool) ([]byte, error) {
 	if len(source) > MaxCatalogComposeSize {
 		return nil, errors.New("template exceeds 1 MiB")
 	}
@@ -89,16 +90,22 @@ func sanitizeCatalogDocument(name string, source []byte, preserveMetadata bool) 
 		return nil, errors.New("services: expected at least one service")
 	}
 	volumes := catalogVolumeNames{bySource: make(map[string]string), usedDirectories: make(map[string]bool)}
-	serviceMetadata := make(map[string]any)
+	publishedFields := make(map[string]map[string]any)
 	for _, key := range slices.Sorted(maps.Keys(services)) {
 		service, ok := services[key].(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("services.%s: expected a mapping", key)
 		}
-		if metadata, ok := service["x-casaos"]; preserveMetadata && ok {
-			serviceMetadata[key] = metadata
+		if publish {
+			fields := make(map[string]any)
+			for _, field := range []string{"x-casaos", "environment"} {
+				if value, ok := service[field]; ok {
+					fields[field] = value
+				}
+			}
+			publishedFields[key] = fields
 		}
-		if err := sanitizeCatalogService(key, service, namedVolumes, volumes); err != nil {
+		if err := sanitizeCatalogService(key, service, namedVolumes, volumes, publish); err != nil {
 			return nil, fmt.Errorf("services.%s: %w", key, err)
 		}
 	}
@@ -125,14 +132,14 @@ func sanitizeCatalogDocument(name string, source []byte, preserveMetadata bool) 
 			}
 		}
 	}
-	if !preserveMetadata {
+	if !publish {
 		return result, nil
 	}
 	if metadata, ok := root["x-casaos"]; ok {
 		template["x-casaos"] = metadata
 	}
-	for key, metadata := range serviceMetadata {
-		services[key].(map[string]any)["x-casaos"] = metadata
+	for key, fields := range publishedFields {
+		maps.Copy(services[key].(map[string]any), fields)
 	}
 	result, err = yaml.Marshal(template)
 	if len(result) > MaxCatalogComposeSize {
@@ -179,7 +186,7 @@ func checkCatalogYAML(node *yaml.Node, depth int) error {
 	return nil
 }
 
-func sanitizeCatalogService(name string, service, namedVolumes map[string]any, volumes catalogVolumeNames) error {
+func sanitizeCatalogService(name string, service, namedVolumes map[string]any, volumes catalogVolumeNames, publish bool) error {
 	delete(service, "container_name")
 	if service["network_mode"] == "bridge" {
 		delete(service, "network_mode")
@@ -193,6 +200,13 @@ func sanitizeCatalogService(name string, service, namedVolumes map[string]any, v
 		return errors.New("image: expected a literal container image reference")
 	}
 	delete(service, "x-casaos")
+	if raw, present := service["environment"]; present {
+		environment, err := resolveCatalogEnvironment(raw, publish)
+		if err != nil {
+			return fmt.Errorf("environment: %w", err)
+		}
+		service["environment"] = environment
+	}
 	if err := checkCatalogServiceOptions(service); err != nil {
 		return err
 	}
@@ -218,22 +232,47 @@ func sanitizeCatalogService(name string, service, namedVolumes map[string]any, v
 	return checkCatalogLiterals(service)
 }
 
-func checkCatalogServiceOptions(service map[string]any) error {
-	switch env := service["environment"].(type) {
+func resolveCatalogEnvironment(raw any, publish bool) (any, error) {
+	switch env := raw.(type) {
 	case map[string]any:
-		for _, value := range env {
+		resolved := maps.Clone(env)
+		for name, value := range env {
 			if value == nil {
-				return errors.New("environment: every variable needs an explicit value")
+				return nil, errors.New("every variable needs an explicit value")
+			}
+			if text, ok := value.(string); ok {
+				resolved[name] = catalogEnvironmentValue(name, text, publish)
 			}
 		}
+		return resolved, nil
 	case []any:
-		for _, value := range env {
+		resolved := slices.Clone(env)
+		for i, value := range env {
 			item, _ := value.(string)
-			if key, _, found := strings.Cut(item, "="); !found || key == "" {
-				return errors.New("environment: every variable needs an explicit value")
+			name, text, found := strings.Cut(item, "=")
+			if !found || name == "" {
+				return nil, errors.New("every variable needs an explicit value")
 			}
+			resolved[i] = name + "=" + catalogEnvironmentValue(name, text, publish)
 		}
+		return resolved, nil
+	default:
+		return raw, nil
 	}
+}
+
+func catalogEnvironmentValue(name, value string, publish bool) string {
+	if (name == "TZ" || name == "PGID" || name == "PUID") && (value == "$"+name || value == "${"+name+"}") {
+		if publish {
+			// Validate with an empty string before restoring the published reference.
+			return ""
+		}
+		return os.Getenv(name)
+	}
+	return value
+}
+
+func checkCatalogServiceOptions(service map[string]any) error {
 	for _, option := range []struct{ key, fields string }{
 		{"healthcheck", "test disable interval timeout retries start_period start_interval"},
 		{"deploy", "resources"},
