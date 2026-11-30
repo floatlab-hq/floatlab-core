@@ -24,3 +24,10 @@ describe('Host detail', () => {
     expect(wrapper.findAllComponents(ApiForm)).toHaveLength(1)
   })
 })
+
+it('opens an app from the restored host detail using the shared action contract', async () => {
+  const wrapper = mount(HostDetail, { props: { host: hosts[0]!, apps } })
+  await wrapper.findAll('[role=tab]').find(tab => tab.text() === 'Apps')!.trigger('click')
+  await wrapper.get('[aria-label="Open Postgres"]').trigger('click')
+  expect(wrapper.emitted('action')).toEqual([['app-open', 'postgres']])
+})

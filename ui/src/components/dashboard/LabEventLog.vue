@@ -4,13 +4,13 @@ import type { LabEvent } from '../../dashboard/types'
 import UiButton from '../UiButton.vue'
 import UiNodePlate from './UiNodePlate.vue'
 
-defineProps<{ events: LabEvent[]; readonly?: boolean }>()
+defineProps<{ events: LabEvent[]; readonly?: boolean; dense?: boolean }>()
 defineEmits<{ select: [eventId: string] }>()
 const labels = { error: 'ERR', info: 'INFO', warning: 'WARN' }
 </script>
 
 <template>
-  <section class="lab-event-log" aria-label="Recent lab events">
+  <section class="lab-event-log" :class="{ dense }" aria-label="Recent lab events">
     <div v-for="event in events" :key="event.id" class="lab-event-row" :class="event.tone">
       <span>{{ labels[event.tone] }}</span><time>{{ event.time }}</time>
       <UiNodePlate :name="event.host" />
@@ -31,4 +31,7 @@ const labels = { error: 'ERR', info: 'INFO', warning: 'WARN' }
 @media (max-width: 800px) { .lab-event-row { grid-template-columns: 35px 100px auto minmax(0, 1fr) 12px; } .event-source { display: none; } }
 
 @container (max-width: 700px) { .lab-event-row { grid-template-columns: 40px minmax(0,1fr) 12px; gap: 8px; padding: 0 8px; } .lab-event-row > :first-child, .lab-event-row :deep(.node-plate), .event-source { display: none; } }
+.lab-event-log.dense { gap: 0; }
+.dense .lab-event-row { min-height: 30px; border-bottom: 1px solid var(--surface-default); border-radius: 0; background: transparent; font-size: 10px; padding: 0; }
+.dense .lab-event-row time { font-size: 10px; }
 </style>

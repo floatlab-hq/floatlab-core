@@ -2,7 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import UiButton from './UiButton.vue'
 
-defineProps<{ label: string; heading?: string; summary?: string; items: { id: string; label: string; disabled?: boolean }[] }>()
+defineProps<{ label: string; heading?: string; summary?: string; items: { id: string; label: string; disabled?: boolean; title?: string }[] }>()
 const emit = defineEmits<{ select: [id: string] }>()
 const open = ref(false)
 const trigger = ref<HTMLElement>()
@@ -50,7 +50,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); wi
   <Teleport to="body">
     <div v-if="open" :id="id" ref="menu" class="ui-dropdown" :style="position" role="menu" :aria-label="label" @click.stop @keydown="keyboard">
       <header v-if="heading || summary"><strong>{{ heading }}</strong><span>{{ summary }}</span></header>
-      <UiButton v-for="item in items" :key="item.id" variant="ghost" role="menuitem" :disabled="item.disabled" @click="select(item.id)">{{ item.label }}</UiButton>
+      <UiButton v-for="item in items" :key="item.id" variant="ghost" role="menuitem" :disabled="item.disabled" :title="item.title" @click="select(item.id)">{{ item.label }}</UiButton>
     </div>
   </Teleport>
 </template>

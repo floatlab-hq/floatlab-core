@@ -7,7 +7,7 @@ const meta: Meta<typeof AppDirectory> = {
   title: '2. Pattern/App Directory', component: AppDirectory,
   args: { apps },
   argTypes: { onCommand: { action: 'command' }, onOpen: { action: 'open' },  },
-  parameters: { layout: 'padded', docs: { description: { component: 'Unified list with active hosts, network addresses, protection, and ZFS usage. Only the sorted column shows a direction arrow, matching its header text color. Click a row to expand its containers and open the side panel. Up/Down selects apps in sorted order and opens their side panel; Home/End jump to the ends, Left collapses and Right expands. Enter, Space, or the app name opens details. Individual plate controls retain their own actions.' } } },
+  parameters: { layout: 'padded', docs: { description: { component: 'Solid surface rows with small gaps and no divider lines. Only the sorted column shows a direction arrow, matching its header text color. Click a row to select it and open the side panel. Up/Down selects apps in sorted order and opens their side panel; Home/End jump to the ends. Enter, Space, or the app name opens details. Individual plate controls retain their own actions.' } } },
   render: (args) => ({ components: { AppDirectory }, setup: () => ({ args }), template: '<AppDirectory v-bind="args" />' }),
 }
 export default meta
@@ -55,6 +55,10 @@ export const HostSwitch: StoryObj<typeof meta> = { args: { apps: [{ ...apps[0]!,
 
 export const Syncing: StoryObj<typeof meta> = { args: { apps: [{ ...apps[0]!, ports: ['5432'], replication: { label: 'Syncing', host: 'node-02', hostHealth: 'online', busy: true, detail: 'Running transfer · total size unavailable' }, backups: { label: 'Syncing', host: 'node-03', hostHealth: 'online', busy: true, progress: 42 } }] } }
 
-export const KeyboardNavigation: StoryObj<typeof meta> = {
-  args: { loadContainers: async id => [{ id: `${id}-web`, node_id: 'node', stack_id: id, name: `${id}-web-1`, service: 'web', image: 'nginx:alpine', status: 'running' }, { id: `${id}-worker`, node_id: 'node', stack_id: id, name: `${id}-worker-1`, service: 'worker', image: 'alpine:3.20', status: 'stopped' }] },
-}
+export const KeyboardNavigation: StoryObj<typeof meta> = {}
+
+export const Spreadsheet: StoryObj<typeof meta> = { args: { spreadsheet: true } }
+
+export const Compressed: StoryObj<typeof meta> = { args: { spreadsheet: true }, decorators: [() => ({ template: '<div style="width:440px;max-width:100%"><story /></div>' })] }
+
+export const SharedHeading: StoryObj<typeof meta> = { args: { spreadsheet: true, headingsOnly: true, apps: [], hiddenMetrics: ['Storage'] } }

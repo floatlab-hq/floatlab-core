@@ -2,9 +2,14 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { IconArrowBigRightLine, IconHistory, IconPencil, IconPlayerPlayFilled, IconPlayerStopFilled, IconAlertTriangleFilled } from '@tabler/icons-vue'
 import UiButton from './UiButton.vue'
+import UiAssetIcon from './dashboard/UiAssetIcon.vue'
+import { publicAsset } from '../public-asset'
 import { nodeCode } from '../dashboard/node-code'
 
 const props = withDefaults(defineProps<{
+  quiet?: boolean
+  compact?: boolean
+  mode?: 'standby' | 'takeover'
   label: string
   kind?: 'runtime' | 'replication' | 'backup'
   host?: string
@@ -18,7 +23,7 @@ const props = withDefaults(defineProps<{
   detail?: string
   disabled?: boolean
   motion?: 'start' | 'stop' | 'restart'
-}>(), { kind: 'runtime', tone: 'default', host: '', hostHealth: 'unknown', count: 0, progress: undefined, completedAt: undefined, detail: '', motion: undefined })
+}>(), { mode: undefined, kind: 'runtime', tone: 'default', host: '', hostHealth: 'unknown', count: 0, progress: undefined, completedAt: undefined, detail: '', motion: undefined })
 const transition = ref('')
 const now = ref(Date.now())
 let ageTimer: ReturnType<typeof setInterval> | undefined
@@ -50,14 +55,18 @@ const icon = computed(() => props.tone === 'error' ? IconAlertTriangleFilled : p
 </script>
 
 <template>
-  <UiButton class="plate-card" :class="[kind, tone, { 'is-active': active, 'is-busy': busy }, motion && `water-${motion}`]" :disabled="disabled" :aria-busy="busy || undefined" :title="[detail, completedAt].filter(Boolean).join(' · ')" :aria-label="accessibleLabel" @animationend.self="transition = ''">
-    <span class="plate-status">
+  <UiButton class="plate-card" :class="[kind, tone, { compact, quiet, 'has-mode': Boolean(mode && host), 'is-active': active, 'is-busy': busy }, motion && `water-${motion}`]" :data-mode="mode" :disabled="disabled" :aria-busy="busy || undefined" :title="[detail, completedAt].filter(Boolean).join(' · ')" :aria-label="accessibleLabel" @animationend.self="transition = ''">
+    <template v-if="compact">
+      <span v-if="busy && kind !== 'runtime'" class="plate-progress compact-progress" :class="{ indeterminate: percent === undefined }" :style="percent === undefined ? undefined : { transform: `scaleX(${percent / 100})` }" role="progressbar" :aria-label="`${label} progress`" :aria-valuenow="percent" :aria-valuemin="0" :aria-valuemax="100" :aria-valuetext="percent === undefined ? 'Syncing; total unavailable' : `${percent}%`" />
+      <span class="compact-caption"><img v-if="quiet && kind === 'runtime'" class="status-dot" :src="publicAsset(`/assets/dashboard/figma/direction/status-${active ? 'running' : label === 'Paused' ? 'paused' : 'stopped'}.svg`)" width="6" height="6" alt="" /><span>{{ kind === 'runtime' ? displayLabel : host || displayLabel }}</span><UiAssetIcon v-if="kind === 'runtime' && !quiet" :src="`/assets/dashboard/figma/${active ? 'play' : 'stop'}.svg`" :size="active ? 10 : 9" /><UiAssetIcon v-else-if="!quiet && mode && host" src="/assets/dashboard/figma/sync.svg" :size="12" /><span v-if="count > 1 && !quiet">+{{ count - 1 }}</span></span>
+    </template>
+    <span v-else class="plate-status">
       <span v-if="kind === 'runtime'" class="runtime-liquid" aria-hidden="true" @animationend="transition = ''"><svg viewBox="0 0 200 12" preserveAspectRatio="none"><path d="M0 6 Q25 0 50 6 T100 6 T150 6 T200 6 V12 H0Z" /></svg></span>
       <span v-if="busy && kind !== 'runtime'" class="plate-progress" :class="{ indeterminate: percent === undefined }" :style="percent === undefined ? undefined : { transform: `scaleX(${percent / 100})` }" role="progressbar" :aria-label="`${label} progress`" :aria-valuenow="percent" :aria-valuemin="0" :aria-valuemax="100" :aria-valuetext="percent === undefined ? detail || label : `${percent}%`" />
       <span class="plate-caption"><component :is="icon" class="plate-state-icon" :size="11" aria-hidden="true" /><IconPencil class="plate-edit-icon" :size="11" aria-hidden="true" /><span>{{ displayLabel }}</span><time v-if="backupAge" :datetime="completedAt">· {{ backupAge }}</time><span v-if="busy && percent !== undefined" class="plate-percent">{{ Math.round(percent) }}%</span></span>
       <span v-if="kind === 'runtime'" class="plate-caption runtime-ink" aria-hidden="true"><component :is="icon" class="plate-state-icon" :size="11" /><IconPencil class="plate-edit-icon" :size="11" /><span>{{ displayLabel }}</span><time v-if="backupAge" :datetime="completedAt">· {{ backupAge }}</time></span>
     </span>
-    <span v-if="host" class="plate-host" :class="`host-${hostHealth || 'unknown'}`" :aria-label="`${host} · ${hostHealth || 'unknown'}`">{{ nodeCode(host) }}<span v-if="count > 1">+{{ count - 1 }}</span></span>
+    <span v-if="host && !compact" class="plate-host" :class="`host-${hostHealth || 'unknown'}`" :aria-label="`${host} · ${hostHealth || 'unknown'}`">{{ nodeCode(host) }}<span v-if="count > 1 && !quiet">+{{ count - 1 }}</span></span>
   </UiButton>
 </template>
 
@@ -100,4 +109,18 @@ const icon = computed(() => props.tone === 'error' ? IconAlertTriangleFilled : p
 @keyframes water-slosh { from { transform: translateX(0) scaleY(.65); } to { transform: translateX(-50%) scaleY(1.3); } }
 @keyframes plate-sync { from { transform: translateX(0); } to { transform: translateX(150%); } }
 @media (prefers-reduced-motion: reduce) { .plate-card * { animation: none !important; transition: none !important; } .plate-progress.indeterminate { width: 100%; opacity: .08; } }
+.plate-card.compact { position: relative; overflow: hidden; height: 24px; min-height: 24px; padding: 0 8px; }
+.compact-caption { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; }
+.plate-card.compact.runtime:not(.is-active):not(.is-busy):not(.error) { color: var(--omarchy-light-foreground); background: var(--surface-recessed); }
+.plate-card.compact.is-active { color: var(--surface-recessed); }
+.plate-card.compact:not(.runtime) { padding: 0 5px; background: var(--surface-canvas); border: 1px solid var(--surface-recessed); color: var(--omarchy-light-foreground); font-size: 12px; font-weight: 600; }
+.plate-card.compact.has-mode:not(.runtime) { color: var(--text-primary); }
+.plate-card.compact .compact-progress { z-index: 0; background: var(--omarchy-accent); opacity: .18; }
+.plate-card.compact .compact-progress.indeterminate { width: 100%; animation: compact-sync 5s linear infinite; }
+@keyframes compact-sync { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+/* Quiet dashboard plates mirror the selected frame; full detail plates retain their existing treatment. */
+.plate-card.compact.quiet.runtime, .plate-card.compact.quiet.runtime.is-active, .plate-card.compact.quiet.runtime:not(.is-active):not(.is-busy):not(.error) { height: 24px; min-height: 24px; padding: 0; background: transparent; color: var(--omarchy-light-foreground); font-family: var(--font-ui); font-size: 12px; font-weight: 400; }
+.plate-card.compact.quiet.runtime:not(.is-active) { color: var(--text-primary); }
+.quiet .compact-caption { gap: 7px; }.status-dot { flex: none; }
+.plate-card.compact.quiet:not(.runtime), .plate-card.compact.quiet.has-mode:not(.runtime) { height: 22px; min-height: 22px; padding: 2px 7px; border: 0; border-radius: 4px; background: var(--surface-default); color: var(--omarchy-light-foreground); font-family: var(--font-ui); font-size: 11px; font-weight: 400; line-height: 16px; }
 </style>

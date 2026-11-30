@@ -9,7 +9,7 @@ const meta: Meta<typeof WorkloadDetail> = {
 }
 export default meta
 export const Running: StoryObj<typeof meta> = {}
-export const Stopped: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Idle' } } }
+export const Stopped: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Idle' }, api: interactiveFixtureApi([{ ...stack, state: 'Idle' }]) } }
 export const Provisioning: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Provisioning' } } }
 export const Failed: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Failed' } } }
 export const CachedPeer: StoryObj<typeof meta> = { args: { stack: { ...stack, replica: true } } }

@@ -14,7 +14,7 @@ const preview: Preview = {
       },
     },
   },
-  initialGlobals: { theme: 'everforest' },
+  initialGlobals: { theme: 'everfloat' },
   decorators: [(story, context) => {
     applyTheme(context.globals.theme as string)
     return { components: { story }, template: '<div class="storybook-canvas"><story /></div>' }

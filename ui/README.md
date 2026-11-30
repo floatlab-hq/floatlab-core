@@ -9,6 +9,36 @@ and expiry clear the saved session. Vite proxies /api to http://localhost:8080.
 Set VITE_API_PROXY_TARGET in ui/.env.local for another backend. Production hosting
 must proxy /api to the control plane.
 
+## Local development
+
+From the repository root, install the locked dependencies:
+
+```sh
+pnpm install --frozen-lockfile
+```
+
+Run either server in its own terminal; both reload when you edit the source:
+
+```sh
+# Live web interface: http://127.0.0.1:5173
+pnpm --dir ui dev --host 127.0.0.1 --port 5173 --strictPort
+
+# Fixture dashboard and component gallery: http://127.0.0.1:6006
+pnpm --dir ui storybook
+```
+
+Open [Live Dashboard in Storybook](http://127.0.0.1:6006/?path=/story/2-pattern-live-dashboard--default)
+to test without a backend or credentials. Its stories cover running, empty,
+creation, move, failover, and workload-action states using in-memory fixtures.
+The live web interface requires a reachable backend and its administrator login.
+Set `VITE_API_PROXY_TARGET=http://YOUR_BACKEND:8080` in `ui/.env.local` and restart
+Vite when changing the backend address.
+
+Edit the application in `ui/src`; the shared API client is in
+`packages/floatlab-client/src`. Run `pnpm --dir ui exec vitest` for tests in watch
+mode, or use the checks below for a complete validation pass. Stop either server
+with Ctrl+C in its terminal.
+
 The overview shows hosts, apps, notifications and available resource metrics.
 Inspect a host for configuration, associated apps, storage and recent logs.
 Refresh runs every 30 seconds while visible. Unavailable data is labelled.

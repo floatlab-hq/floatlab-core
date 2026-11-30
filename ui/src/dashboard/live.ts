@@ -1,4 +1,4 @@
-import type { AuditEntry, Node, Stack, NodeStats, StorageStats, Notification, components } from '@floatlab/client'
+import type { AuditEntry, Node, Stack, NodeStats, StorageStats, Notification, StackMetricSeries, components } from '@floatlab/client'
 import { parse } from 'yaml'
 import type { HostItem, DirectoryApp, LabEvent } from './types'
 
@@ -21,6 +21,8 @@ export function hostItem(node: Node, stacks: Stack[], stats?: NodeStats, storage
     network: node.addresses.map(address => address.interface).join(', '),
     apps: stacks.filter(stack => (stack.state === 'RunningBackup' ? stack.secondary_node : stack.primary_node) === node.id).length,
     standby: stacks.filter(stack => stack.secondary_node === node.id && stack.state !== 'RunningBackup').length,
+    cpuHistory: stats?.series.cpu_usage_percent?.points.slice(-4).map(point => point.value).filter(Number.isFinite),
+    networkRate: sumMetrics(latest(stats?.series.net_rx_bytes_per_sec), latest(stats?.series.net_tx_bytes_per_sec)),
     cpu: cpu === undefined ? '—' : `${cpu.toFixed(1)}%`,
     memory: percentage(latest(stats?.series.memory_used_bytes), latest(stats?.series.memory_total_bytes)),
     disk: percentage(latest(storage?.series.zfs_pool_alloc_bytes), latest(storage?.series.zfs_pool_size_bytes)),
@@ -70,4 +72,14 @@ export function auditEvent(entry: AuditEntry, stacks: Stack[], nodes: Node[]): L
     source: entry.action,
     message: `${stack?.name ?? (entry.resource_id || entry.resource_type)} · ${entry.outcome ?? 'recorded'} · ${entry.actor}`,
   }
+}
+
+function sumMetrics(a?: number, b?: number) { return a === undefined || b === undefined ? undefined : a + b }
+
+export function workloadMetrics(series: StackMetricSeries[], host?: NodeStats): NonNullable<DirectoryApp['metrics']> {
+  const value = (label: string) => {
+    const point = series.find(item => item.label === label)?.points.at(-1)?.value
+    return point !== undefined && Number.isFinite(point) ? point : undefined
+  }
+  return { cpu: value('cpu'), memory: percentage(value('mem'), latest(host?.series.memory_total_bytes)), network: sumMetrics(value('net_rx'), value('net_tx')) }
 }

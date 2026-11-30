@@ -12,6 +12,7 @@ defineEmits<{ closed: [] }>()
 .split-view { display: grid; grid-template-columns: minmax(0, 1fr) 0fr; gap: 0; align-items: start; transition: grid-template-columns 280ms cubic-bezier(.22,1,.36,1), gap 280ms ease; }
 .split-view.is-open { grid-template-columns: minmax(320px, .46fr) minmax(0, 1fr); gap: 18px; }
 .split-main, .split-detail { min-width: 0; }
+.split-detail { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow: auto; }
 .detail-slide-enter-active, .detail-slide-leave-active { transition: transform 280ms cubic-bezier(.22,1,.36,1), opacity 200ms ease; }
 .detail-slide-enter-from, .detail-slide-leave-to { transform: translateX(32px); opacity: 0; }
 @media (max-width: 900px) { .split-view.is-open { grid-template-columns: minmax(0,1fr); gap: 0; } .is-open .split-main { display: none; } }

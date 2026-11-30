@@ -234,7 +234,7 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
 <template>
   <DetailPanel :title="stack.name" @close="emit('close')">
     <p role="status">{{ stack.state }}</p>
-    <div class="workload-plates" aria-label="App state and protection"><AppPlateActions :app="item" @action="appAction" /></div>
+    <div class="workload-plates" aria-label="App state and protection"><AppPlateActions compact :app="item" @action="appAction" /></div>
     <p v-if="stack.replica">Cached peer view. Make changes on the app's primary node.</p>
     <UiTabs v-model="tab" :tabs="tabs" label="App detail">
       <p v-if="tabError" role="alert">{{ tabError }} <UiButton v-if="!['edit', 'upgrade'].includes(tab)" variant="plain" @click="loadTab">Retry</UiButton></p>
@@ -253,12 +253,12 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
             <UiButton variant="surface" @click="showContainer(container.id, 'logs')">View logs</UiButton>
             <UiButton variant="surface" @click="showContainer(container.id, 'inspect')">Inspect</UiButton>
             <template v-if="!stack.replica">
-              <UiDropdown :label="`${container.name} state`" :heading="container.service ?? container.name" :summary="container.status" :items="[{ id: 'start', label: 'Start container', disabled: ['running', 'starting', 'paused'].includes(container.status) }, { id: 'stop', label: 'Stop container', disabled: !['running', 'starting', 'paused'].includes(container.status) }]" @select="name => emit('command', [name, stack.id, container.id])">
-                <template #trigger="{ toggle, open, controls }"><UiPlateCard :label="containerLabels[container.status]" :busy="container.status === 'starting'" :tone="container.status === 'error' ? 'error' : 'default'" :active="container.status === 'running'" :disabled="item.actionPending" :aria-label="`${container.name} state actions`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
+              <UiDropdown :label="`${container.name} state`" :heading="container.service ?? container.name" :summary="container.status" :items="[{ id: 'start', label: 'Start container', disabled: ['running', 'starting', 'paused'].includes(container.status) }, ...(['running', 'paused'].includes(container.status) ? [{ id: 'pause', label: container.status === 'paused' ? 'Resume container' : 'Pause container', disabled: true, title: 'Pause and resume are not supported by the appliance API yet' }] : []), { id: 'stop', label: 'Stop container', disabled: !['running', 'starting', 'paused'].includes(container.status) }]" @select="name => emit('command', [name, stack.id, container.id])">
+                <template #trigger="{ toggle, open, controls }"><UiPlateCard compact :label="containerLabels[container.status]" :busy="container.status === 'starting'" :tone="container.status === 'error' ? 'error' : 'default'" :active="container.status === 'running'" :disabled="item.actionPending" :aria-label="`${container.name} state actions`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
               </UiDropdown>
               <UiButton variant="surface" @click="emit('command', ['exec', stack.id, container.id, '--'], false)">Run command…</UiButton>
             </template>
-            <UiPlateCard v-else :label="containerLabels[container.status]" :active="container.status === 'running'" disabled />
+            <UiPlateCard v-else compact :label="containerLabels[container.status]" :active="container.status === 'running'" disabled />
           </div>
         </section>
       </template>

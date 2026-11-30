@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { IconDownload, IconFileImport, IconFilePlus } from '@tabler/icons-vue'
-import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
+import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type StackMetricSeries, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
 import type { Alert, AlertsApi, LabDNSApi, LabDNSStatus, StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
-import { appItem, auditEvent, hostItem, labEvent, latest } from '../../dashboard/live'
+import { appItem, auditEvent, hostItem, labEvent, latest, workloadMetrics } from '../../dashboard/live'
 import type { PoolSummary, StorageDataset } from '../../dashboard/types'
 import { protectionStatus } from '../../dashboard/protection'
 import { readPlacement } from '../../compose/placement'
@@ -48,6 +48,7 @@ const storage = ref<Record<string, StorageStats>>({})
 const appStorage = ref(new Map<string, number>())
 const storageKey = (hostId: string, dataset: string) => JSON.stringify([hostId, dataset])
 const logs = ref<Record<string, LogLine[]>>({})
+const stackMetrics = ref<Record<string, StackMetricSeries[]>>({})
 const loading = ref(false)
 const errors = ref<string[]>([])
 const selected = ref('')
@@ -114,6 +115,8 @@ const apps = computed(() => stacks.value.map(stack => {
   const app = appItem(stack, nodes.value)
   return {
     ...app,
+    replicaHosts: [...new Set([app.standby, ...(protection.value[stack.id]?.targets ?? []).filter(target => target.enabled).map(target => nodes.value.find(node => node.id === target.node_id)?.name ?? target.node_id)].filter(Boolean))],
+    metrics: workloadMetrics(stackMetrics.value[stack.id] ?? [], stats.value[app.hostId ?? '']),
     archiveAvailable: Boolean(archiveApi.value),
     storageUsedBytes: app.hostId && app.dataset ? appStorage.value.get(storageKey(app.hostId, app.dataset)) : undefined,
     hostSwitch: canFailover(stack) ? 'triggerFailover' as const : app.hostSwitch === 'restoreStack' ? app.hostSwitch : undefined,
@@ -200,7 +203,7 @@ async function refreshLabDNS() {
 async function refresh() {
   if (loading.value || !active) return
   loading.value = true; errors.value = []
-  stats.value = {}; storage.value = {}; appStorage.value = new Map(); logs.value = {}; raft.value = undefined
+  stackMetrics.value = {}; stats.value = {}; storage.value = {}; appStorage.value = new Map(); logs.value = {}; raft.value = undefined
   await Promise.all([
     read('Hosts', props.api.listNodes(), value => { nodes.value = value }),
     read('Apps', props.api.listStacks(), value => { stacks.value = value }),
@@ -217,6 +220,7 @@ async function refresh() {
     read(`${node.name} metrics`, props.api.getNodeStats(node.id), value => { stats.value[node.id] = value }),
     read(`${node.name} storage`, props.api.getStorageStats(node.id), value => { storage.value[node.id] = value }),
   ])))
+  await Promise.all(stacks.value.filter(stack => !stack.replica).map(stack => read(`${stack.name} metrics`, props.api.getStackStats(stack.id, '1h'), value => { stackMetrics.value[stack.id] = value })))
   const id = selected.value
   if (active && selectedNode.value) await read('Host logs', props.api.getNodeLogs(id), value => { logs.value[id] = value })
   if (active) loading.value = false
@@ -414,6 +418,21 @@ async function runAction(args: string[], id: string) {
     await refresh()
   } finally { pendingActions.value.delete(id) }
 }
+async function bulkAction(action: string, ids: string[]) {
+  if (!['start', 'stop', 'restartStack'].includes(action)) return
+  const failures: string[] = []
+  for (const id of ids) {
+    const stack = stacks.value.find(stack => stack.id === id)
+    if (!stack || !(action === 'start' ? ['Idle', 'Stopped', 'Failed'] : ['RunningPrimary', 'RunningBackup']).includes(stack.state)) continue
+    await runAction(action === 'restartStack' ? ['api', 'stacks', action, '--path-id', id] : [action, id], id)
+    failures.push(...errors.value.filter(error => error.startsWith(`${stack.name}:`)))
+  }
+  errors.value = [...new Set([...errors.value, ...failures])]
+}
+async function dropMove(id: string, destination: string) {
+  await openMove(id)
+  if (utility.value === 'move' && selectedApp.value === id && moveHosts(stacks.value.find(stack => stack.id === id)!).some(node => node.id === destination)) moveDestination.value = destination
+}
 function workloadCommand(args: string[], run = true) {
   if (run && ['start', 'stop'].includes(args[0]!) && args[1]) { void runAction(args, args[1]); return }
   commandConsole.value?.launch(args, run)
@@ -468,7 +487,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 </script>
 <template>
   <main class="live-dashboard">
-    <LabDashboard :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :events-open="utility === 'events'" lab-name="My lab" live :detail-open="Boolean(selectedNode || selectedStack || utility)" @action="action" @closed="restoreFocus">
+    <LabDashboard :active-app-id="selectedApp" :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :events-open="utility === 'events'" lab-name="My lab" live :loading="loading" :detail-open="Boolean(selectedNode || selectedStack || utility)" @bulk="bulkAction" @move="dropMove" @action="action" @closed="restoreFocus">
       <template #command><CommandConsole ref="commandConsole" :api="api" inline @completed="refresh" @mutation="acceptedMutation" /></template>
       <template #messages>
         <p v-if="catalogNotice" role="status">{{ catalogNotice }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>

@@ -89,3 +89,20 @@ describe('App plate actions', () => {
     expect(wrapper.findAll('.plate-card').every(plate => plate.attributes('disabled') !== undefined)).toBe(true)
   })
 })
+
+it('shows standby and takeover modes for replication and leaves backup copies unmarked', async () => {
+  const wrapper = mount(AppPlateActions, { props: { app: { ...apps[0]!, replication: { label: 'Synced', host: 'standby' }, backups: { label: 'Synced', host: 'copy' } }, compact: true }, global: { stubs: { Teleport: true } } })
+  expect(wrapper.get('[data-plate-kind=replication] .plate-card').attributes('data-mode')).toBe('standby')
+  expect(wrapper.get('[data-plate-kind=backup] .plate-card').attributes('data-mode')).toBeUndefined()
+  await wrapper.setProps({ app: { ...apps[0]!, state: 'RunningBackup', replication: { label: 'In use', host: 'primary' } } })
+  expect(wrapper.get('[data-plate-kind=replication] .plate-card').attributes('data-mode')).toBe('takeover')
+})
+
+it('does not present an unsupported paused app as a busy transition or allow an invalid start', async () => {
+  const wrapper = mount(AppPlateActions, { props: { app: { ...apps[0]!, state: 'Paused' }, kind: 'runtime', compact: true, quiet: true }, global: { stubs: { Teleport: true } } })
+  expect(wrapper.get('.plate-card').attributes('aria-busy')).toBeUndefined()
+  await wrapper.get('.plate-card').trigger('click')
+  const resume = wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Resume')!
+  expect(resume.attributes('disabled')).toBeDefined()
+  expect(resume.attributes('title')).toContain('not supported')
+})

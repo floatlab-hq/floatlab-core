@@ -139,8 +139,8 @@ describe('Live dashboard', () => {
     }
     const wrapper = mount(LiveDashboard, { props: { api } })
     await flushPromises()
-    const rows = wrapper.get('.app-directory').findAll('.app-row')
-    expect(rows.map(row => [row.get('.app-open').text(), row.get('.app-host').text()])).toEqual([
+    const rows = wrapper.getComponent(LabDashboard).props('apps')
+    expect(rows.map(app => [app.name, app.host])).toEqual([
       ['plex', node.name],
       ['web (cached)', peer.name],
     ])
@@ -170,9 +170,9 @@ describe('Live dashboard', () => {
     const wrapper = mount(LiveDashboard, { props: { api } })
     await flushPromises()
     expect(request).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/stats/query?query=fl_zfs_dataset_used_bytes'))
-    expect(wrapper.get('[data-app-id="stack-1"] .app-storage').text()).toBe('4 GiB used')
-    expect(wrapper.get('[data-app-id="peer"] .app-storage').text()).toBe('0 B used')
-    expect(wrapper.get('[data-app-id="missing"] .app-storage').text()).toBe('—')
+    expect(wrapper.getComponent(LabDashboard).props('apps').find(app => app.id === 'stack-1')?.storageUsedBytes).toBe(4 * 2 ** 30)
+    expect(wrapper.getComponent(LabDashboard).props('apps').find(app => app.id === 'peer')?.storageUsedBytes).toBe(0)
+    expect(wrapper.getComponent(LabDashboard).props('apps').find(app => app.id === 'missing')?.storageUsedBytes).toBeUndefined()
   })
   it('signs out through the settings dropdown', async () => {
     const wrapper = mount(LiveDashboard, { props: { api: fixtureApi() } })
@@ -181,15 +181,15 @@ describe('Live dashboard', () => {
     await wrapper.findAll('.dashboard-settings-dropdown button').find(button => button.text() === 'Sign out')!.trigger('click')
     expect(wrapper.emitted('logout')).toHaveLength(1)
   })
-  it('collapses events into the navigation and opens their full history', async () => {
+  it('keeps events in the detail pane and opens full history', async () => {
     const api = { ...fixtureApi(), listNotifications: vi.fn().mockResolvedValue([]), listAuditLog: vi.fn().mockResolvedValue(Array.from({ length: 5 }, (_, index) => ({ id: `event-${index}`, actor: 'admin', action: `Action ${index}`, resource_type: 'stack', resource_id: 'stack-1', ts: `2026-11-02T05:0${index}:00Z` }))) }
     const wrapper = mount(LiveDashboard, { props: { api } })
     await flushPromises()
-    expect(wrapper.findAll('.lab-event-row')).toHaveLength(0)
+    expect(wrapper.find('.dashboard-events-space').exists()).toBe(false)
     await wrapper.get('.dashboard-events').trigger('click')
     expect(wrapper.get('.detail-panel').findAll('.lab-event-row')).toHaveLength(5)
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
-    expect(wrapper.findAll('.lab-event-row')).toHaveLength(0)
+    expect(wrapper.find('.dashboard-events-space').exists()).toBe(false)
   })
   it('shows durable workload activity even when there are no alert notifications', async () => {
     const api = { ...fixtureApi(), listNotifications: vi.fn().mockResolvedValue([]), listAuditLog: vi.fn().mockResolvedValue([
@@ -516,7 +516,7 @@ x-fl-stack:
     const wrapper = mount(LiveDashboard, { props: { api: fixtureApi() } })
     await flushPromises()
     expect(wrapper.text()).toContain('lab-alpha')
-    expect(wrapper.findAll('.lab-event-row')).toHaveLength(0)
+    expect(wrapper.find('.dashboard-events-space').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Leader · 1 peers')
     expect(wrapper.text()).not.toContain('quorum healthy')
     await wrapper.get('[aria-label="Inspect lab-alpha"]').trigger('click')
@@ -615,7 +615,9 @@ x-fl-stack:
   it('opens backup configuration directly from its plate for the chosen app', async () => {
     const wrapper = mount(LiveDashboard, { props: { api: interactiveFixtureApi([stack]) }, global: { stubs: { Teleport: true } } })
     await flushPromises()
-    await wrapper.get('.app-backup .plate-card').trigger('click')
+    await wrapper.get('[aria-label="Open plex"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-plate-kind=backup] .plate-card').trigger('click')
     await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Configure backups')!.trigger('click')
     await flushPromises()
     expect(wrapper.getComponent(BackupTargets).props('stacks')[0]!.id).toBe(stack.id)
@@ -626,8 +628,10 @@ x-fl-stack:
     const api = { ...interactiveFixtureApi([stack]), listBackupTargets: vi.fn().mockRejectedValue(new ApiError('Unsupported backend', 404)) }
     const wrapper = mount(LiveDashboard, { props: { api }, global: { stubs: { Teleport: true } } })
     await flushPromises()
-    expect(wrapper.get('.app-backup .plate-card').attributes('aria-label')).toContain('Unavailable')
-    await wrapper.get('.app-backup .plate-card').trigger('click')
+    await wrapper.get('[aria-label="Open plex"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-plate-kind=backup] .plate-card').trigger('click')
+    expect(wrapper.get('[data-plate-kind=backup] .plate-card').attributes('aria-label')).toContain('Unavailable')
     expect(wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Configure backups')!.attributes('disabled')).toBeDefined()
   })
   it('runs root replication immediately without sending it to the palette', async () => {
@@ -700,4 +704,29 @@ x-fl-stack:
     await flushPromises()
     expect(wrapper.emitted('logout')).toHaveLength(1)
   })
+})
+
+it('executes bulk actions using the real command engine and skips ineligible apps', async () => {
+  const api = { ...interactiveFixtureApi([stack, { ...stack, id: 'idle', name: 'idle', state: 'Idle' }]), listNodes: async () => [node] }
+  const stop = vi.spyOn(api, 'stopStack')
+  const start = vi.spyOn(api, 'startStack')
+  const wrapper = mount(LiveDashboard, { props: { api } })
+  await flushPromises()
+  wrapper.getComponent(LabDashboard).vm.$emit('bulk', 'stop', [stack.id, 'idle'])
+  await flushPromises()
+  expect(stop).toHaveBeenCalledOnce()
+  expect(stop).toHaveBeenCalledWith(stack.id, expect.any(String))
+  wrapper.getComponent(LabDashboard).vm.$emit('bulk', 'start', [stack.id, 'idle'])
+  await flushPromises()
+  expect(start).toHaveBeenCalledTimes(2)
+})
+
+it('prefills a dropped app migration for review without submitting it', async () => {
+  const api = { ...interactiveFixtureApi([stack]), listNodes: async () => [node, failoverTarget], moveStack: vi.fn(), getOperation: vi.fn() }
+  const wrapper = mount(LiveDashboard, { props: { api } })
+  await flushPromises()
+  wrapper.getComponent(LabDashboard).vm.$emit('move', stack.id, failoverTarget.id)
+  await flushPromises()
+  expect((wrapper.get('#move-destination').element as HTMLSelectElement).value).toBe(failoverTarget.id)
+  expect(api.moveStack).not.toHaveBeenCalled()
 })

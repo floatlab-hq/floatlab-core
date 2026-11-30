@@ -1,10 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import UiCheckbox from './UiCheckbox.vue'
-
-const meta = {
-  title: '1. Primitive/Checkbox', component: UiCheckbox,
-  render: args => ({ components: { UiCheckbox }, setup: () => ({ args }), template: '<label><UiCheckbox v-bind="args" /> Select node</label>' }),
-} satisfies Meta<typeof UiCheckbox>
+const meta: Meta<typeof UiCheckbox> = { title: '1. Primitive/Checkbox', component: UiCheckbox, args: { modelValue: false, label: 'Select app' } }
 export default meta
-export const Unchecked: StoryObj<typeof meta> = {}
+export const Default: StoryObj<typeof meta> = {}
 export const Checked: StoryObj<typeof meta> = { args: { modelValue: true } }
+export const Mixed: StoryObj<typeof meta> = { args: { indeterminate: true } }
+export const Disabled: StoryObj<typeof meta> = { args: { disabled: true } }
