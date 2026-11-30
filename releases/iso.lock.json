@@ -2,10 +2,10 @@
   "architecture": "amd64",
   "repository": "floatlab-hq/floatlab-core",
   "host": {
-    "tag": "host-v0.4.0",
+    "tag": "host-v0.5.0",
     "manifest": {
-      "version": "0.4.0",
-      "git_commit": "f26f658cfce00ab6c1b895c3f39e663fd4913f3c",
+      "version": "0.5.0",
+      "git_commit": "9c909cb7cd9332daee7fcf640cb2648a49f07ba6",
       "recovery_protocol": 1,
       "bootloader": "zfsbootmenu-3.1.0",
       "pool_compatibility": "openzfs-2.3-linux",
@@ -17,36 +17,36 @@
       },
       "qualified_sources": [],
       "architecture": "amd64",
-      "init": "/nix/store/2paalwww37iia43swgig0g9b1v2a5i9v-nixos-system-unnamed-26.05.20260719.fd14620/init",
+      "init": "/nix/store/8gi0xg3ncxvlgy4mfvjy8qg1949ghk2p-nixos-system-unnamed-26.05.20260719.fd14620/init",
       "kernel": "/nix/store/1fzwajz2v8bxwl86bb16db9gb8zxgjy5-linux-6.18.39",
       "nixpkgs_rev": "fd1462031fdee08f65fd0b4c6b64e22239a77870",
-      "root_bytes": 1813167040,
+      "root_bytes": 1813454878,
       "files": {
-        "floatlab-root.tar.gz": "1824587a7e2d0db04a20635887bed317b89c9979426df3fba34ad130faf9f424",
+        "floatlab-root.tar.gz": "108c283066438f8877ee767777bcd74023c52e0e4a7d4a3fe20587e0a7844dad",
         "zfsbootmenu.EFI": "131d55c7b385df8cd319d267b6aa15d97f8c32c94f5149bd906556715fadf4e7"
       },
-      "bytes": 822858387
+      "bytes": 822951575
     }
   },
   "manage": {
-    "tag": "manage-v0.4.0",
+    "tag": "manage-v0.5.0",
     "manifest": {
-      "version": "0.4.0",
-      "git_commit": "f26f658cfce00ab6c1b895c3f39e663fd4913f3c",
+      "version": "0.5.0",
+      "git_commit": "9c909cb7cd9332daee7fcf640cb2648a49f07ba6",
       "architecture": "amd64",
       "required_host": {
         "min_host_version": "0.1.0",
-        "max_host_version": "0.5.0"
+        "max_host_version": "0.6.0"
       },
-      "image_id": "sha256:17069aec7c77c576ed6bdadf48e9ce5fdd1016ceb667623bf60c8fdd1efae36d",
+      "image_id": "sha256:4fc5549b9a4419c2874a44f739f43b67d62b3de52f18e92e459efa1e082705eb",
       "registries": {
-        "ghcr": {
-          "reference": "ghcr.io/floatlab-hq/floatlab-manage:0.4.0",
-          "digest": "sha256:17069aec7c77c576ed6bdadf48e9ce5fdd1016ceb667623bf60c8fdd1efae36d"
-        },
         "dockerhub": {
-          "reference": "docker.io/floatlabhq/floatlab-manage:0.4.0",
-          "digest": "sha256:17069aec7c77c576ed6bdadf48e9ce5fdd1016ceb667623bf60c8fdd1efae36d"
+          "reference": "docker.io/floatlabhq/floatlab-manage:0.5.0",
+          "digest": "sha256:4fc5549b9a4419c2874a44f739f43b67d62b3de52f18e92e459efa1e082705eb"
+        },
+        "ghcr": {
+          "reference": "ghcr.io/floatlab-hq/floatlab-manage:0.5.0",
+          "digest": "sha256:4fc5549b9a4419c2874a44f739f43b67d62b3de52f18e92e459efa1e082705eb"
         }
       },
       "rqlite_version": "8.26.0",
@@ -54,16 +54,16 @@
         "8.26.0"
       ],
       "images": {
-        "floatlab-control": "ghcr.io/floatlab-hq/floatlab-manage@sha256:17069aec7c77c576ed6bdadf48e9ce5fdd1016ceb667623bf60c8fdd1efae36d",
+        "floatlab-control": "ghcr.io/floatlab-hq/floatlab-manage@sha256:4fc5549b9a4419c2874a44f739f43b67d62b3de52f18e92e459efa1e082705eb",
         "rqlite": "rqlite/rqlite:8.26.0@sha256:b81e945809e1fcc92f3d72c07d7f8726252dfb5ed406db6faaf6879159193fe9",
-        "victoria-metrics": "victoriametrics/victoria-metrics:v1.101.0@sha256:91d0456cc064e195869175074ced2a6849d72531613b320492698e5fe935d10a",
-        "victoria-logs": "victoriametrics/victoria-logs:v0.28.0-victorialogs@sha256:dd1685ffb6ce0be3729b27e197e864be1bd9c274e097406d4005a83360846ff1"
+        "victoria-logs": "victoriametrics/victoria-logs:v0.28.0-victorialogs@sha256:dd1685ffb6ce0be3729b27e197e864be1bd9c274e097406d4005a83360846ff1",
+        "victoria-metrics": "victoriametrics/victoria-metrics:v1.101.0@sha256:91d0456cc064e195869175074ced2a6849d72531613b320492698e5fe935d10a"
       }
     }
   },
   "sidecars": {
     "rqlite": "rqlite/rqlite:8.26.0@sha256:b81e945809e1fcc92f3d72c07d7f8726252dfb5ed406db6faaf6879159193fe9",
-    "victoria-metrics": "victoriametrics/victoria-metrics:v1.101.0@sha256:91d0456cc064e195869175074ced2a6849d72531613b320492698e5fe935d10a",
-    "victoria-logs": "victoriametrics/victoria-logs:v0.28.0-victorialogs@sha256:dd1685ffb6ce0be3729b27e197e864be1bd9c274e097406d4005a83360846ff1"
+    "victoria-logs": "victoriametrics/victoria-logs:v0.28.0-victorialogs@sha256:dd1685ffb6ce0be3729b27e197e864be1bd9c274e097406d4005a83360846ff1",
+    "victoria-metrics": "victoriametrics/victoria-metrics:v1.101.0@sha256:91d0456cc064e195869175074ced2a6849d72531613b320492698e5fe935d10a"
   }
 }
