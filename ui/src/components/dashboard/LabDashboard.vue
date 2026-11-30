@@ -21,8 +21,6 @@ const props = withDefaults(defineProps<{
   filterCount?: number
   hiddenAppCount?: number
   live?: boolean
-  catalogAvailable?: boolean
-  loading?: boolean
   eventsOpen?: boolean
   loadContainers?: (id: string) => Promise<Container[]>
   detailOpen?: boolean
@@ -60,9 +58,7 @@ const commands = [
           <div class="dashboard-section-heading">
             <h2 id="apps-heading"><IconBox :size="18" aria-hidden="true" /> Container Apps</h2>
             <UiButton v-if="!live" variant="surface" class="filter-action" aria-label="Filter apps" @click="emit('action', 'filters')"><IconFilterFilled :size="18" aria-hidden="true" /></UiButton>
-            <UiButton v-if="live && catalogAvailable" variant="surface" class="section-action" @click="emit('action', 'install-app')">Install app</UiButton>
-            <UiButton variant="surface" class="section-action" :disabled="live && (!hosts.length || loading)" @click="emit('action', 'add-app')"><IconPlusFilled :size="18" aria-hidden="true" /> Add app</UiButton>
-            <UiButton v-if="live" variant="surface" :disabled="!hosts.length || loading" @click="emit('action', 'import-app')">Import archive</UiButton>
+            <UiButton variant="surface" class="section-action" aria-label="Add app" @click="emit('action', live ? 'choose-app' : 'add-app')"><IconPlusFilled :size="18" aria-hidden="true" /> {{ live ? 'Add' : 'Add app' }}</UiButton>
           </div>
           <AppDirectory :apps="apps" :managed="live" :load-containers="loadContainers" @command="(id, action) => emit('action', `app-${action}`, id)" @open="emit('action', 'app-open', $event)" />
         </section>
@@ -88,7 +84,7 @@ const commands = [
 .dashboard-section-heading h1, .dashboard-section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-heading); font-weight: var(--weight-ui); line-height: var(--line-heading); }
 .dashboard-section-heading svg { color: var(--omarchy-accent); }
 .section-action, .filter-action { margin-left: auto; }
-.filter-action + .section-action, .section-action + .section-action { margin-left: 0; }
+.filter-action + .section-action { margin-left: 0; }
 .dashboard-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--text-control); }
 .dashboard-footer > .button { display: inline-flex; align-items: center; gap: var(--space-1); }
 .dashboard-legend { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-meta); line-height: 15px; }

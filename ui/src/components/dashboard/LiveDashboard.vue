@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { IconDownload, IconFileImport, IconFilePlus } from '@tabler/icons-vue'
 import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
 import type { StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
 import { appItem, auditEvent, hostItem, labEvent, latest } from '../../dashboard/live'
@@ -427,9 +428,13 @@ function action(name: string, id?: string) {
   if (id && ['app-restartStack', 'app-restoreStack'].includes(name)) { void runAction(['api', 'stacks', name.slice(4), '--path-id', id], id); return }
   if (name.startsWith('host-') && id) { void inspect(id); return }
   if (name.startsWith('app-') && id) { inspectApp(id); return }
-  if (name === 'add-app') { creating.value = true; return }
+  if (name === 'add-app') {
+    utility.value = ''
+    creating.value = true
+    return
+  }
   if (name === 'add-host') { commandConsole.value?.launch(['lab', 'invite'], false); return }
-  origin = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+  if (utility.value !== 'choose-app') origin = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   selected.value = ''; selectedApp.value = ''; utility.value = name
 }
 function catalogAccepted(name: string, warnings: string) {
@@ -439,7 +444,8 @@ function catalogAccepted(name: string, warnings: string) {
   void refresh()
 }
 async function close() { selected.value = ''; selectedApp.value = ''; utility.value = ''; await nextTick(); origin?.focus({ preventScroll: true }) }
-function restoreFocus() { origin?.focus({ preventScroll: true }) }
+function restoreFocus() { if (!creating.value) origin?.focus({ preventScroll: true }) }
+async function closeCreate() { creating.value = false; await nextTick(); restoreFocus() }
 function visibleRefresh() { if (document.visibilityState === 'visible') void refresh() }
 onMounted(() => { void refresh(); timer = setInterval(visibleRefresh, 30_000); protectionTimer = setInterval(refreshActiveJobs, 5_000); operationTimer = setInterval(() => {
   for (const id of Object.keys(moves.value)) void pollOperation(id, 'move')
@@ -449,7 +455,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 </script>
 <template>
   <main class="live-dashboard">
-    <LabDashboard :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :catalog-available="Boolean(api.request)" :events-open="utility === 'events'" lab-name="My lab" live :loading="loading" :detail-open="Boolean(selectedNode || selectedStack || utility)" @action="action" @closed="restoreFocus">
+    <LabDashboard :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :events-open="utility === 'events'" lab-name="My lab" live :detail-open="Boolean(selectedNode || selectedStack || utility)" @action="action" @closed="restoreFocus">
       <template #command><CommandConsole ref="commandConsole" :api="api" inline @completed="refresh" @mutation="acceptedMutation" /></template>
       <template #messages>
         <p v-if="catalogNotice" role="status">{{ catalogNotice }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
@@ -466,6 +472,25 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
         <p v-if="!hosts.length && !loading">{{ errors.some(error => error.startsWith('Hosts:')) ? 'Hosts unavailable' : 'No registered hosts' }}</p>
       </template>
       <template #detail>
+        <DetailPanel v-if="utility === 'choose-app'" title="Add app" @close="close">
+          <div class="add-app-options">
+            <UiButton variant="surface" aria-label="Install app" aria-describedby="install-app-description" :disabled="!api.request" @click="action('install-app')">
+              <IconDownload :size="24" aria-hidden="true" />
+              <strong>Install app</strong>
+              <span id="install-app-description">Browse the app catalogue</span>
+            </UiButton>
+            <UiButton variant="surface" aria-label="Restore app" aria-describedby="restore-app-description" :disabled="!hosts.length || loading" @click="action('import-app')">
+              <IconFileImport :size="24" aria-hidden="true" />
+              <strong>Restore app</strong>
+              <span id="restore-app-description">Upload a saved app archive</span>
+            </UiButton>
+            <UiButton variant="surface" aria-label="Create app" aria-describedby="create-app-description" :disabled="!hosts.length || loading" @click="action('add-app')">
+              <IconFilePlus :size="24" aria-hidden="true" />
+              <strong>Create app</strong>
+              <span id="create-app-description">Start with a Compose file</span>
+            </UiButton>
+          </div>
+        </DetailPanel>
         <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="catalogAccepted" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
         <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="events" readonly /></DetailPanel>
@@ -528,7 +553,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
       </template>
       <template #footer-actions><div class="dashboard-controls"><span v-if="raft?.dev_mode" role="status">Development mode</span></div></template>
     </LabDashboard>
-    <CreateApp v-if="creating" :nodes="nodes" :api="api" @close="creating = false" @created="refresh" @started="refresh" />
+    <CreateApp v-if="creating" :nodes="nodes" :api="api" @close="closeCreate" @created="refresh" @started="refresh" />
   </main>
 </template>
 <style scoped>
@@ -539,6 +564,10 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 .node-key dd span { display: block; margin-top: 4px; color: var(--text-placeholder); font-size: var(--text-meta); }
 .replication-history { list-style: none; padding: 0; }
 .replication-history li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.add-app-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-3); }
+.add-app-options .button { display: grid; align-content: start; justify-content: stretch; justify-items: start; gap: var(--space-2); padding: var(--space-4); text-align: left; white-space: normal; }
+.add-app-options svg { color: var(--omarchy-accent); }
+.add-app-options strong { color: var(--text-primary); }
 .move-form { display: grid; gap: 8px; justify-items: start; }
 [role="alert"] { color: var(--status-error); }
 </style>

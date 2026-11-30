@@ -39,15 +39,29 @@ export const AddApp: StoryObj<typeof meta> = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add app' }))
   },
 }
+export const CreateApp: StoryObj<typeof meta> = {
+  args: AddApp.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add app' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Create app' }))
+  },
+}
 export const InstallApp: StoryObj<typeof meta> = {
   args: { api: { ...interactiveFixtureApi([]), request: async path => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : {} } },
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Install app' }))
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add app' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Install app' }))
   },
 }
 export const ImportArchive: StoryObj<typeof meta> = {
   args:{api:{...interactiveFixtureApi(),exportStackArchive:async () => new Response('archive'),importStackArchive:async () => ({operation_id:'import-example',stack_id:'imported',status:'pending'})}},
-  play:async ({canvasElement}) => {await userEvent.click(await within(canvasElement).findByRole('button',{name:'Import archive'}))},
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add app' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Restore app' }))
+  },
 }
 export const WorkloadActions: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([stack]) },

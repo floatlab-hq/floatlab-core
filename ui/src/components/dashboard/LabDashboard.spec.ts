@@ -28,13 +28,12 @@ describe('Lab dashboard', () => {
     wrapper.getComponent(SplitView).vm.$emit('closed')
     expect(wrapper.emitted('closed')).toHaveLength(1)
   })
-  it('offers catalog installation alongside manual creation when available', async () => {
+  it('opens the app chooser from the single live Container Apps header action', async () => {
     const wrapper = mount(LabDashboard, { props: { ...fixture, live: true } })
-    expect(wrapper.findAll('button').some(button => button.text() === 'Install app')).toBe(false)
-    await wrapper.setProps({ catalogAvailable: true })
-    await wrapper.findAll('button').find(button => button.text() === 'Install app')!.trigger('click')
-    expect(wrapper.emitted('action')).toContainEqual(['install-app'])
-    expect(wrapper.findAll('button').some(button => button.text() === 'Add app')).toBe(true)
+    const buttons = wrapper.get('[aria-labelledby="apps-heading"] .dashboard-section-heading').findAll('button')
+    expect(buttons.map(button => button.text())).toEqual(['Add'])
+    await buttons[0]!.trigger('click')
+    expect(wrapper.emitted('action')).toContainEqual(['choose-app'])
   })
 
   it('uses proper heading levels, composes the patterns, and exposes filters', async () => {

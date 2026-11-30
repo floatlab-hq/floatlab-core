@@ -21,7 +21,9 @@ describe('Live dashboard', () => {
     const api = {...interactiveFixtureApi([{...stack,state:'Idle' as const}]),exportStackArchive:vi.fn().mockResolvedValue(new Response('data')),importStackArchive:vi.fn().mockResolvedValue({operation_id:'import',stack_id:'new',status:'pending'})}
     const wrapper = mount(LiveDashboard,{props:{api},global:{stubs:{Teleport:true}}})
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === 'Import archive')!.trigger('click')
+    await wrapper.get('button[aria-label="Add app"]').trigger('click')
+    await wrapper.get('button[aria-label="Restore app"]').trigger('click')
+    expect(wrapper.find('.add-app-options').exists()).toBe(false)
     expect(wrapper.getComponent(StackArchive).props('stack')).toBeUndefined()
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
     await wrapper.get(`[aria-label="${stack.name} runtime: Stopped"]`).trigger('click')
@@ -62,14 +64,34 @@ describe('Live dashboard', () => {
     const request = vi.fn(async (path: string) => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : { status: 'pending' })
     const wrapper = mount(LiveDashboard, { props: { api: { ...fixtureApi(), request, listStacks } } })
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === 'Install app')!.trigger('click')
+    await wrapper.get('button[aria-label="Add app"]').trigger('click')
+    expect(request).not.toHaveBeenCalledWith('/app-catalog', expect.anything())
+    await wrapper.get('button[aria-label="Install app"]').trigger('click')
     await flushPromises()
+    expect(wrapper.find('.add-app-options').exists()).toBe(false)
     await wrapper.get('[aria-label="Install app"] form').trigger('submit')
     await flushPromises()
     expect(request).toHaveBeenCalledWith('/app-catalog/pingvin-share/node-1/start', expect.objectContaining({ method: 'POST' }))
     expect(wrapper.find('[aria-label="Install app"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Install requested for pingvin-share.')
     expect(listStacks).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows all app tiles, disables unavailable actions, and returns focus after Escape', async () => {
+    const api = { ...fixtureApi(), request: undefined, listNodes: async () => [] }
+    const wrapper = mount(LiveDashboard, { props: { api }, attachTo: document.body })
+    await flushPromises()
+    const add = wrapper.get<HTMLButtonElement>('button[aria-label="Add app"]')
+    add.element.focus()
+    await add.trigger('click')
+    const chooser = wrapper.get('section[aria-label="Add app"]')
+    expect(document.activeElement).toBe(chooser.element)
+    const options = chooser.get('.add-app-options').findAll('button')
+    expect(options.map(button => button.attributes('aria-label'))).toEqual(['Install app', 'Restore app', 'Create app'])
+    expect(options.every(button => button.element.disabled)).toBe(true)
+    await chooser.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('.add-app-options').exists()).toBe(false)
+    expect(document.activeElement).toBe(add.element)
   })
 
   it('lists local and cached peer apps together under their active hosts', async () => {
@@ -416,12 +438,16 @@ x-fl-stack:
     const create = vi.spyOn(api, 'createStack')
     const wrapper = mount(LiveDashboard, { props: { api } })
     await flushPromises()
-    const add = () => wrapper.findAll('button').find(button => button.text() === 'Add app')!
-    await add().trigger('click')
+    async function openCreate() {
+      await wrapper.get('button[aria-label="Add app"]').trigger('click')
+      await wrapper.get('button[aria-label="Create app"]').trigger('click')
+      expect(wrapper.find('.add-app-options').exists()).toBe(false)
+    }
+    await openCreate()
     wrapper.getComponent(CreateApp).vm.$emit('close')
     await flushPromises()
     expect(wrapper.findComponent(CreateApp).exists()).toBe(false)
-    await add().trigger('click')
+    await openCreate()
     const dialog = wrapper.getComponent(CreateApp)
     expect(dialog.find('[aria-label="Node placement"]').exists()).toBe(true)
     const compose_file = 'name: web\nservices: {web: {image: nginx}}\nx-fl-stack: {nodes: {lab-alpha: {type: primary}}}\n'
