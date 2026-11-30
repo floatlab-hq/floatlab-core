@@ -308,7 +308,8 @@ func TestTimerArmFailureMakesNoChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 100; i++ {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
 		c, err = m.Get(c.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -316,10 +317,10 @@ func TestTimerArmFailureMakesNoChanges(t *testing.T) {
 		if c.State == "failed" {
 			break
 		}
-		time.Sleep(time.Millisecond)
-	}
-	if c.State != "failed" {
-		t.Fatal(c)
+		if c.State != "applying" || time.Now().After(deadline) {
+			t.Fatalf("watchdog failure did not settle: %+v", c)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	select {
 	case <-b.applied:

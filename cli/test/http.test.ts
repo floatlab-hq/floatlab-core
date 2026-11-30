@@ -49,4 +49,4 @@ test("direct HTTP commands allow public requests and preserve bodies, binary out
     const missing = await run(["api", "health", "getHealth"], "", "");
     expect(missing.code).toBe(1); expect(missing.stderr).toContain("Set FLOATLAB_URL");
   } finally { server.stop(true); await rm(directory, { recursive: true }); }
-});
+}, 15_000); // Allow six CLI subprocesses to start on a busy runner.

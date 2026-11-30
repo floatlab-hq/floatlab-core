@@ -53,6 +53,7 @@ func TestComposeApplyRecoveryStaysQueuedPastRetryLimit(t *testing.T) {
 }
 
 func TestComposeApplyPreflightAndRollback(t *testing.T) {
+	const readinessTimeout = 2 * time.Second
 	const previous = `name: app
 services:
   db:
@@ -101,7 +102,7 @@ volumes:
 			ctx, cancel := context.WithCancel(t.Context())
 			candidate := candidate
 			if test.fail == "deadline" {
-				candidate = "x-fl-health-timeout: 100ms\n" + candidate
+				candidate = "x-fl-health-timeout: " + readinessTimeout.String() + "\n" + candidate
 			}
 			db, err := rqlite.OpenLocal(filepath.Join(t.TempDir(), "apply.sqlite"), "node")
 			if err != nil {
@@ -221,12 +222,12 @@ volumes:
 						return nil, errors.New("cannot start candidate")
 					}
 					if test.fail == "deadline" {
-						select {
-						case <-ctx.Done():
-							return nil, ctx.Err()
-						case <-time.After(time.Second):
-							return nil, errors.New("candidate Compose did not receive a 100ms deadline")
+						deadline, ok := ctx.Deadline()
+						if !ok || time.Until(deadline) > readinessTimeout {
+							return nil, errors.New("candidate Compose did not receive the readiness deadline")
 						}
+						<-ctx.Done()
+						return nil, ctx.Err()
 					}
 				} else {
 					calls = append(calls, "up-previous")
@@ -270,7 +271,7 @@ volumes:
 			if err != nil || op.Checkpoint != test.wantPhase {
 				t.Fatalf("operation = %+v, err = %v", op, err)
 			}
-			if test.fail == "deadline" && !strings.Contains(op.Error, "within 100ms") {
+			if test.fail == "deadline" && !strings.Contains(op.Error, "within "+readinessTimeout.String()) {
 				t.Fatalf("operation did not report its readiness deadline: %+v", op)
 			}
 			wantSource := previous

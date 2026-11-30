@@ -370,13 +370,18 @@ func (w *Worker) runApplyCompose(ctx context.Context, p StackApplyPayload, name,
 	waitCtx, cancel := context.WithTimeout(ctx, spec.HealthTimeout)
 	defer cancel()
 	runtime, err := w.runtimeCompose(waitCtx, p.StackID, name, source)
-	if err != nil {
+	if err == nil {
+		_, err = w.pool.Execute(waitCtx, p.NodeID, "compose.up", ipc.ComposeUpPayload{StackID: p.StackID, DatasetPath: p.DatasetPath, ComposeFile: runtime})
+		if err == nil {
+			err = WaitHealthy(waitCtx, w.pool, p.NodeID, p.StackID, spec.HealthTimeout, spec.OneShotServices)
+		}
+	}
+	if errors.Is(err, ipc.ErrOutcomeUnknown) {
 		return err
 	}
-	if _, err = w.pool.Execute(waitCtx, p.NodeID, "compose.up", ipc.ComposeUpPayload{StackID: p.StackID, DatasetPath: p.DatasetPath, ComposeFile: runtime}); err == nil {
-		err = WaitHealthy(waitCtx, w.pool, p.NodeID, p.StackID, spec.HealthTimeout, spec.OneShotServices)
-	}
-	if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+	// The daemon can report the shared deadline before the local context timer fires.
+	deadline, _ := waitCtx.Deadline()
+	if errors.Is(waitCtx.Err(), context.DeadlineExceeded) || (err != nil && ctx.Err() == nil && !time.Now().Before(deadline)) {
 		return fmt.Errorf("stack %s did not become ready within %s: %w", p.StackID, spec.HealthTimeout, context.DeadlineExceeded)
 	}
 	return err

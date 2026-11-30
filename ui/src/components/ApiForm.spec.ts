@@ -36,6 +36,7 @@ describe('API form', () => {
   })
   it('keeps deprecated fields out of new app creation', () => {
     expect(coreForms.StackCreate.fields.map(field => field.key)).toEqual(['name', 'compose_file', 'deployment'])
+    expect(coreForms.StackCreate.fields.find(field => field.key === 'deployment')).toMatchObject({ type: 'boolean', required: false })
     expect(coreForms.AlertRuleCreate.fields.find(field => field.key === 'enabled')?.default).toBe(true)
   })
 })
