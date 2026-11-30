@@ -7,7 +7,11 @@ import (
 )
 
 func StageBindData(stackName string, mounts map[string]Mount) error {
-	root, err := os.OpenRoot(filepath.Join("/floatlab", stackName))
+	return stageBindData(filepath.Join("/floatlab", stackName), mounts)
+}
+
+func stageBindData(project string, mounts map[string]Mount) error {
+	root, err := os.OpenRoot(project)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -76,7 +80,11 @@ func RestoreBindData(stackName string, mounts map[string]Mount) error {
 
 // RestoreUncreatedBindData puts staged files back if the destination dataset was not created.
 func RestoreUncreatedBindData(stackName string, mount Mount) error {
-	root, err := os.OpenRoot(filepath.Join("/floatlab", stackName))
+	return restoreUncreatedBindData(filepath.Join("/floatlab", stackName), mount)
+}
+
+func restoreUncreatedBindData(project string, mount Mount) error {
+	root, err := os.OpenRoot(project)
 	if os.IsNotExist(err) {
 		return nil
 	} else if err != nil {

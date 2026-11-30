@@ -61,11 +61,18 @@ func stopHost(t *testing.T, orch *Orchestrator, handler ipc.Handler) context.Can
 
 func stackHost(t *testing.T, orch *Orchestrator, method string, handler ipc.Handler) context.CancelFunc {
 	t.Helper()
+	return stackHostHandlers(t, orch, map[string]ipc.Handler{method: handler})
+}
+
+func stackHostHandlers(t *testing.T, orch *Orchestrator, handlers map[string]ipc.Handler) context.CancelFunc {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	socket := filepath.Join(t.TempDir(), "host.sock")
 	server := ipc.NewServer(socket, zap.NewNop())
-	server.Handle(method, handler)
+	for method, handler := range handlers {
+		server.Handle(method, handler)
+	}
 	server.Handle("probe", func(context.Context, json.RawMessage) (any, error) { return nil, nil })
 	go func() { _ = server.Run(ctx) }()
 	orch.pool.Register("node", socket)
