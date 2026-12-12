@@ -380,8 +380,8 @@ export class CommandEngine {
 
   private async remove(args: string[], purge: boolean): Promise<CommandResult> {
     if (args.length !== 1) throw new CommandError("Usage: delete <stack> [--purge]"); const stack = await this.stack(args[0]!);
-    if (!await this.confirm(`Delete ${stack.name}${purge ? " and its data" : ""}?`)) return { kind: "text", text: "Cancelled." };
-    await this.api.deleteStack(stack.id, purge, idempotencyKey()); this.changed(); return { kind: "operation", action: "delete", state: "accepted", text: `Deletion requested for ${stack.name}.` };
+    if (!await this.confirm(purge ? `Permanently purge ${stack.name} and its ZFS data?` : `Terminate ${stack.name} and remove its Docker resources?`)) return { kind: "text", text: "Cancelled." };
+    await this.api.deleteStack(stack.id, purge, idempotencyKey()); this.changed(); return { kind: "operation", action: "delete", state: "accepted", text: `${purge ? "Purge" : "Termination"} requested for ${stack.name}.` };
   }
 
   private async logs(args: string[], flags: Record<string, string | boolean>): Promise<CommandResult> {

@@ -1,209 +1,75 @@
-# FloatLab Run Stack and State Machine
+# Stack and container lifecycle
 
-Each stack will have a state machine that will emit lifecycle events via RAFT to all hosts.
-Each running node will keep a local state machine tracking the lifecycle of the container.
+A FloatLab stack is a Docker Compose project. Its lifecycle tracks the project, including ZFS storage, placement, and networking. Each container also has its own Docker status and health. The dashboard displays both primary and standby execution as **Running**.
 
-## Container State Machine
-
-The state machine manages the distributed consensus on where and how a container should be running.
+## Stop, terminate, and purge
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Provisioning: CreateStack
-    Provisioning --> Idle: Success
-    Provisioning --> Failed: Error
-
-    Idle --> Starting: StartStack
-    Idle --> [*]: PurgeStack
-
-    Starting --> RunningPrimary: Success
-    Starting --> Failed: Error
-
-    RunningPrimary --> Stopping: StopStack
-    RunningPrimary --> FailingOver: FailStack (Auto/Manual)
-    RunningPrimary --> Failed: StartError/StackCrash
-
-    FailingOver --> RunningBackup: Success
-    FailingOver --> Failed: Error
-
-    RunningBackup --> Restoring: RestoreStack
-    RunningBackup --> Stopping: StopStack
-    RunningBackup --> Failed: StartError/ContainerCrash
-
-    Restoring --> RunningPrimary: Success
-    Restoring --> Failed: Error
-
-    Stopping --> Idle: Success
-    Stopping --> Failed: Error
-
-    RunningPrimary --> Updating: UpdateStack
-    RunningBackup --> Updating: UpdateStack
-    Idle --> Updating: UpdateStack
-
-    Updating --> RunningPrimary: Success (was Primary)
-    Updating --> RunningBackup: Success (was Backup)
-    Updating --> Idle: Success (was Idle)
-    Updating --> RollingBack: Error / Unhealthy
-
-    RollingBack --> RunningPrimary: Success (was Primary)
-    RollingBack --> RunningBackup: Success (was Backup)
-    RollingBack --> Idle: Success (was Idle)
-    RollingBack --> Failed: Critical Error
-
-    Failed --> Starting: StartStack (Retry)
-    Failed --> [*]: PurgeStack (Cleanup)
+    RunningPrimary --> Stopping
+    RunningBackup --> Stopping
+    Stopping --> Stopped
+    Stopped --> Starting: Start
+    Stopped --> Terminating: Terminate
+    Terminating --> Terminated
+    Terminated --> Provisioning: Re-provision and start
+    Provisioning --> Starting
+    Starting --> RunningPrimary
+    Terminated --> Purging: Purge
+    Purging --> Purged
+    Purged --> [*]: Tombstone expires
 ```
 
-## States
+- **Stop** stops the containers. The Docker project, attached volumes, ZFS datasets, and published address remain available for the next start.
+- **Terminate** stops the stack if needed, removes its containers, Compose networks, and Docker volumes, and releases its published IP and virtual interface. Its project files, configuration, and ZFS data remain. Starting the same stack ID re-provisions its storage and configured replication, then creates fresh Docker resources and allocates an address for any published ports.
+- **Purge** finishes termination first, then deletes the stack’s project datasets, snapshots, and operation-owned recovery trees on its recorded execution and primary hosts. Shared Docker resources, independent received backups, and datasets owned by other stacks are outside this operation. The catalog entry is removed after storage removal succeeds. The owner keeps a `Purged` tombstone, available from `GET /api/v1/stacks/{id}/state`. Daily cleanup removes tombstones older than 45 days.
 
-#### Provisioning (Transitional)
-**Description:** Creating networks, volumes, and ZFS replication.
-**Next States:**
-- `Success` => `Idle`
-- `Error` => `Failed`
+`lab stop <stack>` stops the stack. `lab delete <stack>` terminates it. `lab start <stack>` can re-provision a terminated stack. `lab delete <stack> --purge` permanently removes its owned ZFS data. The delete API returns an operation ID. The operation checkpoint identifies whether it is stopping, terminating, or purging.
 
-#### Idle
-**Description:** Container is configured but not running. Volumes are prepared.
-**Next States:**
-- `StartStack` => `Starting`
-- `PurgeStack` => `(Deleted)`
+The removal worker retries incomplete work from the persisted state. When cleanup exhausts its retries, the operation reports failure and the stack stays at the unfinished phase. A new termination request can retry teardown. A stack already in `Purging` requires a new purge request.
 
-#### Starting (Transitional)
-**Description:** Launching the container on the primary host and waiting for health checks.
-**Next States:**
-- `Success` => `RunningPrimary`
-- `Error` => `Failed`
+## Stack transitions
 
-#### RunningPrimary
-**Description:** Container is up and healthy on the primary host.
-**Next States:**
-- `StopStack` => `Stopping`
-- `FailStack` => `FailingOver` (to Backup)
-- `ContainerCrash` => `Failed`
+The table lists the persisted transitions and their events. An API request also has to meet the operation’s placement, ownership, and concurrency requirements. The controller commits each transition before dispatching its side effects.
 
-#### RunningBackup
-**Description:** Container is up and healthy on the backup host after a failover.
-**Next States:**
-- `RestoreStack` => `Restoring` (to Primary)
-- `StopStack` => `Stopping`
-- `ContainerCrash` => `Failed`
+| Current state | Possible next states and events |
+| --- | --- |
+| New stack | `Adding` via `AddStack` for catalog installs and create-and-start. `Provisioning` via `CreateStack` for separate creation or archive import. `Restoring` via `BackupRestoreStart` for a backup restore. |
+| `Adding` | `Provisioning` via `AddDone` after writing the project. `Failed` via `FailStack`. |
+| `Provisioning` | `Idle` via `ProvisionDone` for create-only and recovery workflows. `Starting` via `ProvisionAndStart` when start is part of the same operation. `Failed` via `FailStack`. |
+| `Idle` | `Starting` via `StartStack`. `Stopped` via `StopStack`. `Moving` via `MoveStarted` when admitting a moved stack on the destination. |
+| `Starting` | `RunningPrimary` via `StartDone`. `Exited` via `ContainerExited`. `Failing` via `HealthFailed`. `Failed` via `StartFailed` for an infrastructure or configuration error. |
+| `RunningPrimary` | `Stopping` via `StopStack`. `Exited` via `ContainerExited`. `Failing` via `HealthFailed`. `FailingOver` via `FailoverStart`. `Updating` via `UpdateStack`. `Moving` via `MoveStarted`. `Failed` via `FailStack`. |
+| `RunningBackup` | `Stopping` via `StopStack`. `Exited` via `ContainerExited`. `Failing` via `HealthFailed`. `Restoring` via `RestoreStart`. |
+| `Exited` | `Starting` via `StartStack`. `Stopping` via `StopStack`. `RunningPrimary` or `RunningBackup` when Docker restarts the containers and the active host confirms readiness via `PrimaryHealthy` or `BackupHealthy`. An exited stack on a standby host must be stopped there before an explicit start on the primary. |
+| `Failing` | `RunningPrimary` or `RunningBackup` via `PrimaryHealthy` or `BackupHealthy`. `Exited` via `ContainerExited`. `Stopping` via `StopStack`. |
+| `Stopping` | `Stopped` via `StopDone`. `Failed` via `StopFailed` for a standalone Stop. A termination operation retries a failed stop from this phase. |
+| `Stopped` | `Starting` via `StartStack`. `Terminating` via `TerminateStack`. A repeated `StopStack` leaves it `Stopped`. |
+| `Terminating` | `Terminated` via `TerminateDone` after Docker and network cleanup succeed. |
+| `Terminated` | `Provisioning` via `ReprovisionStack`. `Purging` via `PurgeStack`. A repeated termination completes with the same state. |
+| `Purging` | `Purged` via `PurgeDone` after storage removal succeeds. |
+| `Purged` | Terminal. Retention cleanup removes the tombstone. |
+| `FailingOver` | `RunningBackup` via `FailoverDone`. `Failed` via `FailoverFailed`. |
+| `Restoring` | `RunningPrimary` via `RestoreDone`. `Provisioning` via `BackupRestorePrepared` after a backup restore prepares the destination. `Failed` via `RestoreFailed`. |
+| `Moving` | `RunningPrimary` on the destination via `MoveCompleted`. Canceled moves remove the destination staging record. |
+| `Updating` | `RunningPrimary` via `UpdateDone`. `RollingBack` via `UpdateFailed`. `Failed` via `FailStack`. |
+| `RollingBack` | `RunningPrimary` via `RollbackDone`. `Failed` via `RollbackFailed`. |
+| `Failed` | `Starting` via `StartStack`. `Adding` via `AddStack` when retrying failed project setup. `Stopping` via `StopStack`. |
 
-#### FailingOver (Transitional)
-**Description:** Transitioning service from primary host to backup host (due to failure or manual request).
-**Next States:**
-- `Success` => `RunningBackup`
-- `Error` => `Failed`
+## Individual containers
 
-#### Restoring (Transitional)
-**Description:** Syncing data from backup back to primary and restarting on primary.
-**Next States:**
-- `Success` => `RunningPrimary`
-- `Error` => `Failed`
+Docker creates containers during Compose startup and removes their objects during termination. A re-provisioned stack creates new container objects.
 
-#### Stopping (Transitional)
-**Description:** Gracefully shutting down the container.
-**Next States:**
-- `Success` => `Idle`
-- `Error` => `Failed`
+| Docker status | How a container reaches it | FloatLab container status |
+| --- | --- | --- |
+| `created` | Compose creates the container before starting its process. | `stopped` |
+| `running` | A created or exited container starts, a restart succeeds, or Docker unpauses a container. | `running` |
+| `restarting` | Docker restarts a container under its restart policy. When the restart succeeds, the process is running again. | `starting` |
+| `paused` | Docker suspends a running container. Unpausing resumes the process. | `paused` |
+| `exited` | The running process exits or Docker stops the container. The container can start again while its object exists. | `stopped` |
+| `removing` | Docker is removing the container object. A successful removal makes it disappear from the container list. | `stopped` |
+| `dead` | Docker reports a defunct container. Removing it allows the project to create a replacement. | `stopped` |
 
-#### Updating (Transitional)
-**Description:** Applying configuration changes (e.g., resource limits, image updates, environment variables).
-**Next States:**
-- `Success` => `RunningPrimary` (if previously primary)
-- `Success` => `RunningBackup` (if previously backup)
-- `Success` => `Idle` (if previously idle)
-- `Error / Unhealthy` => `RollingBack`
+The API also passes through `starting` and `error` when reported directly and maps unrecognized status values to `error`. Health is tracked separately as `starting`, `healthy`, `unhealthy`, `none`, or `unknown`.
 
-#### RollingBack (Transitional)
-**Description:** Reverting to the previous known-good configuration after a failed update.
-**Next States:**
-- `Success` => `RunningPrimary` (if previously primary)
-- `Success` => `RunningBackup` (if previously backup)
-- `Success` => `Idle` (if previously idle)
-- `Critical Error` => `Failed` (if rollback itself fails)
-
-#### Failed
-**Description:** The service encountered a fatal error (crash, start error, or provisioning failure).
-**Next States:**
-- `StartStack` => `Starting` (Attempt to restart)
-- `PurgeStack` => `(Deleted)` (Clean up broken service)
-
-
-## Events
-
-Events are the primary mechanism for state transitions and are propagated via RAFT consensus.
-
-#### CreateStack (stackId, stackConfig)
-Creates foundational infrastructure for a stack.
-- CreatePrimaryVolumes
-- CreateBackupVolumes
-- CreateNetworks
-- CreateBackupFilesystem
-
-#### UpdateStack (stackId, updatedStackConfig)
-Updates the infrastructure shared by all containers in a stack.
-- UpdateNetworks (e.g., DNS, gateways)
-- UpdateFilesystems (e.g., quota, mount points)
-- Notify affected services (triggering UpdateStack if necessary)
-
-#### CreateStack (stackId, serviceConfig)
-**Transitions:** `[*] => Provisioning`
-Provision the service on the primary and backup hosts.
-- CreateNetwork
-- CreatePrimaryVolumes
-- CreateBackupVolumes
-- CreateZfsReplication
-- CreateContainer
-
-#### StartStack (stackId)
-**Transitions:** `Idle => Starting`, `Failed => Starting`
-Starts stack on primary host.
-- Configure Network Routing
-- StartContainer
-- WaitOnHealthCheck
-
-#### FailedStack (stackId, mode = auto/manual)
-**Transitions:** `RunningPrimary => FailingOver`
-Marks stack as failed on primary and starts it on backup.
-- WaitToConfirmNodeFailure (mode == auto)
-- StartContainerOnBackup
-- WaitOnHealthCheck
-
-#### RestoreStack (stackId)
-**Transitions:** `RunningBackup => Restoring`
-Syncs back the stack volumes and restarts service on the primary host.
-- PreRestoreBackup - Snapshot volumes on primary host
-- PreRestoreSync - Initial sync from backup to primary
-- PreRestoreStop - Stop service on the backup host
-- RestoreSync - Final delta sync from backup to primary
-- RestoreRun - Start service on the primary host
-
-#### UpdateStack (stackId, updatedConfig)
-**Transitions:** `RunningPrimary => Updating`, `RunningBackup => Updating`, `Idle => Updating`
-Updates the service configuration and restarts the stack if necessary. Automatically rolls back if the service fails to start or pass health checks.
-- BackupCurrentConfig
-- UpdateContainerConfig
-- PullNewImage (if changed)
-- RestartContainer (if required)
-- WaitOnHealthCheck
-- **Rollback Logic (if failure):**
-    - RestorePreviousConfig
-    - RestartContainer (if required)
-    - WaitOnHealthCheck
-
-#### StopStack (stackId)
-**Transitions:** `RunningPrimary => Stopping`, `RunningBackup => Stopping`
-Stops running stack.
-- Wait for all containers to stop
-
-#### PurgeStack (stackId)
-**Transitions:** `Idle => [*]`, `Failed => [*]`
-Deletes all traces of the service.
-- DeleteContainer, Networks, Logs, Volumes
-
-## Concurrency & RAFT Interaction
-
-- **Log Ordering:** All state changes MUST be initiated by a RAFT log entry. The state machine only transitions *after* the log is successfully applied to the local FSM.
-- **Transitional State Protection:** While in a transitional state (e.g., `Starting`), the system should reject conflicting commands (e.g., `FailStack`) until the transition completes or times out.
-- **Fail-Fast:** If a transitional step fails, the system transitions to `Failed` to allow for manual inspection or explicit retry.
-
+An unexpected exit can move the whole stack to `Exited`. A confirmed unhealthy running container can move the stack to `Failing`. A successful one-shot container exit is expected and does not mark the stack `Exited`. The individual container start and stop endpoints act on existing containers while the stack is running. Use the stack Stop command to record an intentional stop of the whole project.

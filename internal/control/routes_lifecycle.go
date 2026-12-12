@@ -14,7 +14,6 @@ import (
 	"github.com/floatlab/floatlab-core/pkg/ipc"
 	"github.com/floatlab/floatlab-core/pkg/operation"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
-	"github.com/floatlab/floatlab-core/pkg/run"
 )
 
 func (s *Server) handleStackConfig(w http.ResponseWriter, r *http.Request) {
@@ -35,12 +34,9 @@ func (s *Server) handleStackStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := ""
-	nodeID := stack.PrimaryNodeID
+	nodeID := stackNode(stack, s.raft.FSM().State)
 	if instance, ok := s.raft.FSM().State(id); ok {
 		state = string(instance.State)
-		if instance.State == run.StateRunningBackup {
-			nodeID = stack.BackupNodeID
-		}
 	}
 	var containers []ipc.ContainerInfo
 	if raw, err := s.hosts.Execute(r.Context(), nodeID, "docker.list", ipc.DockerListPayload{StackID: id}); err == nil {

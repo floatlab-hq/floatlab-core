@@ -8,7 +8,7 @@ function render(app: Partial<DirectoryApp> = {}, kind: 'runtime' | 'replication'
   return mount(AppPlateActions, { props: { app: { ...apps[0]!, hostId: 'node-01', ...app }, kind }, global: { stubs: { Teleport: true } } })
 }
 describe('App plate actions', () => {
-  it.each([['Running', 'Stop', 'stop'], ['Stopped', 'Start', 'start'], ['Failed', 'Start', 'start'], ['Running', 'Restart', 'restartStack']] as const)('offers %s lifecycle actions', async (state, label, action) => {
+  it.each([['Running', 'Stop', 'stop'], ['Stopped', 'Start', 'start'], ['Failed', 'Start', 'start'], ['Exited', 'Start', 'start'], ['Stopped', 'Terminate app…', 'delete'], ['Terminated', 'Re-provision and start', 'start'], ['Terminated', 'Purge app data…', 'purge'], ['Failing', 'Stop', 'stop'], ['Running', 'Restart', 'restartStack']] as const)('offers %s lifecycle actions', async (state, label, action) => {
     const wrapper = render({ state })
     await wrapper.get('.plate-card').trigger('click')
     expect(wrapper.get('.ui-dropdown header').text()).toContain('Postgres')
@@ -18,7 +18,7 @@ describe('App plate actions', () => {
   it('locks mutations for transitional and cached apps but leaves inspection available', async () => {
     const wrapper = render({ state: 'Starting', replica: true })
     await wrapper.get('.plate-card').trigger('click')
-    for (const name of ['Start', 'Restart', 'Delete app…']) expect(wrapper.findAll('[role="menuitem"]').find(button => button.text() === name)!.attributes('disabled')).toBeDefined()
+    for (const name of ['Start', 'Restart', 'Terminate app…']) expect(wrapper.findAll('[role="menuitem"]').find(button => button.text() === name)!.attributes('disabled')).toBeDefined()
     await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'View logs')!.trigger('click')
     expect(wrapper.emitted('action')).toEqual([['logs']])
   })
@@ -28,8 +28,8 @@ describe('App plate actions', () => {
     await wrapper.findAll('[role="menuitem"]').find(button => button.text() === 'Move app…')!.trigger('click')
     expect(wrapper.emitted('action')).toEqual([['move']])
   })
-  it('exports only an idle app on its owning host', async () => {
-    for (const [state, replica, disabled] of [['Idle',false,false],['RunningPrimary',false,true],['Idle',true,true]] as const) {
+  it('exports retained project data on its owning host', async () => {
+    for (const [state, replica, disabled] of [['Idle',false,false],['Terminated',false,false],['RunningPrimary',false,true],['Idle',true,true]] as const) {
       const wrapper = render({state,replica,archiveAvailable:true})
       await wrapper.get('.plate-card').trigger('click')
       const button = wrapper.findAll('[role="menuitem"]').find(item => item.text() === 'Export archive…')!

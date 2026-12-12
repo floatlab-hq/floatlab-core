@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,8 @@ import (
 	"github.com/floatlab/floatlab-core/pkg/hostclient"
 	"github.com/floatlab/floatlab-core/pkg/ipc"
 )
+
+var ErrContainerUnhealthy = errors.New("unhealthy container")
 
 func waitForComposeReady(ctx context.Context, hosts *hostclient.Pool, nodeID, stackID, source string, duration time.Duration) error {
 	oneShots, err := compose.ReadOneShotServices(source)
@@ -30,7 +33,7 @@ func WaitHealthy(ctx context.Context, hosts *hostclient.Pool, nodeID, stackID st
 		if err == nil {
 			var result ipc.DockerListResult
 			if json.Unmarshal(raw, &result) == nil {
-				ready, err := containersReady(result.Containers, oneShots)
+				ready, err := ContainersReady(result.Containers, oneShots)
 				if err != nil {
 					return fmt.Errorf("stack %s: %w", stackID, err)
 				}
@@ -50,9 +53,11 @@ func WaitHealthy(ctx context.Context, hosts *hostclient.Pool, nodeID, stackID st
 	}
 }
 
-func containersReady(containers []ipc.ContainerInfo, oneShots map[string]int) (bool, error) {
+// ContainersReady reports whether running services and expected one-shot jobs are ready.
+func ContainersReady(containers []ipc.ContainerInfo, oneShots map[string]int) (bool, error) {
 	ready := len(containers) > 0
 	completed := map[string]int{}
+	var unhealthy error
 	for _, container := range containers {
 		if oneShots[container.Service] > 0 {
 			if container.State != "exited" || container.Health == "unknown" {
@@ -65,8 +70,11 @@ func containersReady(containers []ipc.ContainerInfo, oneShots map[string]int) (b
 			completed[container.Service]++
 			continue
 		}
-		if container.Health == "unhealthy" {
-			return false, fmt.Errorf("service %s has an unhealthy container", container.Service)
+		if container.Health != "unknown" && (container.State == "exited" || container.State == "dead") {
+			return false, fmt.Errorf("service %s exited with status %d", container.Service, container.ExitCode)
+		}
+		if container.Health == "unhealthy" && unhealthy == nil {
+			unhealthy = fmt.Errorf("service %s has an %w", container.Service, ErrContainerUnhealthy)
 		}
 		if container.State != "running" || (container.Health != "healthy" && container.Health != "none") {
 			ready = false
@@ -75,5 +83,5 @@ func containersReady(containers []ipc.ContainerInfo, oneShots map[string]int) (b
 	for service, replicas := range oneShots {
 		ready = ready && completed[service] >= replicas
 	}
-	return ready, nil
+	return ready, unhealthy
 }

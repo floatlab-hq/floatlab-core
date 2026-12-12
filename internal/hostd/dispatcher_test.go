@@ -200,6 +200,32 @@ esac
 	}
 }
 
+func TestDatasetDestroyDistinguishesMissingDataFromUnavailableStorage(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$1:$RESULT" in
+destroy:destroyed|list:missing) exit 0 ;;
+destroy:busy) echo 'dataset is busy' >&2 ;;
+destroy:*) echo 'dataset does not exist' >&2 ;;
+list:*) echo 'storage pool unavailable' >&2 ;;
+esac
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "zfs"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	for _, tc := range []struct{ result, wantError string }{{"destroyed", ""}, {"missing", ""}, {"offline", "storage pool unavailable"}, {"busy", "dataset is busy"}} {
+		t.Run(tc.result, func(t *testing.T) {
+			t.Setenv("RESULT", tc.result)
+			_, err := (&Dispatcher{}).datasetDestroy(t.Context(), json.RawMessage(`{"dataset":"floatlab/app","recursive":true}`))
+			if (tc.wantError == "" && err != nil) || (tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError))) {
+				t.Fatalf("destroy error = %v, want %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
 func TestSnapshotRollbackCommandAndBoundary(t *testing.T) {
 	dir := t.TempDir()
 	argsPath := filepath.Join(dir, "args")

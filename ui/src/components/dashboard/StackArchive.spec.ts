@@ -49,7 +49,7 @@ it('polls accepted imports, reports terminal failure, and stops on unmount', asy
 })
 it('exports stopped apps in each supported format and rejects running apps', async () => {
   const api = fixture()
-  const wrapper = mount(StackArchive,{props:{api,stack:{id:'photos',name:'photos',state:'Idle'}}})
+  const wrapper = mount(StackArchive,{props:{api,stack:{id:'photos',name:'photos',state:'Stopped'}}})
   await wrapper.get('select').setValue('zstd')
   await wrapper.get('button').trigger('click');await flushPromises()
   expect(downloadArchive).toHaveBeenCalledWith(expect.any(Function),'photos.tar.zst')

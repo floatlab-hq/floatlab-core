@@ -8,6 +8,7 @@ const api = {
 const meta: Meta<typeof StackArchive> = { title:'2. Pattern/Stack Archive',component:StackArchive,args:{api} }
 export default meta
 export const Import: StoryObj<typeof meta> = {}
-export const Export: StoryObj<typeof meta> = {args:{stack:{id:'app',name:'photos',state:'Idle'}}}
+export const Export: StoryObj<typeof meta> = {args:{stack:{id:'app',name:'photos',state:'Stopped'}}}
+export const ExportTerminated: StoryObj<typeof meta> = {args:{stack:{id:'app',name:'photos',state:'Terminated'}}}
 export const RunningApp: StoryObj<typeof meta> = {args:{stack:{id:'app',name:'photos',state:'RunningPrimary'}}}
 export const ImportError: StoryObj<typeof meta> = {args:{api:{...api,importStackArchive:async () => {throw new Error('An app with this name already exists')}}}}

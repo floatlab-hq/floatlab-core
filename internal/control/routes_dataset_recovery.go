@@ -56,7 +56,7 @@ func (s *Server) handleRollbackDataset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	instance, ok := s.raft.FSM().State(id)
-	if !ok || instance.State != run.StateIdle {
+	if !ok || !run.IsStopped(instance.State) {
 		writeError(w, 409, "stack must be Idle before dataset rollback")
 		return
 	}

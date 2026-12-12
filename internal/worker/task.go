@@ -153,12 +153,13 @@ type StackApplyPayload struct {
 }
 
 type StackDeletePayload struct {
-	OperationID string `json:"operation_id"`
-	StackID     string `json:"stack_id"`
-	NodeID      string `json:"node_id"`
-	DatasetPath string `json:"dataset_path"`
-	Purge       bool   `json:"purge"`
-	Actor       string `json:"actor,omitempty"`
+	OperationID   string `json:"operation_id"`
+	StackID       string `json:"stack_id"`
+	NodeID        string `json:"node_id"`
+	PrimaryNodeID string `json:"primary_node_id,omitempty"`
+	DatasetPath   string `json:"dataset_path"`
+	Purge         bool   `json:"purge"`
+	Actor         string `json:"actor,omitempty"`
 }
 
 type StackRestorePayload struct {

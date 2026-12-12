@@ -24,7 +24,7 @@ func (s *Server) handleApplyStackCompose(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	instance, ok := s.raft.FSM().State(id)
-	if !ok || (instance.State != run.StateIdle && instance.State != run.StateRunningPrimary) {
+	if !ok || (!run.IsStopped(instance.State) && instance.State != run.StateRunningPrimary) {
 		writeError(w, http.StatusConflict, "stack must be stopped or running on its primary node")
 		return
 	}

@@ -99,7 +99,7 @@ func TestNodeEventsSurviveReconnect(t *testing.T) {
 		defer ticker.Stop()
 		for {
 			server.EmitContext(ctx, "container.state", ipc.ContainerStateEvent{StackID: "web", ContainerID: "dead", Status: "die"})
-			if state, _ := node.FSM().State("web"); state.State == run.StateFailed {
+			if state, _ := node.FSM().State("web"); state.State == run.StateExited {
 				return
 			}
 			select {

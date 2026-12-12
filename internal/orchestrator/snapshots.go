@@ -3,6 +3,8 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -142,21 +144,10 @@ func scheduleTick(ctx context.Context, orch *Orchestrator, db *rqlite.Client, no
 				if !snapshotQueued {
 					continue
 				}
-				dest, err := orch.store.GetNode(ctx, target.NodeID)
-				if err != nil {
+				payload, ok := orch.scheduledReplication(ctx, stack, target, taskID, name)
+				if !ok {
 					continue
 				}
-				host := ""
-				for _, address := range dest.Addresses {
-					if address.Type == "LAN-6" {
-						host = address.Address
-						break
-					}
-				}
-				if host == "" {
-					continue
-				}
-				payload := worker.ReplTriggerPayload{SnapshotTaskID: taskID, Scheduled: true, Generation: target.Generation, TargetRevision: target.Revision, StackID: stack.ID, Dataset: mount.Dataset, NodeID: stack.PrimaryNodeID, DestNodeID: target.NodeID, DestHost: host, DestPort: 22, Snapshot: name, Policy: target.Schedule}
 				if err := worker.EnqueueTask(ctx, db, id, worker.TaskReplTrigger, stack.ID, payload); err != nil {
 					log.Error("backup scheduler", zap.Error(err))
 				}
@@ -165,11 +156,63 @@ func scheduleTick(ctx context.Context, orch *Orchestrator, db *rqlite.Client, no
 	}
 }
 
+func (o *Orchestrator) queueInitialReplication(ctx context.Context, stack *config.Stack, spec *compose.LifecycleSpec, generation time.Time) error {
+	targets, err := o.store.BackupTargets(ctx, stack.ID)
+	if err != nil || len(targets) == 0 {
+		return err
+	}
+	name, err := store.AutomatedSnapshotName(generation)
+	if err != nil {
+		return err
+	}
+	var tasks []rqlite.Statement
+	for _, dataset := range slices.Sorted(maps.Keys(spec.Mounts)) {
+		mount := spec.Mounts[dataset]
+		taskID := fmt.Sprintf("snapshot-%s-%s-%s", stack.ID, strings.ReplaceAll(dataset, "/", "-"), name)
+		before := len(tasks)
+		for _, target := range targets {
+			if !target.Enabled || target.Dataset != dataset {
+				continue
+			}
+			payload, ok := o.scheduledReplication(ctx, stack, target, taskID, name)
+			if !ok {
+				continue
+			}
+			id := taskID + "-" + target.NodeID
+			if err := saveProtectionOccurrence(ctx, o.db, id, "replication", stack, dataset, target.NodeID, target.Generation, generation); err != nil {
+				return err
+			}
+			tasks = append(tasks, worker.TaskInsert(id, worker.TaskReplTrigger, stack.ID, payload))
+		}
+		if len(tasks) > before {
+			payload := worker.SnapshotCreatePayload{Dataset: dataset, NodeID: stack.PrimaryNodeID, StackID: stack.ID, SnapType: "scheduled", Name: name, Policy: config.MountPolicy(mount), OperationID: taskID}
+			tasks = append(tasks, worker.TaskInsert(taskID, worker.TaskSnapshotCreate, stack.ID, payload))
+		}
+	}
+	if len(tasks) == 0 {
+		return nil
+	}
+	return o.db.Execute(ctx, tasks)
+}
+
+func (o *Orchestrator) scheduledReplication(ctx context.Context, stack *config.Stack, target config.BackupTarget, taskID, snapshot string) (worker.ReplTriggerPayload, bool) {
+	destination, err := o.store.GetNode(ctx, target.NodeID)
+	if err != nil {
+		return worker.ReplTriggerPayload{}, false
+	}
+	for _, address := range destination.Addresses {
+		if address.Type == "LAN-6" && address.Address != "" {
+			return worker.ReplTriggerPayload{SnapshotTaskID: taskID, Scheduled: true, Generation: target.Generation, TargetRevision: target.Revision, StackID: stack.ID, Dataset: target.Dataset, NodeID: stack.PrimaryNodeID, DestNodeID: target.NodeID, DestHost: address.Address, DestPort: 22, Snapshot: snapshot, Policy: target.Schedule}, true
+		}
+	}
+	return worker.ReplTriggerPayload{}, false
+}
+
 func scheduledProtectionState(stack *run.StackInstance, primary string) bool {
 	if (stack.NodeID != "" && stack.NodeID != primary) || (stack.State == run.StateStopping && stack.PreviousState == run.StateRunningBackup) {
 		return false
 	}
-	return stack.State == run.StateRunningPrimary || stack.State == run.StateIdle || stack.State == run.StateStopping
+	return stack.State == run.StateRunningPrimary || stack.State == run.StateFailing || run.IsStopped(stack.State) || stack.State == run.StateStopping
 }
 
 func saveProtectionOccurrence(ctx context.Context, db *rqlite.Client, id, kind string, stack *config.Stack, dataset, destination string, generation int64, now time.Time) error {

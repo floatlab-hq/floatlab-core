@@ -56,7 +56,7 @@ func stopFixture(t *testing.T) (*Orchestrator, time.Time) {
 
 func stopHost(t *testing.T, orch *Orchestrator, handler ipc.Handler) context.CancelFunc {
 	t.Helper()
-	return stackHost(t, orch, "compose.down", handler)
+	return stackHost(t, orch, "compose.stop", handler)
 }
 
 func stackHost(t *testing.T, orch *Orchestrator, method string, handler ipc.Handler) context.CancelFunc {
@@ -95,7 +95,7 @@ func stackHostHandlers(t *testing.T, orch *Orchestrator, handlers map[string]ipc
 
 func TestStopFailureCanBeRetriedAfterRestart(t *testing.T) {
 	orch, generation := stopFixture(t)
-	stopHost(t, orch, func(context.Context, json.RawMessage) (any, error) { return nil, errors.New("compose down failed") })
+	stopHost(t, orch, func(context.Context, json.RawMessage) (any, error) { return nil, errors.New("compose stop failed") })
 	orch.doStop(t.Context(), "web", generation)
 	state, _ := orch.raft.FSM().State("web")
 	op, err := orch.ops.Get(t.Context(), "stop")
@@ -126,7 +126,7 @@ func TestStopFailureCanBeRetriedAfterRestart(t *testing.T) {
 	orch.doStop(t.Context(), "web", next.UpdatedAt)
 	state, _ = restarted.FSM().State("web")
 	op, _ = orch.ops.Get(t.Context(), "retry")
-	if state.State != run.StateIdle || op.State != "succeeded" {
+	if state.State != run.StateStopped || op.State != "succeeded" {
 		t.Fatalf("retry did not finish: state=%+v operation=%+v", state, op)
 	}
 }
@@ -185,7 +185,7 @@ func TestCancelledStopRemainsRecoverableAfterRestart(t *testing.T) {
 	orch.doStop(t.Context(), "web", generation)
 	state, _ := restarted.FSM().State("web")
 	op, _ = orch.ops.Get(t.Context(), "stop")
-	if state.State != run.StateIdle || op.State != "succeeded" {
+	if state.State != run.StateStopped || op.State != "succeeded" {
 		t.Fatalf("restart did not resume stop: state=%+v operation=%+v", state, op)
 	}
 }
@@ -251,7 +251,7 @@ func TestUnknownStopKeepsReservationAcrossRestart(t *testing.T) {
 	}
 	state, _ := restarted.FSM().State("web")
 	op, _ = orch.ops.Get(t.Context(), "stop")
-	if state.State != run.StateIdle || op.State != "succeeded" {
+	if state.State != run.StateStopped || op.State != "succeeded" {
 		t.Fatalf("confirmed retry did not finish: state=%+v operation=%+v", state, op)
 	}
 }

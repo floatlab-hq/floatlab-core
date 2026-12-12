@@ -33,6 +33,11 @@ export const PaletteInContext: StoryObj<typeof meta> = {
 }
 export const Empty: StoryObj<typeof meta> = { args: { api: interactiveFixtureApi([]) } }
 export const Running: StoryObj<typeof meta> = { args: { api: interactiveFixtureApi([stack]) } }
+export const Installing: StoryObj<typeof meta> = { args: { api: interactiveFixtureApi([
+  { ...stack, id: 'adding', name: 'files', state: 'Adding' },
+  { ...stack, id: 'provisioning', name: 'photos', state: 'Provisioning' },
+  { ...stack, id: 'starting', name: 'media', state: 'Starting' },
+]) } }
 export const NodeDetailOpen: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([stack]) },
   play: async ({ canvasElement }) => {

@@ -411,8 +411,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a stack
-         * @description Stops the stack and removes active metadata. The project dataset and configuration are retained unless purged.
+         * Terminate or purge a stack
+         * @description Stops the stack and removes its Docker containers, networks, volumes, and published IP. Termination retains its project datasets and configuration for re-provisioning. Purge also destroys the owned project datasets and keeps a state tombstone for approximately 45 days.
          */
         delete: operations["deleteStack"];
         options?: never;
@@ -509,7 +509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stop a stack (RunningPrimary → Stopping → Idle) */
+        /** Stop a stack (RunningPrimary → Stopping → Stopped) */
         post: operations["stopStack"];
         delete?: never;
         options?: never;
@@ -2326,7 +2326,7 @@ export interface components {
          * @description Current lifecycle state of the stack.
          * @enum {string}
          */
-        StackState: "Provisioning" | "Idle" | "Starting" | "RunningPrimary" | "Moving" | "FailingOver" | "RunningBackup" | "Restoring" | "Stopping" | "Updating" | "RollingBack" | "Failed";
+        StackState: "Adding" | "Provisioning" | "Idle" | "Stopped" | "Starting" | "RunningPrimary" | "Exited" | "Failing" | "Moving" | "FailingOver" | "RunningBackup" | "Restoring" | "Stopping" | "Terminating" | "Terminated" | "Purging" | "Purged" | "Updating" | "RollingBack" | "Failed";
         /** @enum {string} */
         FailoverMode: "manual" | "auto";
         Stack: {
@@ -4562,7 +4562,7 @@ export interface operations {
     deleteStack: {
         parameters: {
             query?: {
-                /** @description Also destroy the ZFS dataset and all snapshots. */
+                /** @description Also permanently destroy the stack's owned project datasets and snapshots on its recorded project hosts. */
                 purge?: boolean;
             };
             header: {
@@ -4576,7 +4576,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Delete operation accepted. */
+            /** @description Termination or purge accepted. */
             202: {
                 headers: {
                     [name: string]: unknown;

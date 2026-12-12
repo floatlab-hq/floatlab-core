@@ -56,6 +56,7 @@ const selectedApp = ref('')
 const creating = ref(false)
 const catalogNotice = ref('')
 const catalogWarning = ref('')
+const catalogFailure = ref('')
 const utility = ref('')
 const commandConsole = ref<InstanceType<typeof CommandConsole>>()
 const hosts = computed(() => nodes.value.map(node => hostItem(node, stacks.value, stats.value[node.id], storage.value[node.id])))
@@ -146,6 +147,8 @@ let protectionTimer: ReturnType<typeof setInterval> | undefined
 let operationTimer: ReturnType<typeof setInterval> | undefined
 let protectionGeneration = 0
 let protectionLoading = false
+let catalogInstall: { name: string; operationId: string } | undefined
+let pollingCatalog = false
 async function refreshProtection() {
   if (!active || protectionLoading || !backupApi.value) return
   protectionLoading = true
@@ -165,7 +168,7 @@ async function refreshProtection() {
 }
 function refreshActiveJobs() {
   if (document.visibilityState !== 'visible') return
-  if (stacks.value.some(stack => !['RunningPrimary', 'RunningBackup', 'Idle', 'Failed'].includes(stack.state))) { void refresh(); return }
+  if (stacks.value.some(stack => ['Adding', 'Provisioning', 'Starting', 'Stopping', 'Terminating', 'Purging', 'Moving', 'FailingOver', 'Restoring', 'Updating', 'RollingBack'].includes(stack.state))) { void refresh(); return }
   if (Object.values(protection.value).some(value => value.jobs.some(job => ['running', 'idle', 'pending'].includes(String(job.state))))) void refreshProtection()
 }
 async function read<T>(label: string | undefined, request: Promise<T>, save: (value: T) => void) {
@@ -423,7 +426,7 @@ async function bulkAction(action: string, ids: string[]) {
   const failures: string[] = []
   for (const id of ids) {
     const stack = stacks.value.find(stack => stack.id === id)
-    if (!stack || !(action === 'start' ? ['Idle', 'Stopped', 'Failed'] : ['RunningPrimary', 'RunningBackup']).includes(stack.state)) continue
+    if (!stack || !(action === 'start' ? ['Idle', 'Stopped', 'Failed', 'Exited', 'Terminated'] : ['RunningPrimary', 'RunningBackup', 'Failing']).includes(stack.state)) continue
     await runAction(action === 'restartStack' ? ['api', 'stacks', action, '--path-id', id] : [action, id], id)
     failures.push(...errors.value.filter(error => error.startsWith(`${stack.name}:`)))
   }
@@ -448,6 +451,7 @@ function action(name: string, id?: string) {
   if (id && name === 'app-export') { inspectApp(id); utility.value = 'export'; return }
   if (id && name === 'app-triggerFailover') { void openFailover(id); return }
   if (id && name === 'app-delete') { commandConsole.value?.launch([name.slice(4), id]); return }
+  if (id && name === 'app-purge') { commandConsole.value?.launch(['delete', id, '--purge']); return }
   if (id && name === 'app-host') { const host = apps.value.find(app => app.id === id)?.hostId; if (host) void inspect(host); return }
   if (id && ['app-sync', 'app-backup-run'].includes(name)) {
     const args = ['api', 'store', 'triggerReplication', '--path-stack-id', id]
@@ -469,17 +473,40 @@ function action(name: string, id?: string) {
   if (utility.value !== 'choose-app') origin = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   selected.value = ''; selectedApp.value = ''; utility.value = name
 }
-function catalogAccepted(name: string, warnings: string) {
+function catalogAccepted(name: string, warnings: string, operationId: string | undefined) {
   catalogNotice.value = `Install requested for ${name}.`
   catalogWarning.value = warnings
+  catalogFailure.value = ''
+  catalogInstall = operationId ? { name, operationId } : undefined
   if (utility.value === 'install-app') void close()
   void refresh()
+  void pollCatalogInstall()
+}
+async function pollCatalogInstall() {
+  const install = catalogInstall
+  if (!active || !install || pollingCatalog) return
+  pollingCatalog = true
+  try {
+    const operation = await props.api.getOperation(install.operationId)
+    if (!active || catalogInstall !== install) return
+    if (operation.state === 'failed') {
+      catalogFailure.value = `Could not install and start ${install.name}. ${operation.error || 'See the app details for its current state.'}`
+      catalogNotice.value = ''
+    } else if (operation.state === 'succeeded') {
+      catalogNotice.value = `${install.name} is running.`
+    } else return
+    catalogInstall = undefined
+    void refresh()
+  } catch (error) {
+    if (active && error instanceof ApiError && error.status === 401) emit('logout')
+  } finally { pollingCatalog = false }
 }
 async function close() { selected.value = ''; selectedApp.value = ''; utility.value = ''; await nextTick(); origin?.focus({ preventScroll: true }) }
 function restoreFocus() { if (!creating.value) origin?.focus({ preventScroll: true }) }
 async function closeCreate() { creating.value = false; await nextTick(); restoreFocus() }
 function visibleRefresh() { if (document.visibilityState === 'visible') void refresh() }
 onMounted(() => { void refresh(); timer = setInterval(visibleRefresh, 30_000); protectionTimer = setInterval(refreshActiveJobs, 5_000); operationTimer = setInterval(() => {
+  void pollCatalogInstall()
   for (const id of Object.keys(moves.value)) void pollOperation(id, 'move')
   for (const id of Object.keys(failovers.value)) void pollOperation(id, 'failover')
 }, 2_000); document.addEventListener('visibilitychange', visibleRefresh) })
@@ -491,6 +518,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
       <template #command><CommandConsole ref="commandConsole" :api="api" inline @completed="refresh" @mutation="acceptedMutation" /></template>
       <template #messages>
         <p v-if="catalogNotice" role="status">{{ catalogNotice }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
+        <p v-if="catalogFailure" role="alert">{{ catalogFailure }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
         <div v-if="errors.length" role="alert"><p v-for="error in errors" :key="error">{{ error }}</p></div>
         <section v-if="setupAlerts.length" aria-labelledby="setup-heading" class="setup-alerts">
           <h2 id="setup-heading">Lab setup</h2>

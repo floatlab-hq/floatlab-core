@@ -300,8 +300,14 @@ func run(cmd *cobra.Command, args []string) error {
 		// Notification broker — fan-out SSE publisher.
 		launch(func() { control.RunHostCompatibility(ctx, hosts, db, broker, log) })
 
-		// Notification retention: purge read notifications older than 30 days, daily.
+		// Run retention for notifications, operations, and purged workload tombstones.
 		launch(func() {
+			pruneTombstones := func() {
+				if err := raftNode.PrunePurged(ctx, time.Now().UTC().AddDate(0, 0, -45)); err != nil {
+					log.Warn("purged workload cleanup", zap.Error(err))
+				}
+			}
+			pruneTombstones()
 			t := time.NewTicker(24 * time.Hour)
 			defer t.Stop()
 			for {
@@ -315,6 +321,7 @@ func run(cmd *cobra.Command, args []string) error {
 					if err := operation.Cleanup(ctx, db, time.Now().UTC().AddDate(-1, 0, 0)); err != nil {
 						log.Warn("operation cleanup", zap.Error(err))
 					}
+					pruneTombstones()
 				}
 			}
 		})

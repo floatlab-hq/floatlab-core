@@ -37,7 +37,7 @@ func TestStopIdleCompletesOperation(t *testing.T) {
 		t.Fatalf("idle stop did not finish: %+v", op)
 	}
 	state, _ := server.raft.FSM().State(id)
-	if state.State != run.StateIdle {
+	if state.State != run.StateStopped {
 		t.Fatalf("idle stop changed state: %+v", state)
 	}
 }

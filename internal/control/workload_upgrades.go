@@ -164,7 +164,7 @@ func (s *Server) checkStackImageUpgrades(ctx context.Context, stack *config.Stac
 	if !ok {
 		return nil
 	}
-	if instance.State == run.StateIdle && warn {
+	if run.IsStopped(instance.State) && warn {
 		return s.syncImageAlerts(ctx, stack, stack.PrimaryNodeID, "unversioned-image", "Workload uses a non-versioned image tag", "warning", nil, true)
 	}
 	if instance.State != run.StateRunningPrimary && instance.State != run.StateRunningBackup {

@@ -69,7 +69,7 @@ func TestBackupStopPreservesHostAcrossFailureAndRestart(t *testing.T) {
 				socket := filepath.Join(t.TempDir(), host+".sock")
 				server := ipc.NewServer(socket, zap.NewNop())
 				server.Handle("probe", func(context.Context, json.RawMessage) (any, error) { return nil, nil })
-				server.Handle("compose.down", func(context.Context, json.RawMessage) (any, error) {
+				server.Handle("compose.stop", func(context.Context, json.RawMessage) (any, error) {
 					if host == "primary" {
 						primaryCalls.Add(1)
 						return nil, nil
@@ -116,7 +116,7 @@ func TestBackupStopPreservesHostAcrossFailureAndRestart(t *testing.T) {
 			}
 			orch.doStop(ctx, "web", retryAt)
 			state, _ = node.FSM().State("web")
-			if state.State != run.StateIdle || primaryCalls.Load() != 0 || backupCalls.Load() != 2 {
+			if state.State != run.StateStopped || primaryCalls.Load() != 0 || backupCalls.Load() != 2 {
 				t.Fatalf("wrong retried stop: state=%+v primary=%d backup=%d", state, primaryCalls.Load(), backupCalls.Load())
 			}
 		})

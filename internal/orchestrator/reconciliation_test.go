@@ -41,6 +41,24 @@ func reconciliationOrchestrator(t *testing.T) *Orchestrator {
 	return New(config.NewStore(db), node, pool, db, zap.NewNop())
 }
 
+func TestReconciliationCompletesCommittedInstallWithoutStartingAgain(t *testing.T) {
+	ctx := t.Context()
+	orch, generation := provisionFixture(t, "services: {app: {image: alpine}}")
+	generation, applied := orch.applyEvent("node", "app", run.EventProvisionAndStart, generation)
+	if !applied {
+		t.Fatal("could not advance to Starting")
+	}
+	if _, applied := orch.applyEvent("node", "app", run.EventStartDone, generation); !applied {
+		t.Fatal("could not advance to RunningPrimary")
+	}
+	// Simulate a controller stopping before persisting the operation's success.
+	orch.resume(ctx)
+	op, err := orch.ops.Get(ctx, "install")
+	if err != nil || op.State != "succeeded" {
+		t.Fatalf("operation = %+v, error = %v", op, err)
+	}
+}
+
 func TestReconciliationRecoversDroppedTransition(t *testing.T) {
 	orch := reconciliationOrchestrator(t)
 	ctx, cancel := context.WithCancel(t.Context())

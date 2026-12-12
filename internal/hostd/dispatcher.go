@@ -59,6 +59,7 @@ func (d *Dispatcher) register() {
 	d.handle("compose.up", d.composeUp)
 	d.handle("compose.validate", d.validateCompose)
 	d.handle("compose.down", d.composeDown)
+	d.handle("compose.stop", d.composeStop)
 	d.handle("compose.pull", d.composePull)
 	d.srv.Handle("compose.source.read", d.composeSourceRead)
 	d.handle("compose.source.write", d.composeSourceWrite)
@@ -250,6 +251,20 @@ func (d *Dispatcher) validateCompose(ctx context.Context, raw json.RawMessage) (
 		return nil, fmt.Errorf("docker client not available")
 	}
 	return nil, d.docker.ValidateCompose(ctx, p.StackID, path)
+}
+
+func (d *Dispatcher) composeStop(ctx context.Context, raw json.RawMessage) (any, error) {
+	var p ipc.DockerListPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	if !composeProject.MatchString(p.StackID) {
+		return nil, fmt.Errorf("invalid stack ID")
+	}
+	if d.docker == nil {
+		return nil, fmt.Errorf("docker client not available")
+	}
+	return nil, d.docker.ComposeStop(ctx, p.StackID)
 }
 
 func (d *Dispatcher) composeDown(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -485,16 +500,22 @@ func (d *Dispatcher) datasetDestroy(ctx context.Context, raw json.RawMessage) (a
 	if !validDataset(p.Dataset) {
 		return nil, fmt.Errorf("invalid dataset")
 	}
-	if _, err := runShell(ctx, "zfs", "list", "-H", "-o", "name", p.Dataset); err != nil {
-		return map[string]string{"dataset": p.Dataset}, nil
-	}
 	args := []string{"destroy"}
 	if p.Recursive {
 		args = append(args, "-r")
 	}
 	args = append(args, p.Dataset)
-	_, err := runShell(ctx, "zfs", args...)
-	return map[string]string{"dataset": p.Dataset}, err
+	output, err := runShell(ctx, "zfs", args...)
+	if err != nil {
+		pool, _, project := strings.Cut(p.Dataset, "/")
+		if !project || !strings.Contains(output, "dataset does not exist") {
+			return nil, fmt.Errorf("destroy dataset %s: %w: %s", p.Dataset, err, strings.TrimSpace(output))
+		}
+		if detail, err := runShell(ctx, "zfs", "list", "-H", "-o", "name", pool); err != nil {
+			return nil, fmt.Errorf("verify storage pool %s: %w: %s", pool, err, strings.TrimSpace(detail))
+		}
+	}
+	return map[string]string{"dataset": p.Dataset}, nil
 }
 
 func (d *Dispatcher) datasetSet(ctx context.Context, raw json.RawMessage) (any, error) {

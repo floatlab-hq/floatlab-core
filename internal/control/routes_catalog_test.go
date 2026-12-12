@@ -97,7 +97,7 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	}
 	op, err := owner.ops.ActiveForStack(t.Context(), id)
 	instance, ok := owner.raft.FSM().State(id)
-	if err != nil || op == nil || op.ID != result["operation_id"] || op.Action != "start" || !ok || instance.State != run.StateProvisioning {
+	if err != nil || op == nil || op.ID != result["operation_id"] || op.Action != "start" || !ok || instance.State != run.StateAdding {
 		t.Fatalf("invalid start admission: %+v %+v %v", op, instance, err)
 	}
 	replay := peerRequest(t, front, http.MethodPost, path, body)

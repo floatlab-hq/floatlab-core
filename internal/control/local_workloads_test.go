@@ -47,18 +47,21 @@ func TestLocalWorkloadCreateStartStopWithoutLabDatabase(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "hostd.sock")
 	daemon := ipc.NewServer(socket, zap.NewNop())
 	var starts, stops atomic.Int64
-	for _, method := range []string{"fs.dataset.create", "compose.source.write", "compose.up", "compose.down"} {
+	for _, method := range []string{"fs.dataset.create", "compose.source.write", "compose.up", "compose.stop"} {
 		method := method
 		daemon.Handle(method, func(context.Context, json.RawMessage) (any, error) {
 			if method == "compose.up" {
 				starts.Add(1)
 			}
-			if method == "compose.down" {
+			if method == "compose.stop" {
 				stops.Add(1)
 			}
 			return map[string]bool{"ok": true}, nil
 		})
 	}
+	daemon.Handle("docker.list", func(context.Context, json.RawMessage) (any, error) {
+		return ipc.DockerListResult{Containers: []ipc.ContainerInfo{{Service: "web", State: "running", Health: "none"}}}, nil
+	})
 	daemonDone := make(chan error, 1)
 	go func() { daemonDone <- daemon.Run(ctx) }()
 	waitForSocket(t, socket)
@@ -118,8 +121,26 @@ func TestLocalWorkloadCreateStartStopWithoutLabDatabase(t *testing.T) {
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("stop: %d %s", response.Code, response.Body.String())
 	}
-	waitState(run.StateIdle)
-	if starts.Load() != 1 || stops.Load() != 1 {
+	waitState(run.StateStopped)
+	for _, transition := range []struct {
+		to    run.State
+		event run.Event
+	}{{run.StateTerminating, run.EventTerminateStack}, {run.StateTerminated, run.EventTerminateDone}} {
+		observed, _ := lifecycle.FSM().State(id)
+		if err := lifecycle.Apply(run.StackStateChanged{StackID: id, From: observed.State, To: transition.to, Event: transition.event, ExpectedUpdatedAt: observed.UpdatedAt, Timestamp: time.Now().UTC(), NodeID: "node-a"}, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reprovision := routeRequest()
+	reprovision.URL.Path = "/api/v1/stacks/" + id + "/start"
+	reprovision.Header.Set("Idempotency-Key", "reprovision")
+	response = httptest.NewRecorder()
+	server.idempotency(http.HandlerFunc(server.handleStartStack)).ServeHTTP(response, reprovision)
+	if response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), "Provisioning") {
+		t.Fatalf("reprovision: %d %s", response.Code, response.Body.String())
+	}
+	waitState(run.StateRunningPrimary)
+	if starts.Load() != 2 || stops.Load() != 1 {
 		t.Fatalf("host execution start=%d stop=%d", starts.Load(), stops.Load())
 	}
 	if remoteCalls.Load() != 0 {

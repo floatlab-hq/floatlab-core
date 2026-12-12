@@ -8,7 +8,7 @@ import UiInput from '../UiInput.vue'
 import UiSelect from '../UiSelect.vue'
 
 const props = defineProps<{ request: HttpApi['request']; nodes: Node[] }>()
-const emit = defineEmits<{ close: []; accepted: [name: string, warnings: string]; unauthorized: [] }>()
+const emit = defineEmits<{ close: []; accepted: [name: string, warnings: string, operationId: string | undefined]; unauthorized: [] }>()
 type CatalogApps = operations['listCatalogApps']['responses'][200]['content']['application/json']
 type CatalogInstall = operations['installCatalogApp']['responses'][202]['content']['application/json']
 const apps = ref<CatalogApps>([])
@@ -63,7 +63,7 @@ async function install() {
   if (attempt?.path !== path || attempt.body !== body) attempt = { path, body, key: idempotencyKey() }
   try {
     const result = await props.request(path, { method: 'POST', headers: { 'Idempotency-Key': attempt.key }, body }) as CatalogInstall
-    emit('accepted', appName, result?.image_warnings ?? '')
+    emit('accepted', appName, result?.image_warnings ?? '', result?.operation_id)
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) emit('unauthorized')
     else {

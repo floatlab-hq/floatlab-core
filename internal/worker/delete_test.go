@@ -14,7 +14,9 @@ import (
 	"github.com/floatlab/floatlab-core/pkg/hostclient"
 	"github.com/floatlab/floatlab-core/pkg/ipc"
 	"github.com/floatlab/floatlab-core/pkg/operation"
+	floatraft "github.com/floatlab/floatlab-core/pkg/raft"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
+	"github.com/floatlab/floatlab-core/pkg/run"
 	"go.uber.org/zap"
 )
 
@@ -22,9 +24,11 @@ func TestStackDeletePurgesOwnedRecoveryTrees(t *testing.T) {
 	for _, scenario := range []struct {
 		name, blocked, dependency string
 		purge                     bool
+		separate                  bool
 	}{
 		{name: "retain"},
 		{name: "purge", purge: true},
+		{name: "terminate then purge", purge: true, separate: true},
 		{name: "newer-depends-on-older", purge: true, blocked: "restore-newer", dependency: "restore-older"},
 		{name: "older-depends-on-newer", purge: true, blocked: "restore-older", dependency: "restore-newer"},
 		{name: "foreign-clone-blocks-purge", purge: true, blocked: "restore-older", dependency: "restore-foreign"},
@@ -47,6 +51,20 @@ func TestStackDeletePurgesOwnedRecoveryTrees(t *testing.T) {
 			if err := store.CreateStack(ctx, &config.Stack{ID: "app", Name: "app", ZFSDataset: "floatlab/app", ComposeYAML: "services: {}"}); err != nil {
 				t.Fatal(err)
 			}
+			raft, err := floatraft.NewLocalNode(ctx, db, "node", zap.NewNop())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := raft.Apply(run.StackStateChanged{StackID: "app", To: run.StateRunningPrimary, NodeID: "node", Timestamp: time.Now().UTC()}, time.Second); err != nil {
+				t.Fatal(err)
+			}
+			assertPhase := func(want run.State) error {
+				instance, ok := raft.FSM().State("app")
+				if !ok || instance.State != want {
+					return errors.New("expected stack to be " + string(want))
+				}
+				return nil
+			}
 			ops := operation.NewStore(db)
 			for _, op := range []operation.Operation{
 				{ID: "restore-older", StackID: "app", Action: "restore", State: "succeeded"},
@@ -65,11 +83,25 @@ func TestStackDeletePurgesOwnedRecoveryTrees(t *testing.T) {
 			defer os.RemoveAll(dir)
 			socket := filepath.Join(dir, "host.sock")
 			daemon := ipc.NewServer(socket, zap.NewNop())
-			for _, command := range []string{"ping", "compose.down", "net.veth.delete"} {
+			for _, command := range []string{"ping", "net.veth.delete"} {
 				daemon.Handle(command, func(context.Context, json.RawMessage) (any, error) { return nil, nil })
 			}
+			daemon.Handle("compose.stop", func(context.Context, json.RawMessage) (any, error) { return nil, assertPhase(run.StateStopping) })
+			daemon.Handle("compose.down", func(_ context.Context, raw json.RawMessage) (any, error) {
+				var p ipc.ComposeDownPayload
+				if err := json.Unmarshal(raw, &p); err != nil {
+					return nil, err
+				}
+				if !p.RemoveVolumes || !p.ProjectOnly {
+					return nil, errors.New("termination must remove project-owned Docker volumes")
+				}
+				return nil, assertPhase(run.StateTerminating)
+			})
 			remaining := map[string]bool{"floatlab/app-recovery-restore-older": true, "floatlab/app-recovery-restore-newer": true, "floatlab/app-restore-restore-older": true, "floatlab/app-recovery-restore-foreign": true}
 			daemon.Handle("fs.dataset.destroy", func(_ context.Context, raw json.RawMessage) (any, error) {
+				if err := assertPhase(run.StatePurging); err != nil {
+					return nil, err
+				}
 				var p ipc.DatasetDestroyPayload
 				if err := json.Unmarshal(raw, &p); err != nil {
 					return nil, err
@@ -102,12 +134,30 @@ func TestStackDeletePurgesOwnedRecoveryTrees(t *testing.T) {
 				}
 				time.Sleep(time.Millisecond)
 			}
-			w := &Worker{db: db, store: store, ops: ops, pool: pool}
-			raw, _ := json.Marshal(StackDeletePayload{OperationID: "delete", StackID: "app", NodeID: "node", DatasetPath: "floatlab/app", Purge: scenario.purge})
+			w := &Worker{db: db, store: store, ops: ops, pool: pool, raft: raft}
+			payload := StackDeletePayload{OperationID: "delete", StackID: "app", NodeID: "node", DatasetPath: "floatlab/app", Purge: scenario.purge}
+			if scenario.separate {
+				payload.Purge = false
+				raw, _ := json.Marshal(payload)
+				if err := w.handleStackDelete(ctx, raw); err != nil {
+					t.Fatal(err)
+				}
+				if err := assertPhase(run.StateTerminated); err != nil {
+					t.Fatal(err)
+				}
+				if err := ops.Create(ctx, operation.Operation{ID: "purge", StackID: "app", Action: "delete", State: "pending"}); err != nil {
+					t.Fatal(err)
+				}
+				payload.OperationID, payload.Purge = "purge", true
+			}
+			raw, _ := json.Marshal(payload)
 			err = w.handleStackDelete(ctx, raw)
 			if scenario.dependency == "restore-foreign" {
 				if err == nil || !remaining["floatlab/app-recovery-restore-foreign"] || !remaining["floatlab/app-recovery-restore-older"] {
 					t.Fatalf("foreign clone was not protected: %v, remaining %v", err, remaining)
+				}
+				if err := assertPhase(run.StatePurging); err != nil {
+					t.Fatal(err)
 				}
 				return
 			}
@@ -122,6 +172,17 @@ func TestStackDeletePurgesOwnedRecoveryTrees(t *testing.T) {
 			}
 			if !reflect.DeepEqual(remaining, want) {
 				t.Fatalf("remaining datasets = %v; want %v", remaining, want)
+			}
+			phase := run.StateTerminated
+			if scenario.purge {
+				phase = run.StatePurged
+			}
+			if err := assertPhase(phase); err != nil {
+				t.Fatal(err)
+			}
+			stack, err := store.CatalogStack(ctx, "app")
+			if scenario.purge && !errors.Is(err, config.ErrStackNotFound) || !scenario.purge && (err != nil || stack.ComposeYAML != "services: {}") {
+				t.Fatalf("catalog after removal: %+v, %v", stack, err)
 			}
 		})
 	}

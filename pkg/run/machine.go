@@ -16,27 +16,41 @@ type State string
 type Event string
 
 const (
+	StateAdding         State = "Adding"
 	StateProvisioning   State = "Provisioning"
 	StateIdle           State = "Idle"
+	StateStopped        State = "Stopped"
 	StateStarting       State = "Starting"
 	StateRunningPrimary State = "RunningPrimary"
+	StateExited         State = "Exited"
+	StateFailing        State = "Failing"
 	StateFailingOver    State = "FailingOver"
 	StateRunningBackup  State = "RunningBackup"
 	StateRestoring      State = "Restoring"
 	StateStopping       State = "Stopping"
+	StateTerminating    State = "Terminating"
+	StateTerminated     State = "Terminated"
+	StatePurging        State = "Purging"
+	StatePurged         State = "Purged"
 	StateMoving         State = "Moving"
 	StateUpdating       State = "Updating"
 	StateRollingBack    State = "RollingBack"
 	StateFailed         State = "Failed"
 )
 
+// IsStopped includes older stacks and stacks provisioned for a later start.
+func IsStopped(state State) bool { return state == StateStopped || state == StateIdle }
+
 // Transitional states hold LockedBy; all other commands rejected while locked.
 var transitionalStates = map[State]bool{
+	StateAdding:       true,
 	StateProvisioning: true,
 	StateStarting:     true,
 	StateFailingOver:  true,
 	StateRestoring:    true,
 	StateStopping:     true,
+	StateTerminating:  true,
+	StatePurging:      true,
 	StateMoving:       true,
 	StateUpdating:     true,
 	StateRollingBack:  true,
@@ -44,12 +58,19 @@ var transitionalStates = map[State]bool{
 
 const (
 	EventCreateStack           Event = "CreateStack"
+	EventAddStack              Event = "AddStack"
+	EventAddDone               Event = "AddDone"
 	EventBackupRestoreStart    Event = "BackupRestoreStart"
 	EventBackupRestorePrepared Event = "BackupRestorePrepared"
 	EventProvisionDone         Event = "ProvisionDone"
+	EventProvisionAndStart     Event = "ProvisionAndStart"
 	EventStartStack            Event = "StartStack"
 	EventStartDone             Event = "StartDone"
 	EventStartFailed           Event = "StartFailed"
+	EventContainerExited       Event = "ContainerExited"
+	EventHealthFailed          Event = "HealthFailed"
+	EventPrimaryHealthy        Event = "PrimaryHealthy"
+	EventBackupHealthy         Event = "BackupHealthy"
 	EventFailStack             Event = "FailStack"
 	EventFailoverStart         Event = "FailoverStart"
 	EventFailoverDone          Event = "FailoverDone"
@@ -60,6 +81,9 @@ const (
 	EventStopStack             Event = "StopStack"
 	EventStopDone              Event = "StopDone"
 	EventStopFailed            Event = "StopFailed"
+	EventTerminateStack        Event = "TerminateStack"
+	EventTerminateDone         Event = "TerminateDone"
+	EventReprovisionStack      Event = "ReprovisionStack"
 	EventMoveStarted           Event = "MoveStarted"
 	EventMoveCompleted         Event = "MoveCompleted"
 	EventUpdateStack           Event = "UpdateStack"
@@ -68,6 +92,7 @@ const (
 	EventRollbackDone          Event = "RollbackDone"
 	EventRollbackFailed        Event = "RollbackFailed"
 	EventPurgeStack            Event = "PurgeStack"
+	EventPurgeDone             Event = "PurgeDone"
 )
 
 type Transition struct {
@@ -80,13 +105,31 @@ var transitions = []Transition{
 	{StateIdle, EventBackupRestoreStart, StateRestoring},
 	{StateRestoring, EventBackupRestorePrepared, StateProvisioning},
 	{StateIdle, EventCreateStack, StateProvisioning},
+	{StateIdle, EventAddStack, StateAdding},
+	{StateFailed, EventAddStack, StateAdding},
+	{StateAdding, EventAddDone, StateProvisioning},
+	{StateAdding, EventFailStack, StateFailed},
 	{StateProvisioning, EventProvisionDone, StateIdle},
+	{StateProvisioning, EventProvisionAndStart, StateStarting},
 	{StateProvisioning, EventFailStack, StateFailed},
 	{StateIdle, EventStartStack, StateStarting},
+	{StateStopped, EventStartStack, StateStarting},
+	{StateExited, EventStartStack, StateStarting},
 	{StateFailed, EventStartStack, StateStarting},
 	{StateStarting, EventStartDone, StateRunningPrimary},
 	{StateStarting, EventStartFailed, StateFailed},
+	{StateStarting, EventContainerExited, StateExited},
+	{StateStarting, EventHealthFailed, StateFailing},
 	{StateRunningPrimary, EventFailStack, StateFailed},
+	{StateRunningPrimary, EventContainerExited, StateExited},
+	{StateRunningBackup, EventContainerExited, StateExited},
+	{StateFailing, EventContainerExited, StateExited},
+	{StateRunningPrimary, EventHealthFailed, StateFailing},
+	{StateRunningBackup, EventHealthFailed, StateFailing},
+	{StateFailing, EventPrimaryHealthy, StateRunningPrimary},
+	{StateFailing, EventBackupHealthy, StateRunningBackup},
+	{StateExited, EventPrimaryHealthy, StateRunningPrimary},
+	{StateExited, EventBackupHealthy, StateRunningBackup},
 	{StateRunningPrimary, EventFailoverStart, StateFailingOver},
 	{StateFailingOver, EventFailoverDone, StateRunningBackup},
 	{StateFailingOver, EventFailoverFailed, StateFailed},
@@ -96,9 +139,17 @@ var transitions = []Transition{
 	{StateRunningPrimary, EventStopStack, StateStopping},
 	{StateRunningBackup, EventStopStack, StateStopping},
 	{StateFailed, EventStopStack, StateStopping},
-	{StateIdle, EventStopStack, StateIdle},
-	{StateStopping, EventStopDone, StateIdle},
+	{StateFailing, EventStopStack, StateStopping},
+	{StateExited, EventStopStack, StateStopping},
+	{StateIdle, EventStopStack, StateStopped},
+	{StateStopped, EventStopStack, StateStopped},
+	{StateStopping, EventStopDone, StateStopped},
 	{StateStopping, EventStopFailed, StateFailed},
+	{StateStopped, EventTerminateStack, StateTerminating},
+	{StateTerminating, EventTerminateDone, StateTerminated},
+	{StateTerminated, EventReprovisionStack, StateProvisioning},
+	{StateTerminated, EventPurgeStack, StatePurging},
+	{StatePurging, EventPurgeDone, StatePurged},
 	{StateRunningPrimary, EventUpdateStack, StateUpdating},
 	{StateUpdating, EventUpdateDone, StateRunningPrimary},
 	{StateUpdating, EventUpdateFailed, StateRollingBack},

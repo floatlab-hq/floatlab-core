@@ -129,7 +129,7 @@ func (s *Server) handleRestoreSnapshot(w http.ResponseWriter, r *http.Request) {
 	dataset, _ := recovery.Values[0][0].(string)
 	restoredCompose, _ := recovery.Values[0][1].(string)
 	instance, ok := s.raft.FSM().State(id)
-	if !ok || (instance.State != run.StateIdle && instance.State != run.StateRunningPrimary && instance.State != run.StateRunningBackup) {
+	if !ok || (!run.IsStopped(instance.State) && instance.State != run.StateRunningPrimary && instance.State != run.StateRunningBackup) {
 		writeError(w, http.StatusConflict, "stack must be idle or running before snapshot recovery")
 		return
 	}

@@ -63,7 +63,10 @@ export function interactiveFixtureApi(initial: Stack[] = [{ ...stack, state: 'Id
     getOperation: async (id: string) => operations.get(id) ?? base.getOperation(id),
     startStack: async (id: string) => Object.assign(find(id), { state: 'RunningPrimary' }),
     stopStack: async (id: string) => Object.assign(find(id), { state: 'Idle' }),
-    deleteStack: async (id: string) => { stacks = stacks.filter(value => value.id !== id) },
+    deleteStack: async (id: string, purge?: boolean) => {
+      if (purge) stacks = stacks.filter(value => value.id !== id)
+      else Object.assign(find(id), { state: 'Terminated' })
+    },
     listContainers: async (id: string): Promise<Container[]> => [{ id: 'container-1', name: `${find(id).name}-web`, service: 'web', image: 'nginx:alpine', status: containerStates[id] ?? (find(id).state === 'Idle' ? 'stopped' : 'running'), node_id: node.id, stack_id: id }],
     startContainer: async (id: string): Promise<Container> => ({ id: 'container-1', name: `${find(id).name}-web`, service: 'web', image: 'nginx:alpine', status: containerStates[id] = 'running', node_id: node.id, stack_id: id }),
     stopContainer: async (id: string): Promise<Container> => ({ id: 'container-1', name: `${find(id).name}-web`, service: 'web', image: 'nginx:alpine', status: containerStates[id] = 'stopped', node_id: node.id, stack_id: id }),

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -135,8 +137,40 @@ func (o *Orchestrator) resume(ctx context.Context) {
 		if !ok {
 			continue
 		}
+		if op.Action == "start" && o.dispatched[op.StackID].IsZero() && !instance.UpdatedAt.Before(op.CreatedAt) && o.recoverStartOperation(ctx, op, instance) {
+			continue
+		}
 		o.handleStateChange(ctx, run.StackStateChanged{StackID: op.StackID, To: instance.State, Timestamp: instance.UpdatedAt})
 	}
+}
+
+func (o *Orchestrator) recoverStartOperation(ctx context.Context, op *operation.Operation, instance *run.StackInstance) bool {
+	if o.isOwner != nil {
+		if local, err := o.isOwner(ctx, op.StackID); !local || err != nil {
+			return false
+		}
+	}
+	// Older start-new operations committed Idle between provisioning and starting.
+	if instance.State == run.StateIdle && instance.PreviousState == run.StateProvisioning {
+		o.applyEvent(instance.NodeID, op.StackID, run.EventStartStack, instance.UpdatedAt)
+		return true
+	}
+	// A controller can stop after the final state is persisted and before the operation is completed.
+	var state, message string
+	switch {
+	case instance.PreviousState == run.StateStarting && instance.State == run.StateRunningPrimary:
+		state = "succeeded"
+	case instance.PreviousState == run.StateStarting && (instance.State == run.StateExited || instance.State == run.StateFailing || instance.State == run.StateFailed):
+		state, message = "failed", "app startup ended in "+string(instance.State)
+	case instance.State == run.StateFailed && (instance.PreviousState == run.StateAdding || instance.PreviousState == run.StateProvisioning):
+		state, message = "failed", "app installation failed during "+string(instance.PreviousState)
+	default:
+		return false
+	}
+	if err := o.ops.Update(ctx, op.ID, state, state, message); err != nil {
+		o.log.Warn("orchestrator: recover start operation", zap.String("operation", op.ID), zap.Error(err))
+	}
+	return true
 }
 
 // AddNode begins multiplexing IPC events from the given node into the orchestrator loop.
@@ -188,6 +222,8 @@ func (o *Orchestrator) handleStateChange(ctx context.Context, entry run.StackSta
 	}
 	o.dispatched[entry.StackID] = entry.Timestamp
 	switch entry.To {
+	case run.StateAdding:
+		go o.doAdd(ctx, entry.StackID, entry.Timestamp)
 	case run.StateProvisioning:
 		go o.doProvision(ctx, entry.StackID, entry.Timestamp)
 	case run.StateStarting:
@@ -221,15 +257,62 @@ func (o *Orchestrator) handleIPCEvent(ctx context.Context, ev ipc.Event) {
 	}
 }
 
-// doProvision creates ZFS datasets for a stack entering Provisioning state.
-func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generation time.Time) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+// doAdd creates the project root and publishes Compose before creating child datasets.
+func (o *Orchestrator) doAdd(parent context.Context, stackID string, generation time.Time) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
 	defer cancel()
+	stack, err := o.store.GetStack(ctx, stackID)
+	if err == nil {
+		_, err = o.pool.Execute(ctx, stack.PrimaryNodeID, "fs.dataset.create", projectDataset(stack))
+	}
+	if err == nil {
+		err = o.publishCompose(ctx, stack)
+	}
+	if parent.Err() != nil {
+		return
+	}
+	if err != nil {
+		o.log.Error("orchestrator: add stack", zap.String("stack_id", stackID), zap.Error(err))
+		if _, applied := o.applyEvent("", stackID, run.EventFailStack, generation); applied {
+			_ = o.ops.FinishForStack(context.Background(), stackID, "start", "failed", err.Error())
+		}
+		return
+	}
+	o.applyEvent(stack.PrimaryNodeID, stackID, run.EventAddDone, generation)
+}
+
+func projectDataset(stack *config.Stack) ipc.DatasetCreatePayload {
+	return ipc.DatasetCreatePayload{Dataset: stack.ZFSDataset, BlockSize: "32K", Compression: "lz4"}
+}
+
+func (o *Orchestrator) publishCompose(ctx context.Context, stack *config.Stack) error {
+	if o.store.ProjectComposeEnabled() {
+		return o.store.PublishStackCompose(ctx, stack)
+	}
+	_, err := o.pool.Execute(ctx, stack.PrimaryNodeID, "compose.source.write", ipc.ComposeSourcePayload{StackID: stack.ID, DatasetPath: stack.ZFSDataset, ComposeFile: stack.ComposeYAML})
+	return err
+}
+
+// doProvision creates the mount datasets and sets up configured backup targets.
+func (o *Orchestrator) doProvision(parent context.Context, stackID string, generation time.Time) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Minute)
+	defer cancel()
+	instance, ok := o.raft.FSM().State(stackID)
+	if !ok || instance.State != run.StateProvisioning || !instance.UpdatedAt.Equal(generation) {
+		return
+	}
+	projectPrepared := instance.PreviousState == run.StateAdding
+	deferNetwork := projectPrepared || instance.PreviousState == run.StateTerminated
 
 	log := o.log.With(zap.String("stack_id", stackID))
 	stack, err := o.store.GetStack(ctx, stackID)
 	if err != nil {
 		log.Error("orchestrator: provision: get stack", zap.Error(err))
+		if parent.Err() == nil {
+			if _, applied := o.applyEvent(instance.NodeID, stackID, run.EventFailStack, generation); applied {
+				o.finishProvisionFailure(stackID, err)
+			}
+		}
 		return
 	}
 	log = log.With(zap.String("stack", stack.Name), zap.String("node_id", stack.PrimaryNodeID))
@@ -238,6 +321,9 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	var networkAttempted bool
 	var staged map[string]compose.Mount
 	fail := func(err error) {
+		if parent.Err() != nil {
+			return
+		}
 		instance, ok := o.raft.FSM().State(stack.ID)
 		if !ok || instance.State != run.StateProvisioning || !instance.UpdatedAt.Equal(generation) {
 			return
@@ -259,10 +345,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		if _, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventFailStack, generation); !applied {
 			return
 		}
-		op, _ := o.ops.ActiveForStack(context.Background(), stackID)
-		if op != nil && (op.Action == "start" || op.Action == "create") {
-			_ = o.ops.FinishForStack(context.Background(), stackID, op.Action, "failed", err.Error())
-		}
+		o.finishProvisionFailure(stackID, err)
 	}
 
 	spec, err := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
@@ -271,8 +354,12 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		fail(err)
 		return
 	}
-	datasets := []ipc.DatasetCreatePayload{{Dataset: stack.ZFSDataset, BlockSize: "32K", Compression: "lz4"}}
-	for _, mount := range spec.Mounts {
+	var datasets []ipc.DatasetCreatePayload
+	if !projectPrepared {
+		datasets = append(datasets, projectDataset(stack))
+	}
+	for _, dataset := range slices.Sorted(maps.Keys(spec.Mounts)) {
+		mount := spec.Mounts[dataset]
 		datasets = append(datasets, ipc.DatasetCreatePayload{Dataset: mount.Dataset, BlockSize: mount.RecordSize, Compression: mount.Compression, Quota: mount.Quota})
 	}
 	restoreTasks, restoreErr := o.db.Query(ctx, rqlite.Statement{SQL: `SELECT id FROM tasks WHERE stack_id=? AND type=? LIMIT 1`, Params: []interface{}{stackID, worker.TaskBackupRestore}})
@@ -281,7 +368,7 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		fail(restoreErr)
 		return
 	}
-	if spec.HasPorts {
+	if spec.HasPorts && !deferNetwork {
 		networkAttempted = true
 		if err := ipam.PrepareStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID, spec.NetworkPool); err != nil {
 			log.Error("orchestrator: provision: configure network", zap.Error(err))
@@ -317,15 +404,12 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 		}
 		staged = nil
 	}
-	if o.store.ProjectComposeEnabled() {
-		err = o.store.PublishStackCompose(ctx, stack)
-	} else {
-		_, err = o.pool.Execute(ctx, stack.PrimaryNodeID, "compose.source.write", ipc.ComposeSourcePayload{StackID: stack.ID, DatasetPath: stack.ZFSDataset, ComposeFile: stack.ComposeYAML})
-	}
-	if err != nil {
-		log.Error("orchestrator: provision: write compose source", zap.Error(err))
-		fail(err)
-		return
+	if !projectPrepared {
+		if err := o.publishCompose(ctx, stack); err != nil {
+			log.Error("orchestrator: provision: write compose source", zap.Error(err))
+			fail(err)
+			return
+		}
 	}
 	if networkAttempted {
 		if err := ipam.ActivateIPv4(ctx, o.db, stack.ID); err != nil {
@@ -339,27 +423,52 @@ func (o *Orchestrator) doProvision(ctx context.Context, stackID string, generati
 	}
 
 	if stack.BackupNodeID != "" {
-		for _, payload := range datasets {
+		backupDatasets := datasets
+		if projectPrepared {
+			backupDatasets = append([]ipc.DatasetCreatePayload{projectDataset(stack)}, datasets...)
+		}
+		for _, payload := range backupDatasets {
 			if _, err := o.pool.Execute(ctx, stack.BackupNodeID, "fs.dataset.create", payload); err != nil {
 				log.Warn("orchestrator: provision: create dataset on secondary (non-fatal)", zap.String("secondary_node_id", stack.BackupNodeID), zap.String("dataset", payload.Dataset), zap.Error(err))
 			}
 		}
 	}
+	if deferNetwork {
+		if err := o.queueInitialReplication(ctx, stack, spec, generation); err != nil {
+			fail(fmt.Errorf("queue initial replication: %w", err))
+			return
+		}
+	}
 
 	log.Info("orchestrator: provisioned")
-	nextGeneration, applied := o.applyEvent(stack.PrimaryNodeID, stackID, run.EventProvisionDone, generation)
+	op, err := o.ops.ActiveForStack(ctx, stackID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	event := run.EventProvisionDone
+	created := operation.Event{StackID: stackID, Type: "Created", Outcome: "succeeded", OccurredAt: time.Now().UTC()}
+	if op != nil {
+		created.Actor, created.OperationID = op.Actor, op.ID
+		if op.Action == "start" {
+			event = run.EventProvisionAndStart
+		}
+	}
+	_, applied := o.applyEvent(stack.PrimaryNodeID, stackID, event, generation)
 	if !applied {
 		return
 	}
-	actor, operationID := o.activeOperationIdentity(ctx, stackID)
-	_ = operation.RecordEvent(context.Background(), o.db, operation.Event{StackID: stackID, Type: "Created", Outcome: "succeeded", Actor: actor, OperationID: operationID})
-	// Only the start-new operation should start immediately after provisioning.
-	// Plain creation leaves the stack idle until the caller requests a start.
-	op, _ := o.ops.ActiveForStack(ctx, stackID)
-	if op != nil && op.Action == "start" {
-		o.applyEvent(stack.PrimaryNodeID, stackID, run.EventStartStack, nextGeneration)
-	} else {
+	_ = operation.RecordEvent(context.Background(), o.db, created)
+	if event == run.EventProvisionDone {
 		_ = o.ops.FinishForStack(context.Background(), stackID, "create", "succeeded", "")
+	}
+}
+
+func (o *Orchestrator) finishProvisionFailure(stackID string, cause error) {
+	ctx := context.Background()
+	op, _ := o.ops.ActiveForStack(ctx, stackID)
+	if op != nil && (op.Action == "start" || op.Action == "create") {
+		_ = o.ops.FinishForStack(ctx, stackID, op.Action, "failed", cause.Error())
 	}
 }
 
@@ -379,10 +488,10 @@ func lifecycleVeth(prefix, stackID string) string {
 func (o *Orchestrator) doStart(parent context.Context, stackID string, generation time.Time) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	fail := func(nodeID string, cause error) {
+	fail := func(nodeID string, event run.Event, cause error) {
 		o.log.Error("orchestrator: start", zap.String("id", stackID), zap.Error(cause))
 		if parent.Err() == nil {
-			if _, applied := o.applyEvent(nodeID, stackID, run.EventStartFailed, generation); applied {
+			if _, applied := o.applyEvent(nodeID, stackID, event, generation); applied {
 				_ = o.ops.FinishForStack(context.Background(), stackID, "start", "failed", cause.Error())
 			}
 		}
@@ -395,33 +504,28 @@ func (o *Orchestrator) doStart(parent context.Context, stackID string, generatio
 		if current, ok := o.raft.FSM().State(stackID); ok {
 			nodeID = current.NodeID
 		}
-		fail(nodeID, err)
+		fail(nodeID, run.EventStartFailed, err)
 		return
 	}
 
 	composeFile := stack.ComposeYAML
 	spec, specErr := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
 	if specErr != nil && stack.ComposeFile {
-		fail(stack.PrimaryNodeID, specErr)
+		fail(stack.PrimaryNodeID, run.EventStartFailed, specErr)
 		return
 	}
 	if specErr == nil {
 		stackIP := ""
 		if spec.HasPorts {
-			result, queryErr := o.db.Query(ctx, rqlite.Statement{SQL: `SELECT stack_ip FROM stack_runtime WHERE stack_id=?`, Params: []interface{}{stackID}})
-			if queryErr != nil {
-				fail(stack.PrimaryNodeID, queryErr)
+			stackIP, err = o.connectStackNetwork(ctx, stack, spec.NetworkPool)
+			if err != nil {
+				fail(stack.PrimaryNodeID, run.EventStartFailed, fmt.Errorf("connect published ports to the network: %w", err))
 				return
 			}
-			if len(result.Values) == 0 {
-				fail(stack.PrimaryNodeID, fmt.Errorf("stack has no assigned IP for published ports"))
-				return
-			}
-			stackIP, _ = result.Values[0][0].(string)
 		}
 		composeFile, err = compose.RuntimeYAML(stack.ComposeYAML, stack.Name, stackIP)
 		if err != nil {
-			fail(stack.PrimaryNodeID, err)
+			fail(stack.PrimaryNodeID, run.EventStartFailed, err)
 			return
 		}
 		if stack.ComposeFile {
@@ -433,7 +537,9 @@ func (o *Orchestrator) doStart(parent context.Context, stackID string, generatio
 			}
 		}
 	}
-	checkedStart := spec != nil && hasStartupChecks(spec)
+	instance, _ := o.raft.FSM().State(stackID)
+	configuredChecks := spec != nil && hasStartupChecks(spec)
+	checkedStart := spec != nil && (configuredChecks || instance != nil && (instance.PreviousState == run.StateProvisioning || instance.PreviousState == run.StateFailed || instance.PreviousState == run.StateExited))
 	startCtx := ctx
 	if checkedStart {
 		var cancelStart context.CancelFunc
@@ -444,9 +550,19 @@ func (o *Orchestrator) doStart(parent context.Context, stackID string, generatio
 	_, startErr := o.pool.Execute(startCtx, stack.PrimaryNodeID, "compose.up", ipc.ComposeUpPayload{StackID: stack.ID, DatasetPath: stack.ZFSDataset, ComposeFile: composeFile})
 	if startErr == nil && checkedStart {
 		startErr = worker.WaitHealthy(startCtx, o.pool, stack.PrimaryNodeID, stackID, spec.HealthTimeout, spec.OneShotServices)
+	} else if startErr != nil && instance != nil && configuredChecks {
+		// Compose can return early when a dependency's health check fails.
+		_, _, containers := o.runtimeContainers(ctx, instance)
+		if _, healthErr := worker.ContainersReady(containers, spec.OneShotServices); errors.Is(healthErr, worker.ErrContainerUnhealthy) {
+			startErr = errors.Join(startErr, healthErr)
+		}
 	}
 	if startErr != nil {
-		fail(stack.PrimaryNodeID, startErr)
+		event := run.EventContainerExited
+		if errors.Is(startErr, worker.ErrContainerUnhealthy) {
+			event = run.EventHealthFailed
+		}
+		fail(stack.PrimaryNodeID, event, startErr)
 		return
 	}
 
@@ -457,6 +573,41 @@ func (o *Orchestrator) doStart(parent context.Context, stackID string, generatio
 	actor, operationID := o.activeOperationIdentity(ctx, stackID)
 	_ = o.ops.FinishForStack(context.Background(), stackID, "start", "succeeded", "")
 	_ = operation.RecordEvent(context.Background(), o.db, operation.Event{StackID: stackID, Type: "Start", Outcome: "succeeded", Actor: actor, OperationID: operationID})
+}
+
+func (o *Orchestrator) connectStackNetwork(ctx context.Context, stack *config.Stack, pool string) (string, error) {
+	_, reserved, err := ipam.StackService(ctx, o.db, stack.ID)
+	if err != nil {
+		return "", err
+	}
+	if reserved {
+		rows, err := o.db.QueryStrong(ctx, rqlite.Statement{SQL: `SELECT active_node_id FROM stack_runtime WHERE stack_id=?`, Params: []any{stack.ID}})
+		if err != nil {
+			return "", err
+		}
+		if len(rows.Values) > 0 {
+			if nodeID, _ := rows.Values[0][0].(string); nodeID != "" && nodeID != stack.PrimaryNodeID {
+				return "", fmt.Errorf("the stack address is assigned to another host (%s)", nodeID)
+			}
+		}
+	}
+	if err := ipam.EnsureStackIPv4(ctx, o.db, o.pool, stack.ID, stack.PrimaryNodeID, pool); err != nil {
+		if !reserved && ctx.Err() == nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			err = errors.Join(err, ipam.RemoveStackIPv4(cleanup, o.db, o.pool, stack.ID, stack.PrimaryNodeID))
+		}
+		return "", err
+	}
+	service, ok, err := ipam.StackService(ctx, o.db, stack.ID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errors.New("stack has no assigned IP for published ports")
+	}
+	address, _, _ := strings.Cut(service.Address, "/")
+	return address, nil
 }
 
 func hasStartupChecks(spec *compose.LifecycleSpec) bool {
@@ -479,7 +630,7 @@ func (o *Orchestrator) activeOperationIdentity(ctx context.Context, stackID stri
 	return op.Actor, op.ID
 }
 
-// doStop runs compose.down on the active node for a stack entering Stopping state.
+// doStop stops the containers without removing project resources.
 func (o *Orchestrator) doStop(ctx context.Context, stackID string, generation time.Time) {
 	current, ok := o.raft.FSM().State(stackID)
 	if ctx.Err() != nil || !ok || current.State != run.StateStopping || !current.UpdatedAt.Equal(generation) {
@@ -519,6 +670,10 @@ func (o *Orchestrator) doStop(ctx context.Context, stackID string, generation ti
 		fail(err)
 		return
 	}
+	if stopOperation != nil && stopOperation.Action == "delete" {
+		// The deletion worker owns the stop and subsequent teardown under its operation.
+		return
+	}
 	uncertain := stopOperation != nil && stopOperation.Action == "stop" && stopOperation.Checkpoint == "stopping"
 	if stopOperation != nil && stopOperation.Action == "stop" {
 		// A restart after dispatch cannot distinguish a stopped client from a
@@ -534,7 +689,7 @@ func (o *Orchestrator) doStop(ctx context.Context, stackID string, generation ti
 			return
 		}
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		_, err := o.pool.Execute(attempt, nodeID, "compose.down", buildComposeDown(stack))
+		_, err := o.pool.Execute(attempt, nodeID, "compose.stop", ipc.DockerListPayload{StackID: stackID})
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -542,7 +697,7 @@ func (o *Orchestrator) doStop(ctx context.Context, stackID string, generation ti
 		if err == nil {
 			break
 		}
-		o.log.Error("orchestrator: stop: compose.down", zap.String("id", stackID), zap.Error(err))
+		o.log.Error("orchestrator: stop: compose.stop", zap.String("id", stackID), zap.Error(err))
 		uncertain = uncertain || errors.Is(err, ipc.ErrOutcomeUnknown)
 		if !uncertain {
 			fail(err)

@@ -90,3 +90,32 @@ func (n *Node) applyLocal(entry run.StackStateChanged, timeout time.Duration) er
 	n.fsm.applyLocked(entry)
 	return nil
 }
+
+// PrunePurged drops expired local tombstones once the project catalog row is gone.
+func (n *Node) PrunePurged(ctx context.Context, before time.Time) error {
+	if n.local == nil {
+		return nil
+	}
+	n.local.mu.Lock()
+	defer n.local.mu.Unlock()
+	for id, instance := range n.fsm.AllStates() {
+		if instance.State != run.StatePurged || !instance.UpdatedAt.Before(before) {
+			continue
+		}
+		result, err := n.local.db.Request(ctx, rqlite.Statement{
+			SQL: `DELETE FROM workload_lifecycle WHERE stack_id=?
+				AND NOT EXISTS (SELECT 1 FROM stacks WHERE id=?)
+				AND NOT EXISTS (SELECT 1 FROM operations WHERE stack_id=? AND state IN ('pending','running'))`,
+			Params: []any{id, id, id},
+		})
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected == 1 {
+			n.fsm.mu.Lock()
+			delete(n.fsm.stacks, id)
+			n.fsm.mu.Unlock()
+		}
+	}
+	return nil
+}

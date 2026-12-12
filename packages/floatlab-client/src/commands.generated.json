@@ -6431,7 +6431,7 @@
               },
               {
                 "name": "deleteStack",
-                "description": "Delete a stack",
+                "description": "Terminate or purge a stack",
                 "options": [
                   {
                     "name": "--path-id",
@@ -8242,7 +8242,7 @@
               },
               {
                 "name": "stopStack",
-                "description": "Stop a stack (RunningPrimary → Stopping → Idle)",
+                "description": "Stop a stack (RunningPrimary → Stopping → Stopped)",
                 "options": [
                   {
                     "name": "--path-id",

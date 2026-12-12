@@ -92,7 +92,12 @@ func (s *Server) workloadOwner(ctx context.Context, stackID, operationID string)
 			return fmt.Sprint(mapping.Values[0][0]), nil
 		}
 	}
-	rows, err := s.db.Query(ctx, rqlite.Statement{SQL: `SELECT ` + column + ` FROM ` + table + ` WHERE ` + column + `=?`, Params: []any{id}})
+	lookup := rqlite.Statement{SQL: `SELECT ` + column + ` FROM ` + table + ` WHERE ` + column + `=?`, Params: []any{id}}
+	if operationID == "" {
+		lookup.SQL += ` UNION SELECT stack_id FROM workload_lifecycle WHERE stack_id=? AND json_extract(entry,'$.to')=?`
+		lookup.Params = append(lookup.Params, id, run.StatePurged)
+	}
+	rows, err := s.db.Query(ctx, lookup)
 	if err != nil {
 		return "", err
 	}
@@ -127,7 +132,7 @@ func (s *Server) workloadOwner(ctx context.Context, stackID, operationID string)
 				generation, moveOwner = remoteGeneration, remoteOwner
 			}
 		}
-		rows, err := db.Query(ctx, rqlite.Statement{SQL: `SELECT ` + column + ` FROM ` + table + ` WHERE ` + column + `=?`, Params: []any{id}})
+		rows, err := db.Query(ctx, lookup)
 		if err != nil {
 			return err
 		}
@@ -441,6 +446,9 @@ func (s *Server) appendReplicaStacks(ctx context.Context, result []stackResponse
 			}
 		}
 		for _, stack := range stacks {
+			if stateByID[stack.ID] == string(run.StatePurged) {
+				continue
+			}
 			entry := toStackResponse(stack, stateByID[stack.ID])
 			entry.OwnerNode = id.NodeID
 			entry.Replica = true

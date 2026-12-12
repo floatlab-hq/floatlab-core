@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/compose-spec/compose-go/v2/types"
+	"github.com/containerd/errdefs"
 	"github.com/docker/cli/cli/command"
 	"github.com/docker/cli/cli/flags"
 	composeapi "github.com/docker/compose/v5/pkg/api"
@@ -59,6 +60,13 @@ func (c *Client) ComposeUp(ctx context.Context, projectName, path string) error 
 	return c.compose.Up(ctx, project, composeapi.UpOptions{Create: composeapi.CreateOptions{Build: &composeapi.BuildOptions{}, RemoveOrphans: true}, Start: composeapi.StartOptions{}})
 }
 
+func (c *Client) ComposeStop(ctx context.Context, projectName string) error {
+	if err := c.compose.Stop(ctx, projectName, composeapi.StopOptions{}); err != nil {
+		return err
+	}
+	return c.stopOneOffs(ctx, projectName, false)
+}
+
 func (c *Client) ComposeDown(ctx context.Context, projectName, path string, volumes bool) error {
 	var project *types.Project
 	if path != "" {
@@ -69,7 +77,59 @@ func (c *Client) ComposeDown(ctx context.Context, projectName, path string, volu
 		}
 	}
 	// An empty or missing path lets Compose discover the running project's resources by label.
-	return c.compose.Down(ctx, projectName, composeapi.DownOptions{Project: project, RemoveOrphans: true, Volumes: volumes})
+	terminating := project == nil && volumes
+	if terminating {
+		// Compose removes orphan containers without their anonymous volumes.
+		if err := c.stopOneOffs(ctx, projectName, true); err != nil {
+			return err
+		}
+	}
+	if err := c.compose.Down(ctx, projectName, composeapi.DownOptions{Project: project, RemoveOrphans: true, Volumes: volumes}); err != nil {
+		return err
+	}
+	if terminating {
+		return c.checkProjectRemoved(ctx, projectName)
+	}
+	return nil
+}
+
+func (c *Client) stopOneOffs(ctx context.Context, projectName string, remove bool) error {
+	filters := make(dockerclient.Filters).Add("label", LabelComposeProject+"="+projectName).Add("label", composeapi.OneoffLabel+"=True")
+	containers, err := c.dc.ContainerList(ctx, dockerclient.ContainerListOptions{All: remove, Filters: filters})
+	if err != nil {
+		return err
+	}
+	for _, container := range containers.Items {
+		if remove {
+			_, err = c.dc.ContainerRemove(ctx, container.ID, dockerclient.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+		} else {
+			err = c.StopContainer(ctx, container.ID)
+		}
+		if err != nil && !errdefs.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Client) checkProjectRemoved(ctx context.Context, projectName string) error {
+	filters := make(dockerclient.Filters).Add("label", LabelComposeProject+"="+projectName)
+	containers, err := c.dc.ContainerList(ctx, dockerclient.ContainerListOptions{All: true, Filters: filters})
+	if err != nil {
+		return err
+	}
+	networks, err := c.dc.NetworkList(ctx, dockerclient.NetworkListOptions{Filters: filters})
+	if err != nil {
+		return err
+	}
+	volumes, err := c.dc.VolumeList(ctx, dockerclient.VolumeListOptions{Filters: filters})
+	if err != nil {
+		return err
+	}
+	if len(containers.Items) != 0 || len(networks.Items) != 0 || len(volumes.Items) != 0 {
+		return fmt.Errorf("Docker project %s still has %d containers, %d networks, and %d volumes", projectName, len(containers.Items), len(networks.Items), len(volumes.Items))
+	}
+	return nil
 }
 
 func (c *Client) ComposePull(ctx context.Context, projectName, path string, services []string) error {

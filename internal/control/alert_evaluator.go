@@ -153,7 +153,10 @@ func (s *Server) workloadAlertResources(ctx context.Context) (map[string]string,
 		activeNodes[stackID] = nodeID
 		if s.raft != nil {
 			if instance, ok := s.raft.FSM().State(stackID); ok {
-				paused[stackID] = instance.State == run.StateIdle || instance.State == run.StateStopping
+				switch instance.State {
+				case run.StateIdle, run.StateStopping, run.StateStopped, run.StateTerminating, run.StateTerminated, run.StatePurging, run.StatePurged:
+					paused[stackID] = true
+				}
 				if instance.NodeID != "" {
 					activeNodes[stackID] = instance.NodeID
 				}

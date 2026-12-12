@@ -7,10 +7,56 @@ import (
 	"testing"
 	"time"
 
+	"github.com/floatlab/floatlab-core/pkg/config"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
 	"github.com/floatlab/floatlab-core/pkg/run"
 	"go.uber.org/zap"
 )
+
+func TestPrunePurgedKeepsRecentAndUnfinishedTombstones(t *testing.T) {
+	ctx := t.Context()
+	db, err := rqlite.OpenLocal(filepath.Join(t.TempDir(), "local.sqlite"), "node-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := rqlite.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	n, err := NewLocalNode(ctx, db, "node-a", zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.NewStore(db).CreateStack(ctx, &config.Stack{ID: "unfinished", Name: "unfinished"}); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	for _, entry := range []run.StackStateChanged{
+		{StackID: "expired", To: run.StatePurged, Timestamp: cutoff.Add(-time.Hour)},
+		{StackID: "recent", To: run.StatePurged, Timestamp: cutoff.Add(time.Hour)},
+		{StackID: "unfinished", To: run.StatePurged, Timestamp: cutoff.Add(-time.Hour)},
+		{StackID: "terminated", To: run.StateTerminated, Timestamp: cutoff.Add(-time.Hour)},
+	} {
+		if err := n.Apply(entry, time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := n.PrunePurged(ctx, cutoff); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewLocalNode(ctx, db, "node-a", zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fsm := range []*FSM{n.FSM(), reopened.FSM()} {
+		if _, exists := fsm.State("expired"); exists || len(fsm.AllStates()) != 3 {
+			t.Fatalf("retained tombstones: %+v", fsm.AllStates())
+		}
+	}
+}
 
 func TestLocalLifecycleDurableBeforeNotificationAndRestart(t *testing.T) {
 	ctx := context.Background()

@@ -19,7 +19,7 @@ const message = ref('')
 const operation = ref<Operation>()
 const accepted = ref<{ operationId: string; stackId: string }>()
 const controller = new globalThis.AbortController()
-const canExport = computed(() => props.stack?.state === 'Idle' && !props.stack.replica)
+const canExport = computed(() => (props.stack?.state === 'Idle' || props.stack?.state === 'Stopped' || props.stack?.state === 'Terminated') && !props.stack.replica)
 let timer: ReturnType<typeof setTimeout> | undefined
 let active = true
 let retryKey = ''

@@ -135,15 +135,18 @@ func (s *Server) stackViews(ctx context.Context) ([]stackResponse, error) {
 	}
 	result := make([]stackResponse, 0, len(stacks))
 	for _, st := range stacks {
-		if st.ComposeFile {
-			if project, err := s.store.GetStack(ctx, st.ID); err == nil {
-				st = project
-			}
-		}
 		var state string
 		if s.raft != nil {
 			if inst, ok := s.raft.FSM().State(st.ID); ok {
 				state = string(inst.State)
+			}
+		}
+		if state == string(run.StatePurged) {
+			continue
+		}
+		if st.ComposeFile && state != string(run.StatePurging) {
+			if project, err := s.store.GetStack(ctx, st.ID); err == nil {
+				st = project
 			}
 		}
 		result = append(result, toStackResponse(st, state))
@@ -153,14 +156,22 @@ func (s *Server) stackViews(ctx context.Context) ([]stackResponse, error) {
 
 func (s *Server) handleGetStack(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	st, err := s.store.GetStack(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
-	}
 	var state string
 	if inst, ok := s.raft.FSM().State(id); ok {
 		state = string(inst.State)
+	}
+	if state == string(run.StatePurged) {
+		writeError(w, http.StatusNotFound, "stack was purged")
+		return
+	}
+	load := s.store.GetStack
+	if state == string(run.StatePurging) {
+		load = s.store.CatalogStack
+	}
+	st, err := load(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
 	}
 	writeJSON(w, http.StatusOK, toStackResponse(st, state))
 }
@@ -533,6 +544,10 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.store.CatalogStack(r.Context(), id)
 	if errors.Is(err, config.ErrStackNotFound) {
+		if instance, ok := s.raft.FSM().State(id); ok && instance.State == run.StatePurged {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
 		s.handleCreateAndStartStack(w, r, id, "")
 		return
 	}
@@ -540,7 +555,30 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if r.ContentLength == 0 {
+	inst, ok := s.raft.FSM().State(id)
+	if !ok {
+		inst = &run.StackInstance{ID: id, State: run.StateIdle}
+	}
+	if inst.State == run.StateExited && inst.NodeID != "" && inst.NodeID != st.PrimaryNodeID {
+		writeError(w, http.StatusConflict, "stop the app on its standby host before starting it on the primary")
+		return
+	}
+	startEvent := run.EventStartStack
+	if inst.State == run.StateTerminated {
+		startEvent = run.EventReprovisionStack
+	} else if inst.State == run.StateFailed && (inst.PreviousState == run.StateAdding || inst.PreviousState == run.StateProvisioning) {
+		startEvent = run.EventAddStack
+	}
+	updated, err := s.sm.Apply(r.Context(), inst, startEvent)
+	if err != nil {
+		if errors.Is(err, run.ErrInvalidTransition) || errors.Is(err, run.ErrTransitionInProgress) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if r.ContentLength == 0 && startEvent != run.EventAddStack {
 		saved, err := s.store.GetStack(r.Context(), id)
 		if err != nil {
 			writeError(w, http.StatusConflict, err.Error())
@@ -632,27 +670,12 @@ func (s *Server) handleStartStack(w http.ResponseWriter, r *http.Request) {
 		st.ComposeYAML = canonical
 	}
 
-	inst, ok := s.raft.FSM().State(id)
-	if !ok {
-		inst = &run.StackInstance{ID: id, State: run.StateIdle}
-	}
-
-	updated, err := s.sm.Apply(r.Context(), inst, run.EventStartStack)
-	if err != nil {
-		if errors.Is(err, run.ErrInvalidTransition) || errors.Is(err, run.ErrTransitionInProgress) {
-			writeError(w, http.StatusConflict, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
 	entry := run.StackStateChanged{
 		StackID:           id,
 		From:              inst.State,
 		ExpectedUpdatedAt: inst.UpdatedAt,
 		To:                updated.State,
-		Event:             run.EventStartStack,
+		Event:             startEvent,
 		Timestamp:         time.Now().UTC(),
 		NodeID:            st.PrimaryNodeID,
 	}
@@ -682,10 +705,12 @@ func (s *Server) preflightSavedCompose(ctx context.Context, stack *config.Stack)
 		if err != nil {
 			return err
 		}
-		if !ok {
-			return errors.New("compose: published ports require an allocated stack IP")
+		// Docker Compose validation needs a syntactically valid bind address.
+		// Starting reserves and binds the real address if there isn't one yet.
+		address = "192.0.2.1"
+		if ok {
+			address, _, _ = strings.Cut(service.Address, "/")
 		}
-		address, _, _ = strings.Cut(service.Address, "/")
 	}
 	runtime, err := compose.RuntimeYAML(stack.ComposeYAML, stack.Name, address)
 	if err != nil {
@@ -817,8 +842,11 @@ func (s *Server) handleCreateAndStartStack(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	_ = s.db.Execute(r.Context(), []rqlite.Statement{{SQL: `UPDATE operations SET stack_id=? WHERE id=?`, Params: []interface{}{stack.ID, operationID(r.Context())}}})
-	if err := s.raft.Apply(run.StackStateChanged{StackID: stack.ID, From: run.StateIdle, To: run.StateProvisioning, Event: run.EventCreateStack, Timestamp: time.Now().UTC(), NodeID: stack.PrimaryNodeID}, 10*time.Second); err != nil {
+	if err := s.db.Execute(r.Context(), []rqlite.Statement{{SQL: `UPDATE operations SET stack_id=? WHERE id=?`, Params: []interface{}{stack.ID, operationID(r.Context())}}}); err != nil {
+		writeError(w, http.StatusInternalServerError, "link install operation: "+err.Error())
+		return
+	}
+	if err := s.raft.Apply(run.StackStateChanged{StackID: stack.ID, From: run.StateIdle, To: run.StateAdding, Event: run.EventAddStack, Timestamp: time.Now().UTC(), NodeID: stack.PrimaryNodeID}, 10*time.Second); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -868,7 +896,7 @@ func (s *Server) handleStopStack(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "backup host required to stop stack")
 			return
 		}
-	} else if (inst.State == run.StateFailed || inst.State == run.StateIdle) && inst.NodeID != "" {
+	} else if (inst.State == run.StateFailed || inst.State == run.StateFailing || inst.State == run.StateExited || run.IsStopped(inst.State)) && inst.NodeID != "" {
 		nodeID = inst.NodeID
 	}
 
@@ -886,7 +914,7 @@ func (s *Server) handleStopStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if updated.State == run.StateIdle {
+	if updated.State == run.StateStopped {
 		if err := s.ops.Update(r.Context(), operationID(r.Context()), "succeeded", "succeeded", ""); err != nil {
 			writeError(w, http.StatusInternalServerError, "complete stop: "+err.Error())
 			return
@@ -903,13 +931,26 @@ func (s *Server) handleDeleteStack(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	nodeID := stack.PrimaryNodeID
-	if instance, ok := s.raft.FSM().State(id); ok && instance.State == run.StateRunningBackup {
-		nodeID = stack.BackupNodeID
+	purge := false
+	if value := r.URL.Query().Get("purge"); value != "" {
+		purge, err = strconv.ParseBool(value)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "purge must be a boolean")
+			return
+		}
 	}
-	purge, _ := strconv.ParseBool(r.URL.Query().Get("purge"))
+	nodeID := stackNode(stack, s.raft.FSM().State)
+	if instance, ok := s.raft.FSM().State(id); ok {
+		if !worker.StackRemovalAllowed(instance.State, purge) {
+			writeError(w, http.StatusConflict, "stack cannot be terminated or purged in state "+string(instance.State))
+			return
+		}
+		if instance.NodeID != "" && instance.State != run.StateRunningBackup {
+			nodeID = instance.NodeID
+		}
+	}
 	opID := operationID(r.Context())
-	payload := worker.StackDeletePayload{OperationID: opID, StackID: id, NodeID: nodeID, DatasetPath: stack.ZFSDataset, Purge: purge, Actor: actor(r)}
+	payload := worker.StackDeletePayload{OperationID: opID, StackID: id, NodeID: nodeID, PrimaryNodeID: stack.PrimaryNodeID, DatasetPath: stack.ZFSDataset, Purge: purge, Actor: actor(r)}
 	if err := worker.EnqueueTask(r.Context(), s.db, "delete-"+opID, worker.TaskStackDelete, id, payload); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -955,8 +996,13 @@ func (s *Server) handleGetStackContainers(w http.ResponseWriter, r *http.Request
 }
 
 func stackNode(st *config.Stack, state func(string) (*run.StackInstance, bool)) string {
-	if inst, ok := state(st.ID); ok && inst.State == run.StateRunningBackup && st.BackupNodeID != "" {
-		return st.BackupNodeID
+	if inst, ok := state(st.ID); ok {
+		if inst.State == run.StateRunningBackup && st.BackupNodeID != "" {
+			return st.BackupNodeID
+		}
+		if (inst.State == run.StateExited || inst.State == run.StateFailing) && inst.NodeID != "" {
+			return inst.NodeID
+		}
 	}
 	return st.PrimaryNodeID
 }

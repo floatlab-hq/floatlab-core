@@ -12,7 +12,7 @@ describe('Status badge', () => {
     await badge.trigger('click')
     expect(badge.emitted('click')).toBeUndefined()
   })
-  it.each(['Running', 'Stopped', 'Failed', 'Starting'] as const)('renders %s with a native click', async (state) => {
+  it.each(['Running', 'Stopped', 'Failed', 'Exited', 'Failing', 'Adding', 'Starting'] as const)('renders %s with a native click', async (state) => {
     const onClick = vi.fn()
     const badge = mount(UiStatusBadge, { props: { state }, attrs: { onClick } })
     expect(badge.find('.plate-edit-icon').exists()).toBe(true)

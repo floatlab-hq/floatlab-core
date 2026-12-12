@@ -124,16 +124,54 @@ func TestComposeDownByProjectLabel(t *testing.T) {
 	}
 }
 
+func TestComposeTerminationRequiresProjectVolumesToBeGone(t *testing.T) {
+	for _, haveVolume := range []bool{true, false} {
+		volumeName := "stack_cache"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if !strings.Contains(r.URL.Query().Get("filters"), LabelComposeProject+"=stack") {
+				t.Errorf("unscoped Docker lookup: %s", r.URL)
+			}
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/containers/json"), strings.HasSuffix(r.URL.Path, "/networks"):
+				_, _ = io.WriteString(w, `[]`)
+			case strings.HasSuffix(r.URL.Path, "/volumes"):
+				if haveVolume {
+					_ = json.NewEncoder(w).Encode(map[string]any{"Volumes": []map[string]string{{"Name": volumeName}}})
+				} else {
+					_, _ = io.WriteString(w, `{"Volumes":[]}`)
+				}
+			default:
+				t.Errorf("unexpected Docker call: %s", r.URL)
+				http.NotFound(w, r)
+			}
+		}))
+		dc, err := dockerclient.New(dockerclient.WithHost(server.URL), dockerclient.WithAPIVersion("1.52"))
+		if err != nil {
+			server.Close()
+			t.Fatal(err)
+		}
+		service := &downCompose{wantVolumes: true}
+		err = (&Client{dc: dc, compose: service}).ComposeDown(t.Context(), "stack", "", true)
+		_ = dc.Close()
+		server.Close()
+		if !service.called || (haveVolume && (err == nil || !strings.Contains(err.Error(), "1 volumes"))) || (!haveVolume && err != nil) {
+			t.Fatalf("termination with remaining volume=%v: down invoked=%v, error=%v", haveVolume, service.called, err)
+		}
+	}
+}
+
 type downCompose struct {
 	composeapi.Compose
-	loadErr error
-	called  bool
+	loadErr     error
+	called      bool
+	wantVolumes bool
 }
 
 func (s *downCompose) LoadProject(context.Context, composeapi.ProjectLoadOptions) (*types.Project, error) {
 	return nil, s.loadErr
 }
 func (s *downCompose) Down(_ context.Context, project string, options composeapi.DownOptions) error {
-	s.called = project == "stack" && options.Project == nil && options.RemoveOrphans && !options.Volumes
+	s.called = project == "stack" && options.Project == nil && options.RemoveOrphans && options.Volumes == s.wantVolumes
 	return nil
 }

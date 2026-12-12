@@ -17,15 +17,23 @@ components:
     StackState:
       type: string
       enum:
+        - Adding
         - Provisioning
         - Idle
+        - Stopped
         - Starting
         - RunningPrimary
+        - Exited
+        - Failing
         - Moving
         - FailingOver
         - RunningBackup
         - Restoring
         - Stopping
+        - Terminating
+        - Terminated
+        - Purging
+        - Purged
         - Updating
         - RollingBack
         - Failed
@@ -452,10 +460,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
     delete:
-      summary: Delete a stack
+      summary: Terminate or purge a stack
       operationId: deleteStack
       tags: [stacks]
-      description: Stops the stack and removes active metadata. The project dataset and configuration are retained unless purged.
+      description: Stops the stack and removes its Docker containers, networks, volumes, and published IP. Termination retains its project datasets and configuration for re-provisioning. Purge also destroys the owned project datasets and keeps a state tombstone for approximately 45 days.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: purge
@@ -463,10 +471,10 @@ paths:
           schema:
             type: boolean
             default: false
-          description: Also destroy the ZFS dataset and all snapshots.
+          description: Also permanently destroy the stack's owned project datasets and snapshots on its recorded project hosts.
       responses:
         '202':
-          description: Delete operation accepted.
+          description: Termination or purge accepted.
         '409':
           description: Stack is not in a deletable state.
           content:
@@ -643,7 +651,7 @@ paths:
           type: string
           format: uuid
     post:
-      summary: Stop a stack (RunningPrimary → Stopping → Idle)
+      summary: Stop a stack (RunningPrimary → Stopping → Stopped)
       operationId: stopStack
       tags: [stacks]
       parameters:

@@ -23,7 +23,7 @@ describe('Live dashboard mapping', () => {
   it.each(['online', 'offline', 'degraded', 'unknown'] as const)('preserves %s health', status => {
     expect(hostItem({ ...node, status }, []).health).toBe(status === 'online' ? 'ready' : status === 'offline' ? 'stopped' : status)
   })
-  it.each(['Provisioning', 'Starting', 'FailingOver', 'Restoring', 'Stopping', 'Updating', 'RollingBack', 'Failed'] as const)('retains %s lifecycle state', state => {
+  it.each(['Adding', 'Provisioning', 'Starting', 'Exited', 'Failing', 'Stopped', 'Terminating', 'Terminated', 'Purging', 'FailingOver', 'Restoring', 'Stopping', 'Updating', 'RollingBack', 'Failed'] as const)('retains %s lifecycle state', state => {
     expect(appItem({ ...stack, state }, [node]).state).toBe(state)
   })
   it('uses the backup host during failover and resolves names by ID', () => {

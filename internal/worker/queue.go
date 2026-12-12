@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/floatlab/floatlab-core/internal/ipam"
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/config"
 	"github.com/floatlab/floatlab-core/pkg/hostclient"
@@ -283,76 +282,6 @@ func (w *Worker) handleStackRestart(ctx context.Context, raw json.RawMessage) er
 		return err
 	}
 	_ = operation.RecordEvent(ctx, w.db, operation.Event{StackID: p.StackID, Type: "Restart", Outcome: "succeeded", OperationID: p.OperationID, Actor: p.Actor})
-	return w.ops.Update(ctx, p.OperationID, "succeeded", "succeeded", "")
-}
-
-func (w *Worker) handleStackDelete(ctx context.Context, raw json.RawMessage) error {
-	var p StackDeletePayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return err
-	}
-	if w.operationDone(ctx, p.OperationID) {
-		return nil
-	}
-	_ = w.ops.Update(ctx, p.OperationID, "running", "compose-down", "")
-	if _, err := w.pool.Execute(ctx, p.NodeID, "compose.down", ipc.ComposeDownPayload{StackID: p.StackID, DatasetPath: p.DatasetPath, ProjectOnly: w.store.ProjectComposeEnabled()}); err != nil {
-		return err
-	}
-	_ = w.ops.Update(ctx, p.OperationID, "running", "network-release", "")
-	if _, err := w.pool.Execute(ctx, p.NodeID, "net.veth.delete", ipc.VethPayload{StackID: p.StackID, HostName: vethName("flh", p.StackID)}); err != nil {
-		return err
-	}
-	if service, ok, err := ipam.StackService(ctx, w.db, p.StackID); err != nil {
-		return err
-	} else if ok {
-		if _, err = w.pool.Execute(ctx, p.NodeID, "net.service.del", service); err != nil {
-			return err
-		}
-	}
-	if err := ipam.ReleaseIPv4(ctx, w.db, p.StackID); err != nil {
-		return err
-	}
-	if p.Purge {
-		_ = w.ops.Update(ctx, p.OperationID, "running", "purging", "")
-		operations, err := w.db.Query(ctx, rqlite.Statement{SQL: `SELECT id FROM operations WHERE stack_id=? ORDER BY created_at DESC, id`, Params: []interface{}{p.StackID}})
-		if err != nil {
-			return err
-		}
-		// Promoted restores leave sibling clones that depend on the active tree.
-		var pending []string
-		for _, row := range operations.Values {
-			operationID, ok := row[0].(string)
-			if !ok || operationID == "" {
-				return fmt.Errorf("purge: invalid recovery operation identity")
-			}
-			for _, kind := range []string{"recovery", "restore"} {
-				pending = append(pending, p.DatasetPath+"-"+kind+"-"+operationID)
-			}
-		}
-		for len(pending) > 0 {
-			var blocked []string
-			var firstErr error
-			for _, dataset := range pending {
-				if _, err := w.pool.Execute(ctx, p.NodeID, "fs.dataset.destroy", ipc.DatasetDestroyPayload{Dataset: dataset, Recursive: true}); err != nil {
-					blocked = append(blocked, dataset)
-					if firstErr == nil {
-						firstErr = err
-					}
-				}
-			}
-			if len(blocked) == len(pending) {
-				return firstErr
-			}
-			pending = blocked
-		}
-		if _, err := w.pool.Execute(ctx, p.NodeID, "fs.dataset.destroy", ipc.DatasetDestroyPayload{Dataset: p.DatasetPath, Recursive: true}); err != nil {
-			return err
-		}
-	}
-	if err := w.store.DeleteStack(ctx, p.StackID); err != nil {
-		return err
-	}
-	_ = operation.RecordEvent(ctx, w.db, operation.Event{StackID: p.StackID, Type: "Delete", Outcome: "succeeded", OperationID: p.OperationID, Actor: p.Actor})
 	return w.ops.Update(ctx, p.OperationID, "succeeded", "succeeded", "")
 }
 
@@ -1059,8 +988,8 @@ func (w *Worker) handleDatasetRollback(ctx context.Context, raw json.RawMessage)
 		return nil
 	}
 	instance, ok := w.raft.FSM().State(p.StackID)
-	if !ok || instance.State != run.StateIdle {
-		return fmt.Errorf("dataset rollback requires Idle stack")
+	if !ok || !run.IsStopped(instance.State) {
+		return fmt.Errorf("dataset rollback requires a stopped stack")
 	}
 	if _, err := w.pool.Execute(ctx, p.NodeID, "fs.snapshot.rollback", ipc.SnapshotRollbackPayload{Dataset: p.Dataset, Name: p.Name, DestroyNewer: p.DestroyNewer}); err != nil {
 		return err

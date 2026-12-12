@@ -27,9 +27,9 @@ describe('App catalog', () => {
       method: 'POST', headers: { 'Idempotency-Key': expect.any(String) }, body: '{"name":"My app"}',
     })
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    accept({ image_warnings: 'Image warning' })
+    accept({ image_warnings: 'Image warning', operation_id: 'install' })
     await flushPromises()
-    expect(wrapper.emitted('accepted')).toEqual([['My app', 'Image warning']])
+    expect(wrapper.emitted('accepted')).toEqual([['My app', 'Image warning', 'install']])
     wrapper.unmount()
   })
 

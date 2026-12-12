@@ -79,10 +79,10 @@ func TestDelayedStopEventDoesNotFailHealthyReplacement(t *testing.T) {
 	}{
 		{"removed old container", "replacement", "running", "app", "none", 0, run.StateRunningPrimary},
 		{"same container restarted", "old", "running", "app", "none", 0, run.StateRunningPrimary},
-		{"current long-running container exited", "old", "exited", "app", "none", 0, run.StateFailed},
+		{"current long-running container exited", "old", "exited", "app", "none", 0, run.StateExited},
 		{"exit could not be confirmed", "old", "exited", "app", "unknown", 0, run.StateRunningPrimary},
 		{"one-shot completed successfully", "old", "exited", "setup", "none", 0, run.StateRunningPrimary},
-		{"one-shot failed", "old", "exited", "setup", "none", 2, run.StateFailed},
+		{"one-shot failed", "old", "exited", "setup", "none", 2, run.StateExited},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			listing.Store(ipc.DockerListResult{Containers: []ipc.ContainerInfo{{ID: test.id, State: test.state, StackID: "stack", Service: test.service, Health: test.health, ExitCode: test.exitCode}}})
@@ -96,6 +96,32 @@ func TestDelayedStopEventDoesNotFailHealthyReplacement(t *testing.T) {
 			}
 		})
 	}
+	t.Run("confirmed unhealthy container recovers on the active host", func(t *testing.T) {
+		if err := node.Apply(run.StackStateChanged{StackID: "stack", To: run.StateRunningPrimary, Timestamp: time.Now().UTC()}, time.Second); err != nil {
+			t.Fatal(err)
+		}
+		assertState := func(want run.State) {
+			t.Helper()
+			instance, _ := node.FSM().State("stack")
+			if instance.State != want {
+				t.Fatalf("state = %s, want %s", instance.State, want)
+			}
+		}
+		setHealth := func(health string) {
+			listing.Store(ipc.DockerListResult{Containers: []ipc.ContainerInfo{
+				{ID: "current", Service: "app", State: "running", Health: health},
+				{ID: "done", Service: "setup", State: "exited", Health: "none"},
+			}})
+		}
+		setHealth("unhealthy")
+		orch.handleContainerHealth(ctx, ipc.ContainerHealthEvent{StackID: "stack", ContainerID: "removed", Health: "unhealthy"})
+		assertState(run.StateRunningPrimary)
+		orch.handleContainerHealth(ctx, ipc.ContainerHealthEvent{StackID: "stack", ContainerID: "current", Health: "unhealthy"})
+		assertState(run.StateFailing)
+		setHealth("healthy")
+		orch.handleContainerHealth(ctx, ipc.ContainerHealthEvent{StackID: "stack", ContainerID: "current", Health: "healthy"})
+		assertState(run.StateRunningPrimary)
+	})
 }
 
 func TestControlRestartDoesNotRedispatchCommittedHistory(t *testing.T) {

@@ -29,6 +29,8 @@ The web interface exposes the same commands through the command palette: press <
 
 ## Import and export stacks
 
+See the [stack and container lifecycle](pkg/run/README.md) for state transitions and the behavior of Stop, Terminate, Re-provision, and Purge.
+
 Stop a stack before exporting, then download its project and persistent data from
 the dashboard's Export action or the CLI:
 

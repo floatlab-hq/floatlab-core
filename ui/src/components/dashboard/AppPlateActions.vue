@@ -7,23 +7,26 @@ import UiPlateCard from '../UiPlateCard.vue'
 const props = defineProps<{ app: DirectoryApp; quiet?: boolean; compact?: boolean; kind?: 'runtime' | 'replication' | 'backup'; hideRuntimeHost?: boolean; readonly?: boolean }>()
 const emit = defineEmits<{ action: [action: string] }>()
 const running = computed(() => ['Running', 'RunningPrimary', 'RunningBackup'].includes(props.app.state))
-const busy = computed(() => Boolean(props.app.actionPending || props.app.runtimeMotion) || !['Running', 'RunningPrimary', 'RunningBackup', 'Stopped', 'Idle', 'Failed', 'Paused'].includes(props.app.state))
+const canStop = computed(() => running.value || props.app.state === 'Failing')
+const busy = computed(() => Boolean(props.app.actionPending || props.app.runtimeMotion) || !['Running', 'RunningPrimary', 'RunningBackup', 'Stopped', 'Idle', 'Failed', 'Exited', 'Failing', 'Paused', 'Terminated'].includes(props.app.state))
 const runtimeLabel = computed(() => props.app.runtimeMotion ? 'Restarting' : props.app.state === 'Idle' ? 'Stopped' : running.value ? 'Running' : props.app.state)
 const kinds = computed(() => props.kind ? [props.kind] : ['runtime', 'replication', 'backup'] as const)
 function status(kind: string): TransferStatus {
-  if (kind === 'runtime') return { label: runtimeLabel.value, host: props.hideRuntimeHost ? undefined : props.app.host, hostHealth: props.hideRuntimeHost ? undefined : props.app.hostHealth, busy: busy.value, tone: props.app.state === 'Failed' ? 'error' : busy.value ? 'warning' : 'default' }
+  if (kind === 'runtime') return { label: runtimeLabel.value, host: props.hideRuntimeHost ? undefined : props.app.host, hostHealth: props.hideRuntimeHost ? undefined : props.app.hostHealth, busy: busy.value, tone: ['Failed', 'Exited', 'Failing'].includes(props.app.state) ? 'error' : busy.value ? 'warning' : 'default' }
   return kind === 'replication' ? props.app.replication ?? { label: props.app.standby ? 'Not synced' : 'None', host: props.app.standby } : props.app.backups ?? { label: props.app.backup ? 'Unknown' : 'None', host: props.app.backup }
 }
 function items(kind: string) {
   const locked = Boolean(props.app.replica)
   const switchDisabled = busy.value || (locked && props.app.hostSwitch !== 'triggerFailover')
   if (kind === 'runtime') return [
-    { id: props.app.state === 'Paused' ? 'resume' : running.value ? 'stop' : 'start', label: props.app.state === 'Paused' ? 'Resume' : running.value ? 'Stop' : 'Start', disabled: locked || busy.value || props.app.state === 'Paused', title: props.app.state === 'Paused' ? 'Pause and resume are not supported by the appliance API yet' : undefined },
+    { id: props.app.state === 'Paused' ? 'resume' : canStop.value ? 'stop' : 'start', label: props.app.state === 'Terminated' ? 'Re-provision and start' : props.app.state === 'Paused' ? 'Resume' : canStop.value ? 'Stop' : 'Start', disabled: locked || busy.value || props.app.state === 'Paused', title: props.app.state === 'Paused' ? 'Pause and resume are not supported by the appliance API yet' : undefined },
     ...(running.value ? [{ id: 'pause', label: 'Pause', disabled: true, title: 'Pause is not supported by the appliance API yet' }] : []),
     { id: 'restartStack', label: 'Restart', disabled: locked || !running.value || busy.value },
     ...(props.app.moveAvailable ? [{ id: 'move', label: 'Move app…', disabled: busy.value }] : []),
-    ...(props.app.archiveAvailable ? [{ id: 'export', label: 'Export archive…', disabled: locked || busy.value || !['Idle','Stopped'].includes(props.app.state) }] : []),
-    { id: 'delete', label: 'Delete app…', disabled: locked || busy.value },
+    ...(props.app.archiveAvailable ? [{ id: 'export', label: 'Export archive…', disabled: locked || busy.value || !['Idle', 'Stopped', 'Terminated'].includes(props.app.state) }] : []),
+    ...(['Terminated', 'Purging'].includes(props.app.state)
+      ? [{ id: 'purge', label: 'Purge app data…', disabled: locked || Boolean(props.app.actionPending) }]
+      : [{ id: 'delete', label: 'Terminate app…', disabled: locked || (busy.value && !['Stopping', 'Terminating'].includes(props.app.state)) }]),
     { id: 'logs', label: 'View logs' },
     { id: 'open', label: 'App details' },
     { id: 'host', label: `Open host · ${props.app.host || 'Unknown'}`, disabled: !props.app.hostId },

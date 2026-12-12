@@ -60,7 +60,7 @@ func (s *Server) handleExportStackArchive(w http.ResponseWriter, r *http.Request
 		_ = s.ops.Update(ctx, op.ID, state, state, message)
 	}()
 	instance, ok := s.raft.FSM().State(id)
-	if !ok || instance.State != run.StateIdle {
+	if !ok || (!run.IsStopped(instance.State) && instance.State != run.StateTerminated) {
 		writeError(w, 409, "stop the stack before exporting its data")
 		return
 	}

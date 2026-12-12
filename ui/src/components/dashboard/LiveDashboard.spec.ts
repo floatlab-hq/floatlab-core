@@ -35,6 +35,17 @@ describe('Live dashboard', () => {
     await flushPromises()
     expect(wrapper.findComponent(NotificationDestinations).exists()).toBe(true)
   })
+  it('asks for explicit confirmation before purging a terminated app', async () => {
+    const deleteStack = vi.fn()
+    const api = { ...interactiveFixtureApi([{ ...stack, state: 'Terminated' }]), deleteStack }
+    const wrapper = mount(LiveDashboard, { props: { api }, global: { stubs: { Teleport: true } } })
+    await flushPromises()
+    await wrapper.get(`[aria-label="${stack.name} runtime: Terminated"]`).trigger('click')
+    await wrapper.findAll('[role=menuitem]').find(button => button.text() === 'Purge app data…')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain(`Permanently purge ${stack.name} and its ZFS data?`)
+    expect(deleteStack).not.toHaveBeenCalled()
+  })
   it('shows active setup alerts with DNS and host invitation actions', async () => {
     const api = {
       ...interactiveFixtureApi([]),
@@ -111,6 +122,21 @@ describe('Live dashboard', () => {
     expect(wrapper.find('[aria-label="Install app"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('Install requested for pingvin-share.')
     expect(listStacks).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a network failure after a catalog install was accepted', async () => {
+    const request = vi.fn(async (path: string) => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : { status: 'pending', operation_id: 'install' })
+    const getOperation = vi.fn().mockResolvedValue({ state: 'failed', error: 'No eligible network pool' })
+    const wrapper = mount(LiveDashboard, { props: { api: { ...fixtureApi(), request, getOperation } } })
+    await flushPromises()
+    await wrapper.get('button[aria-label="Add app"]').trigger('click')
+    await wrapper.get('button[aria-label="Install app"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[aria-label="Install app"] form').trigger('submit')
+    await flushPromises()
+    expect(getOperation).toHaveBeenCalledWith('install')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not install and start pingvin-share. No eligible network pool')
+    wrapper.unmount()
   })
 
   it('shows all app tiles, disables unavailable actions, and returns focus after Escape', async () => {

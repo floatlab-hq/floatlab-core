@@ -33,7 +33,7 @@ function selectApp(id: string, checked: boolean) {
 }
 const selectedApps = computed(() => props.apps.filter(app => selectedIds.value.includes(app.id)))
 function eligible(action: string) {
-  return selectedApps.value.filter(app => !app.replica && !app.actionPending && (action === 'start' ? ['Stopped', 'Idle', 'Failed'] : ['Running', 'RunningPrimary', 'RunningBackup']).includes(app.state)).map(app => app.id)
+  return selectedApps.value.filter(app => !app.replica && !app.actionPending && (action === 'start' ? ['Stopped', 'Idle', 'Failed', 'Exited', 'Terminated'] : ['Running', 'RunningPrimary', 'RunningBackup', 'Failing']).includes(app.state)).map(app => app.id)
 }
 const bulkActions = computed(() => eligible('start').length ? ['start', 'restartStack', 'stop'] : ['restartStack', 'stop'])
 function bulk(action: string) { const ids = eligible(action); if (ids.length) emit('bulk', action, ids) }

@@ -12,10 +12,18 @@ export const Restarting: StoryObj<typeof meta> = { args: { app: { ...meta.args!.
 
 export const Pending: StoryObj<typeof meta> = { args: { app: { ...meta.args!.app!, actionPending: true } } }
 
+export const Failing: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Failing' } } }
+
+export const Exited: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Exited' } } }
+
+export const Terminated: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Terminated', archiveAvailable: true } } }
+
+export const Purging: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Purging' } } }
+
 export const StateColumn: StoryObj<typeof meta> = { args: { kind: 'runtime', hideRuntimeHost: true } }
 
 export const Spreadsheet: StoryObj<typeof meta> = { args: { compact: true } }
 
 export const Takeover: StoryObj<typeof meta> = { args: { compact: true, kind: 'replication', app: { ...meta.args!.app!, state: 'RunningBackup', replication: { label: 'In use', host: 'fl-main' } } } }
 
-export const Exportable: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Idle', archiveAvailable: true } } }
+export const Exportable: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Stopped', archiveAvailable: true } } }
