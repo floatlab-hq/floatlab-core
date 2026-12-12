@@ -19,7 +19,16 @@ export const failoverPoint: FailoverPreview = {
 export const fixtureData: Record<string, unknown> = {
   '/api/v1/nodes': [node], '/api/v1/stacks': [stack],
   '/api/v1/notifications': [{ id: 'event-1', severity: 'info', state: 'unread', title: 'App started', body: 'plex is running', node_id: node.id, created_at: node.created_at }],
-  '/api/v1/logs/audit': [],
+  '/api/v1/logs/audit': [], '/api/v1/alerts': [], '/api/v1/alert-rules': [],
+  '/api/v1/nodes/node-1': node, '/api/v1/nodes/node-1/stacks': [stack],
+  '/api/v1/nodes/node-1/health': { status: 'reachable', latency_ms: 4 },
+  '/api/v1/health': { status: 'ok', version: '1.0', uptime_seconds: 3600 },
+  '/api/v1/health/ready': { ready: true, checks: { raft: { ok: true }, rqlite: { ok: true }, hostd: { ok: true } } },
+  '/api/v1/settings/workload-upgrades': { window: '02:00-03:00' },
+  '/api/v1/settings/network-pools': [], '/api/v1/network/pools': [], '/api/v1/network/allocations': [], '/api/v1/networks': [],
+  '/api/v1/storage/pools': [], '/api/v1/storage/faults': [], '/api/v1/failover/status': [],
+  '/api/v1/lab/status': { lab_id: 'demo', node_id: node.id, quorum: true, trust_revision: 1, applied_trust_revision: 1, acknowledged_trust_revision: 1 },
+  '/api/v1/lab/members': { members: [{ node_id: node.id, status: 'active', peer_url: 'https://alpha.local', raft_address: 'alpha:7000', rqlite_address: 'alpha:4001' }] },
   '/api/v1/health/raft': { leader: 'alpha', state: 'Leader', peers: ['alpha'], commit_index: 1, last_log_index: 1 },
   '/api/v1/stats/nodes/node-1': { node_id: node.id, range: '1h', series: {} },
   '/api/v1/stats/query': { query: 'fl_zfs_dataset_used_bytes', series: [
@@ -32,7 +41,7 @@ export const fixtureData: Record<string, unknown> = {
 export function fixtureApi() {
   return createApiClient({ baseUrl: 'https://story.invalid/api/v1', fetch: async input => {
     const data = fixtureData[new URL(String(input)).pathname]
-    return new Response(JSON.stringify(data ?? { message: 'This command is unavailable in the story' }), { status: data === undefined ? 404 : 200 })
+    return new Response(JSON.stringify(data ?? { message: 'This command is unavailable in the story' }), { status: data === undefined ? 404 : 200, headers: { 'content-type': 'application/json' } })
   } })
 }
 

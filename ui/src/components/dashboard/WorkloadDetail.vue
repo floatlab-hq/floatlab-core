@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApiError, idempotencyKey, type Container, type FloatLabApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
+import { ApiError, idempotencyKey, type Container, type FloatLabApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
 import { isMap, parseDocument } from 'yaml'
 import type { Assignment } from '../../compose/placement'
+import type { TerminalApi } from '../../api/client'
+import { formatStorage } from '../../dashboard/format-storage'
+import ContainerConsole from './ContainerConsole.vue'
+import StackActivity from './StackActivity.vue'
+import StackSnapshots from './StackSnapshots.vue'
+import StackStorage from './StackStorage.vue'
 import ComposeEditor from '../ComposeEditor.vue'
 import DetailPanel from '../DetailPanel.vue'
 import UiButton from '../UiButton.vue'
@@ -15,12 +21,16 @@ import AppPlateActions from './AppPlateActions.vue'
 import ComposePlacement from './ComposePlacement.vue'
 import { appItem } from '../../dashboard/live'
 import type { DirectoryApp } from '../../dashboard/types'
-const props = withDefaults(defineProps<{ stack: Stack; api: FloatLabApi; nodes?: Node[]; app?: DirectoryApp; initialTab?: string }>(), { nodes: () => [], app: undefined, initialTab: 'containers' })
-const emit = defineEmits<{ close: []; command: [args: string[], run?: boolean]; action: [action: string]; updated: [] }>()
-const tab = ref(props.initialTab)
+const props = withDefaults(defineProps<{ stack: Stack; api: FloatLabApi & Partial<HttpApi & TerminalApi>; nodes?: Node[]; app?: DirectoryApp; initialTab?: string }>(), { nodes: () => [], app: undefined, initialTab: 'containers' })
+const emit = defineEmits<{ close: []; command: [args: string[], run?: boolean]; action: [action: string]; updated: []; unauthorized: []; remove: [stack: Stack, purge: boolean] }>()
+const http = computed(() => props.api.request ? props.api as HttpApi : undefined)
+const tab = ref('containers')
+const consoleId = ref('')
+const removal = ref<'delete' | 'purge'>()
 const tabs = computed(() => [
   { id: 'containers', label: 'Containers' }, { id: 'logs', label: 'Logs' }, { id: 'metrics', label: 'Metrics' },
   { id: 'compose', label: 'Compose' }, { id: 'inspect', label: 'Inspect' },
+  ...http.value ? [{ id: 'activity', label: 'Activity' }, { id: 'storage', label: 'Storage' }, { id: 'snapshots', label: 'Snapshots' }] : [],
   ...props.stack.replica ? [] : [{ id: 'edit', label: 'Edit Compose' }, { id: 'upgrade', label: 'Upgrade images' }],
 ])
 const containers = ref<Container[]>([])
@@ -34,6 +44,7 @@ const inspected = ref<Stack>()
 const compose = ref<string>()
 const draft = ref('')
 const composeValid = ref(false)
+const savedWithoutApply = ref(false)
 const applyError = ref('')
 const applyProgress = ref('')
 const composeConflict = ref(false)
@@ -72,14 +83,49 @@ const policyChanges = computed(() => policyServices.value.filter(service => !ser
 const services = computed(() => [...new Map(containers.value.map(container => [container.service ?? container.name, { name: container.service ?? container.name, image: container.image }])).values()])
 const imageChanges = computed(() => Object.fromEntries(services.value.filter(service => images.value[service.name]?.trim() && images.value[service.name]!.trim() !== service.image).map(service => [service.name, images.value[service.name]!.trim()])))
 const containerOptions = computed(() => [{ value: 'all', label: 'All containers' }, ...containers.value.map(container => ({ value: container.id, label: container.service ?? container.name }))])
-const inspectValue = computed(() => inspectContainer.value !== 'app' ? containers.value.find(container => container.id === inspectContainer.value) : inspected.value)
+const inspectFields = computed(() => {
+  const host = (id?: string | null) => props.nodes.find(node => node.id === id)?.name ?? id
+  if (inspectContainer.value !== 'app') {
+    const item = containers.value.find(container => container.id === inspectContainer.value)
+    if (!item) return
+    return {
+      'Container ID': item.id, Name: item.name, Service: item.service, Image: item.image, Host: host(item.node_id),
+      Status: item.status, Health: item.health ?? 'Unknown', Started: item.started_at,
+      CPU: item.cpu_pct != null ? `${item.cpu_pct}%` : undefined,
+      Memory: item.mem_bytes != null ? formatStorage(item.mem_bytes) : undefined,
+      'Memory limit': item.mem_limit != null ? formatStorage(item.mem_limit) : undefined,
+    }
+  }
+  const stack = inspected.value
+  if (!stack) return
+  return {
+    'App ID': stack.id, Name: stack.name, State: stack.state, 'Primary host': host(stack.primary_node),
+    'Secondary host': host(stack.secondary_node) || 'None', Owner: host(stack.owner_node), Dataset: stack.dataset_path,
+    Failover: stack.failover_mode, 'Trigger after': stack.auto_trigger_after, Created: stack.created_at, Updated: stack.updated_at,
+    Source: stack.replica ? 'Peer' : 'Local', 'Stale data': stack.stale ? 'Yes' : undefined,
+    'Last observed': stack.observed_at, Generation: stack.observed_generation, Revision: stack.observed_revision,
+    'Image warnings': stack.image_warnings?.join(' · '),
+  }
+})
 let active = true
 let containerGeneration = 0
 let tabGeneration = 0
 let timer: ReturnType<typeof setInterval> | undefined
 let applyTimer: ReturnType<typeof setTimeout> | undefined
 let applyRequest: { original: string; value: string; key: string } | undefined
-watch(() => props.initialTab, value => { tab.value = value })
+function openTab(value: string) {
+  removal.value = value === 'delete' || value === 'purge' ? value : undefined
+  if (!removal.value) tab.value = value
+}
+watch(() => props.initialTab, openTab, { immediate: true })
+function cancelRemoval() {
+  removal.value = undefined
+  if (props.initialTab === 'delete' || props.initialTab === 'purge') emit('action', 'open')
+}
+function removeApp() {
+  if (!removal.value || saving.value || props.stack.replica || props.app?.actionPending) return
+  emit('remove', props.stack, removal.value === 'purge')
+}
 watch(() => props.stack, async () => {
   const generation = ++containerGeneration
   loading.value = true; error.value = ''
@@ -115,7 +161,9 @@ async function loadTab() {
 }
 watch([tab, range, logContainer], () => { void loadTab() }, { immediate: true })
 
-const canApply = computed(() => !saving.value && !props.stack.replica && !props.app?.actionPending && compose.value !== undefined && composeValid.value && draft.value.trim() !== '' && draft.value !== compose.value && !composeConflict.value)
+const validDraft = computed(() => !saving.value && !props.stack.replica && !props.app?.actionPending && compose.value !== undefined && composeValid.value && draft.value.trim() !== '' && !composeConflict.value)
+const canSave = computed(() => validDraft.value && draft.value !== compose.value)
+const canApply = computed(() => canSave.value || (validDraft.value && savedWithoutApply.value))
 
 async function pollApply(id: string) {
   try {
@@ -135,6 +183,7 @@ async function pollApply(id: string) {
       if (!active) return
       compose.value = value
       draft.value = value
+      savedWithoutApply.value = false
       policyDraft.value = {}
       applyProgress.value = 'Compose applied.'
       saving.value = false
@@ -147,8 +196,8 @@ async function pollApply(id: string) {
   if (active) applyTimer = setTimeout(() => { void pollApply(id) }, 2_000)
 }
 
-async function applyCompose() {
-  if (!canApply.value || compose.value === undefined) return
+async function saveCompose(apply: boolean) {
+  if (!(apply ? canApply.value : canSave.value) || compose.value === undefined) return
   saving.value = true
   applyError.value = ''
   applyProgress.value = 'Validating Compose…'
@@ -156,8 +205,21 @@ async function applyCompose() {
   const original = compose.value
   const value = draft.value
   try {
-    await props.api.validateCompose({ stack_id: props.stack.id, compose_file: value, deployment: true })
+    await props.api.validateCompose({ stack_id: props.stack.id, compose_file: value, deployment: apply })
     if (!active) return
+    if (!apply) {
+      const saved = await props.api.updateCompose(props.stack.id, value, idempotencyKey(), original)
+      if (!active) return
+      compose.value = draft.value = saved.compose_file
+      savedWithoutApply.value = true
+      imageWarnings.value = saved.image_warnings ?? []
+      policyDraft.value = {}
+      applyRequest = undefined
+      applyProgress.value = 'Compose saved. Running containers are unchanged.'
+      saving.value = false
+      emit('updated')
+      return
+    }
     if (applyRequest?.value !== value || applyRequest.original !== original) applyRequest = { original, value, key: idempotencyKey() }
     const accepted = await props.api.applyCompose(props.stack.id, value, applyRequest.key, original)
     if (!active) return
@@ -171,7 +233,7 @@ async function applyCompose() {
     composeConflict.value = cause instanceof ApiError && cause.code === 'compose_changed'
     saving.value = false
     applyProgress.value = ''
-    applyError.value = cause instanceof Error ? cause.message : 'Could not apply Compose'
+    applyError.value = cause instanceof Error ? cause.message : 'Could not save Compose'
   }
 }
 
@@ -225,6 +287,7 @@ function showContainer(id: string, target: 'logs' | 'inspect') {
 }
 function appAction(action: string) {
   if (action === 'logs') { logContainer.value = 'all'; tab.value = 'logs' }
+  else if (action === 'delete' || action === 'purge' || action === 'snapshots') openTab(action)
   else emit('action', action)
 }
 onMounted(() => { timer = setInterval(() => { if (document.visibilityState === 'visible' && ['logs', 'metrics'].includes(tab.value) && !tabLoading.value) void loadTab() }, 5_000) })
@@ -236,6 +299,14 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
     <p role="status">{{ stack.state }}</p>
     <div class="workload-plates" aria-label="App state and protection"><AppPlateActions compact :app="item" @action="appAction" /></div>
     <p v-if="stack.replica">Cached peer view. Make changes on the app's primary node.</p>
+    <form v-else-if="removal" aria-label="Confirm app removal" @submit.prevent="removeApp">
+      <strong>{{ removal === 'purge' ? `Permanently purge ${stack.name} and its ZFS data?` : `Terminate ${stack.name}?` }}</strong>
+      <p>{{ removal === 'purge' ? 'All project datasets and snapshots on the project hosts will be destroyed. This cannot be undone.' : 'Containers, networks, volumes and the published IP will be removed. Project datasets and configuration will be kept.' }}</p>
+      <div class="workload-actions">
+        <UiButton type="submit" variant="primary" :disabled="item.actionPending">{{ removal === 'purge' ? 'Purge app data' : 'Terminate app' }}</UiButton>
+        <UiButton variant="surface" :disabled="saving" @click="cancelRemoval">Cancel</UiButton>
+      </div>
+    </form>
     <UiTabs v-model="tab" :tabs="tabs" label="App detail">
       <p v-if="tabError" role="alert">{{ tabError }} <UiButton v-if="!['edit', 'upgrade'].includes(tab)" variant="plain" @click="loadTab">Retry</UiButton></p>
       <p v-if="message" role="status">{{ message }}</p>
@@ -256,12 +327,16 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
               <UiDropdown :label="`${container.name} state`" :heading="container.service ?? container.name" :summary="container.status" :items="[{ id: 'start', label: 'Start container', disabled: ['running', 'starting', 'paused'].includes(container.status) }, ...(['running', 'paused'].includes(container.status) ? [{ id: 'pause', label: container.status === 'paused' ? 'Resume container' : 'Pause container', disabled: true, title: 'Pause and resume are not supported by the appliance API yet' }] : []), { id: 'stop', label: 'Stop container', disabled: !['running', 'starting', 'paused'].includes(container.status) }]" @select="name => emit('command', [name, stack.id, container.id])">
                 <template #trigger="{ toggle, open, controls }"><UiPlateCard compact :label="containerLabels[container.status]" :busy="container.status === 'starting'" :tone="container.status === 'error' ? 'error' : 'default'" :active="container.status === 'running'" :disabled="item.actionPending" :aria-label="`${container.name} state actions`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
               </UiDropdown>
-              <UiButton variant="surface" @click="emit('command', ['exec', stack.id, container.id, '--'], false)">Run command…</UiButton>
+              <UiButton variant="surface" :disabled="container.status !== 'running'" :aria-expanded="consoleId === container.id" @click="consoleId = consoleId === container.id ? '' : container.id">Run command…</UiButton>
             </template>
             <UiPlateCard v-else compact :label="containerLabels[container.status]" :active="container.status === 'running'" disabled />
           </div>
+          <ContainerConsole v-if="!stack.replica && container.status === 'running' && consoleId === container.id" :api="api" :container="container" @close="consoleId = ''" />
         </section>
       </template>
+      <StackActivity v-else-if="tab === 'activity' && http" :api="http" :stack="stack" :nodes="nodes" @changed="emit('updated')" @unauthorized="emit('unauthorized')" />
+      <StackStorage v-else-if="tab === 'storage' && http" :key="stack.id" :api="http" :stack="stack" :nodes="nodes" @changed="emit('updated')" @unauthorized="emit('unauthorized')" />
+      <StackSnapshots v-else-if="tab === 'snapshots' && http" :api="http" :stack="stack" @changed="emit('updated')" @unauthorized="emit('unauthorized')" />
       <template v-else-if="tab === 'logs'">
         <div class="tab-controls"><UiSelect v-model="logContainer" :options="containerOptions" aria-label="Log source" /><UiButton variant="surface" :disabled="tabLoading" @click="loadTab">Refresh logs</UiButton></div>
         <pre v-if="logs.length" class="log-output">{{ logs.map(line => `${line.ts} ${line.stream}: ${line.msg}`).join('\n') }}</pre>
@@ -277,7 +352,12 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
       </template>
       <template v-else-if="tab === 'inspect'">
         <UiSelect v-model="inspectContainer" :options="[{ value: 'app', label: 'App' }, ...containerOptions.slice(1)]" aria-label="Inspect target" />
-        <pre v-if="inspectValue">{{ JSON.stringify(inspectValue, null, 2) }}</pre><p v-else-if="!tabError">Loading inspection…</p>
+        <dl v-if="inspectFields" class="inspection">
+          <template v-for="(value, label) in inspectFields" :key="label">
+            <template v-if="value != null && value !== ''"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
+          </template>
+        </dl>
+        <p v-else-if="!tabError">{{ tabLoading ? 'Loading inspection…' : 'Select an available container or the app.' }}</p>
       </template>
       <section v-else-if="tab === 'edit' && !stack.replica" class="compose-edit" aria-label="Compose configuration">
         <div class="compose-layout">
@@ -287,7 +367,8 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
         <p v-if="applyError" role="alert">{{ applyError }}</p>
         <p v-if="applyProgress" role="status">{{ applyProgress }}</p>
         <div class="workload-actions">
-          <UiButton variant="surface" :disabled="!canApply" @click="applyCompose">Save &amp; Apply</UiButton>
+          <UiButton variant="surface" :disabled="!canSave" @click="saveCompose(false)">Save Compose</UiButton>
+          <UiButton variant="surface" :disabled="!canApply" @click="saveCompose(true)">{{ savedWithoutApply && draft === compose ? 'Apply saved Compose' : 'Save & Apply' }}</UiButton>
           <UiButton v-if="composeConflict" variant="plain" :disabled="saving" @click="reloadSavedCompose">Reload saved Compose</UiButton>
         </div>
         <UiButton v-if="compose === undefined && !tabLoading" variant="plain" @click="loadTab">Retry loading Compose</UiButton>
@@ -325,6 +406,9 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
 .container-detail { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
 pre { max-height: 480px; overflow: auto; padding: 12px; background: var(--surface-canvas); font-size: var(--text-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 .metric-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.inspection { display: grid; grid-template-columns: minmax(7rem, 25%) minmax(0, 1fr); gap: var(--space-3); overflow-wrap: anywhere; }
+.inspection dt { font-size: var(--text-meta); }
+[aria-label="Confirm app removal"] { padding: var(--space-3); border: 1px solid var(--status-warning); margin-bottom: var(--space-3); }
 dd { margin: 0; }
 form, .compose-edit { display: grid; gap: 12px; }
 .compose-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 26%); align-items: start; gap: 12px; }

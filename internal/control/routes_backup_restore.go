@@ -23,7 +23,11 @@ import (
 )
 
 var backupSourceID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-var backupWorkloadDataset = regexp.MustCompile(`^floatlab/[a-z0-9]+(?:-[a-z0-9]+)*/[A-Za-z0-9_.-]+$`)
+
+const backupProjectPath = `floatlab/[a-z0-9]+(?:-[a-z0-9]+)*`
+
+var backupProjectRoot = regexp.MustCompile("^" + backupProjectPath + "$")
+var backupWorkloadDataset = regexp.MustCompile("^" + backupProjectPath + `/[A-Za-z0-9_.-]+$`)
 
 type backupRestoreRequest struct {
 	Name              string                         `json:"name"`

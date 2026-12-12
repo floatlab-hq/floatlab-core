@@ -7,7 +7,11 @@ Sign in with the backend administrator credentials. The browser saves the bearer
 token and expiry in session storage so a refresh keeps you signed in. Sign-out
 and expiry clear the saved session. Vite proxies /api to http://localhost:8080.
 Set VITE_API_PROXY_TARGET in ui/.env.local for another backend. Production hosting
-must proxy /api to the control plane.
+must proxy /api to the control plane, including same-origin WebSocket upgrades.
+Forward Origin and Sec-WebSocket-Protocol for interactive terminals. Keep
+Sec-WebSocket-Protocol out of logs because it carries the browser session token
+during the handshake. Optional startup arguments travel in the URL, so keep
+secrets out of them.
 
 ## Local development
 
@@ -51,18 +55,31 @@ The live command input opens in the navigation box, with suggestions and results
 directly below it. Escape or clicking outside closes it; prompts and Compose
 editing use their own dialogs.
 
-The live dashboard renders the same Lab Dashboard component as Storybook, with
-the Everfloat palette, a three-event preview, and host/app directories. Full event
-history and the node key open in the detail panel. Refresh and sign-out actions
-sit in the legend footer; backup management sits with workload details.
-App state and Tools open the workload panel for start/stop, logs, metrics,
-Compose, inspection, snapshots, image upgrades, and deletion. Containers expose
-start/stop, logs, inspection, and command execution. Cached peer entries expose
-read operations only. Restart, app links,
-network editing, column selection and filters are not exposed without a wired
-implementation.
+## Where to find management features
 
-**Add app** opens Monaco for pasting a `compose.yaml` file. The name field at the
+The [API coverage map](docs/api-coverage.md) lists every management operation
+and its Vue workflow.
+
+- **Add host** opens invitations, enrollment, and manual registration. Under
+  **Settings → Lab members**, preview retained data before removing a member,
+  release a fenced and reset host’s management address, or rotate identity.
+- **Select a host** to check health, app assignments, storage, logs and metrics.
+  The Settings tab edits the host record. Network manages live adapters, bonds,
+  DNS and trial changes. Updates manages appliance releases.
+- **Settings → Network settings** manages service pools, legacy IPv6 pools,
+  address reservations and logical networks.
+- **Settings → System settings** shows readiness and Raft health, automatic app
+  upgrade times, storage faults, failover status and operation lookup. Storage
+  also supports restoring a backup when the original app is gone.
+- **Events → Activity & logs** opens alerts, notifications, log search, audit
+  history, metrics and the event stream. Settings also links directly to alert
+  rules, notification destinations, the node key and sign-out.
+- **Select an app** to inspect containers, logs, metrics, Compose, runtime status,
+  history, snapshots and image upgrades. Choose **Run command…** for one-shot
+  execution or an interactive terminal. Use the app’s runtime, replication and
+  backup menus for lifecycle, recovery and protection actions.
+
+**Add app → Create app** opens Monaco for pasting a `compose.yaml` file. The name field at the
 top stays in sync with `name:`. Select and reorder the primary, secondaries, and
 backups in the node sidebar. New secondaries default to `h/24` and new backups
 to `h/24 d/60`. FloatLab validates the file before creation and starts the app
@@ -76,9 +93,6 @@ validation before updating the app. A stopped app stays stopped. If applying
 fails, FloatLab attempts to restore the previous configuration and running state
 and keeps the draft open for retry. The browser command console also uses Monaco
 for `create` and `edit`.
-
-**Host** prepares `lab invite` in the command palette. **Settings** offers alert
-rules, notification destinations, the node key, and sign-out.
 
 **Import archive** uploads a `.tar.gz`, `.tar.bz2`, or `.tar.zst` stack archive to
 the connected appliance. Choose a new app name and, when needed, a destination
@@ -112,7 +126,7 @@ OpenAPI contract. `pnpm --dir ui forms:sync` generates form metadata from the sa
 local specifications. Commit both outputs; CI rejects drift.
 
 Run `pnpm --dir ui test`, `pnpm --dir ui typecheck`, `pnpm --dir ui lint`
-and `pnpm --dir ui build`. Tests run once by default.
+`pnpm --dir ui storybook:build` and `pnpm --dir ui build`. Tests run once by default.
 
 ## Component gallery
 

@@ -1,8 +1,61 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import HostRegistration from './HostRegistration.vue'
+import HostNetworkSettings from './HostNetworkSettings.vue'
 import LiveHostDetail from './LiveHostDetail.vue'
-import { node } from '../../dashboard/live-fixtures'
+import { node, stack, fixtureApi } from '../../dashboard/live-fixtures'
 describe('Live host detail', () => {
+  it('checks health, shows current assignments and exposes settings per host', async () => {
+    const request = vi.fn().mockResolvedValueOnce({ status: 'reachable', latency_ms: 10, compatibility: {
+      status: 'compatible', host_version: '3.2', required: { min_host_version: '3', max_host_version: '4' },
+    } }).mockResolvedValueOnce([stack, { stack_id: 'two', stack_name: 'Other', role: 'secondary', state: 'Idle' }]).mockResolvedValue(node)
+    const wrapper = mount(LiveHostDetail, { props: { node, apps: [], api: { request }, networkApi: fixtureApi() } })
+    async function click(label: string) {
+      await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    await click('Check host health')
+    expect(request).toHaveBeenCalledWith('/nodes/node-1/health')
+    expect(wrapper.text()).toContain('reachable · 10 ms')
+    expect(wrapper.text()).toContain('3.2 · compatible')
+    await click('Apps')
+    await click('Check app assignments')
+    expect(request).toHaveBeenCalledWith('/nodes/node-1/stacks')
+    expect(wrapper.text()).toContain('primary · RunningPrimary')
+    expect(wrapper.text()).toContain('secondary · Idle')
+    await click(stack.name)
+    expect(wrapper.emitted('openApp')).toEqual([[stack.id]])
+    await click('Settings')
+    expect(wrapper.get('input').element.value).toBe(node.name)
+    await click('Network')
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Network')
+  })
+  it('propagates session errors and refreshes after deregistration', async () => {
+    const wrapper = mount(LiveHostDetail, { props: { node, apps: [], api: fixtureApi(), networkApi: fixtureApi() } })
+    await wrapper.findAll('[role=tab]').find(item => item.text() === 'Network')!.trigger('click')
+    const network = wrapper.getComponent(HostNetworkSettings)
+    network.vm.$emit('unauthorized')
+    network.vm.$emit('changed')
+    await wrapper.findAll('[role=tab]').find(item => item.text() === 'Settings')!.trigger('click')
+    const registration = wrapper.getComponent(HostRegistration)
+    registration.vm.$emit('unauthorized')
+    registration.vm.$emit('changed')
+    registration.vm.$emit('removed')
+    expect(wrapper.emitted('unauthorized')).toHaveLength(2)
+    expect(wrapper.emitted('changed')).toHaveLength(3)
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+  it('shows failed host checks and empty assignments', async () => {
+    const request = vi.fn().mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValue([])
+    const wrapper = mount(LiveHostDetail, { props: { node, apps: [], api: { request } } })
+    await wrapper.get('[role=tabpanel] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toBe('Disconnected')
+    await wrapper.findAll('[role=tab]')[1]!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Check app assignments')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('No apps assigned')
+  })
   it('renders actual node configuration and unavailable storage/logs', async () => {
     const wrapper = mount(LiveHostDetail, { props: { node, apps: [] } })
     expect(wrapper.text()).toContain('alpha.local')

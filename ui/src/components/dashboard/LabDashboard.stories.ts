@@ -15,7 +15,7 @@ import { designHosts as hosts, designApps as apps } from '../../dashboard/node-d
 const meta: Meta<typeof LabDashboard> = {
   title: '2. Pattern/Lab Dashboard', component: LabDashboard,
   args: { hosts, apps, events, labName: 'lab.cavs.seufert.co' },
-  argTypes: { onAction: { action: 'action' } },
+  argTypes: { live: { description: 'Show lab, system, network and activity actions in the settings menu.' }, onAction: { action: 'action' } },
   parameters: { layout: 'fullscreen' },
   render: (args) => ({
     components: { LabDashboard, HostDetail, WorkloadDetail, DetailPanel, LabEventLog, UiButton },

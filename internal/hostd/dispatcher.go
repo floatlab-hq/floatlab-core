@@ -1051,14 +1051,16 @@ func (d *Dispatcher) datasetList(ctx context.Context, raw json.RawMessage) (any,
 	result := ipc.DatasetListResult{Datasets: make([]ipc.DatasetInfoResult, 0, len(datasets))}
 	for _, ds := range datasets {
 		result.Datasets = append(result.Datasets, ipc.DatasetInfoResult{
-			Name:        ds.Name,
-			Used:        ds.Used,
-			Available:   ds.Available,
-			Quota:       ds.Quota,
-			Mountpoint:  ds.Mountpoint,
-			CreatedAt:   ds.CreatedAt,
-			RecordSize:  ds.RecordSize,
-			Compression: ds.Compression,
+			Name:            ds.Name,
+			Used:            ds.Used,
+			UsedByDataset:   ds.UsedByDataset,
+			UsedBySnapshots: ds.UsedBySnapshots,
+			Available:       ds.Available,
+			Quota:           ds.Quota,
+			Mountpoint:      ds.Mountpoint,
+			CreatedAt:       ds.CreatedAt,
+			RecordSize:      ds.RecordSize,
+			Compression:     ds.Compression,
 		})
 	}
 	return result, nil

@@ -15,7 +15,41 @@ import (
 
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/ipc"
+	"github.com/floatlab/floatlab-core/pkg/store"
 )
+
+type datasetListStore struct{ store.ZFSStore }
+
+func (datasetListStore) DatasetList(context.Context, string) ([]store.DatasetInfo, error) {
+	data, snapshots := int64(4096), int64(0)
+	return []store.DatasetInfo{
+		{Name: "tank", Used: 8192, UsedByDataset: &data, UsedBySnapshots: &snapshots},
+		{Name: "tank/unavailable"},
+	}, nil
+}
+
+func TestDatasetListAccountingIPC(t *testing.T) {
+	d := &Dispatcher{zfs: datasetListStore{}}
+	result, err := d.datasetList(t.Context(), json.RawMessage(`{"parent":"tank"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Datasets []map[string]json.RawMessage `json:"datasets"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Datasets) != 2 || string(payload.Datasets[0]["used_by_dataset"]) != "4096" ||
+		string(payload.Datasets[0]["used_by_snapshots"]) != "0" ||
+		payload.Datasets[1]["used_by_dataset"] != nil || payload.Datasets[1]["used_by_snapshots"] != nil {
+		t.Fatalf("unexpected dataset accounting in IPC response: %s", raw)
+	}
+}
 
 func TestComposeArgs(t *testing.T) {
 	args, path, err := composeArgs("stack-123", "floatlab/stacks/demo", "up", "-d")

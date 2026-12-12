@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { interactiveFixtureApi, node, stack } from '../../dashboard/live-fixtures'
 import AppPlateActions from './AppPlateActions.vue'
 import WorkloadDetail from './WorkloadDetail.vue'
+import { storageApi, storageNodes } from './stack-fixtures'
 vi.mock('../ComposeEditor.vue', () => ({ default: {
   props: ['modelValue', 'disabled'], emits: ['update:modelValue', 'validity'],
   template: '<textarea :value="modelValue" :disabled="disabled" @input="$emit(\'update:modelValue\', $event.target.value); $emit(\'validity\', true)" />',
@@ -20,7 +21,7 @@ describe('Workload detail', () => {
     await flushPromises()
     expect(wrapper.findAll('.workload-plates .plate-card')).toHaveLength(3)
     const select = async (label: string) => { await wrapper.findAll('[role="tab"]').find(tab => tab.text() === label)!.trigger('click'); await flushPromises() }
-    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['Containers', 'Logs', 'Metrics', 'Compose', 'Inspect', 'Edit Compose', 'Upgrade images'])
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['Containers', 'Logs', 'Metrics', 'Compose', 'Inspect', 'Activity', 'Storage', 'Snapshots', 'Edit Compose', 'Upgrade images'])
     await select('Logs')
     expect(wrapper.get('[role="tabpanel"]').text()).toContain('Demo web service ready')
     await select('Metrics')
@@ -33,7 +34,9 @@ describe('Workload detail', () => {
     expect(wrapper.get('pre').text()).toBe(stack.compose_file)
     await select('Inspect')
     expect(getStack).toHaveBeenCalledWith(stack.id)
-    expect(wrapper.get('pre').text()).toContain(stack.id)
+    expect(wrapper.get('dl').text()).toContain(stack.id)
+    expect(wrapper.get('dl').text()).toContain(node.name)
+    expect(wrapper.find('pre').exists()).toBe(false)
     await select('Edit Compose')
     expect(wrapper.get('[aria-label="Node placement"]').text()).toContain(node.name)
     expect(wrapper.get('[aria-label="Node placement"]').find('input').exists()).toBe(false)
@@ -66,10 +69,13 @@ describe('Workload detail', () => {
     expect(wrapper.get('[role="tab"][aria-selected="true"]').text()).toBe('Logs')
     await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Containers')!.trigger('click')
     await wrapper.get('.container-detail').findAll('button').find(button => button.text() === 'Inspect')!.trigger('click'); await flushPromises()
-    expect(wrapper.get('pre').text()).toContain('container-1')
+    expect(wrapper.get('dl').text()).toContain('container-1')
     await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Containers')!.trigger('click')
     await wrapper.get('.container-detail').findAll('button').find(button => button.text() === 'Run command…')!.trigger('click')
-    expect(wrapper.emitted('command')).toEqual([[['exec', stack.id, 'container-1', '--'], false]])
+    expect(wrapper.emitted('command')).toBeUndefined()
+    expect(wrapper.find('[aria-label="Run a container command"]').exists()).toBe(true)
+    await wrapper.findAll('button').find(button => button.text() === 'Close console')!.trigger('click')
+    expect(wrapper.find('[aria-label="Run a container command"]').exists()).toBe(false)
   })
   it('preserves unsaved Compose across tabs and dashboard refreshes and surfaces validation errors', async () => {
     const api = interactiveFixtureApi([stack]), apply = vi.spyOn(api, 'applyCompose')
@@ -239,7 +245,7 @@ describe('Workload detail', () => {
     await flushPromises()
     await wrapper.setProps({ initialTab: 'inspect' }); await flushPromises()
     finish('old compose'); await flushPromises()
-    expect(wrapper.get('pre').text()).not.toContain('old compose')
+    expect(wrapper.get('dl').text()).not.toContain('old compose')
     await wrapper.setProps({ initialTab: 'compose' }); await flushPromises()
     wrapper.unmount(); finish('closed compose'); await flushPromises()
   })
@@ -286,4 +292,69 @@ describe('Workload detail', () => {
     wrapper.unmount()
   })
 
+})
+
+it.each(['delete', 'purge'])('gates %s behind native confirmation', async action => {
+  const api = interactiveFixtureApi([stack])
+  const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: action } })
+  await flushPromises()
+  const form = '[aria-label="Confirm app removal"]'
+  expect(wrapper.get(form).text()).toContain(stack.name)
+  await wrapper.get(form).findAll('button')[1]!.trigger('click')
+  expect(wrapper.emitted('remove')).toBeUndefined()
+  wrapper.getComponent(AppPlateActions).vm.$emit('action', action)
+  await flushPromises()
+  await wrapper.get(form).trigger('submit'); await flushPromises()
+  expect(wrapper.emitted('remove')).toEqual([[stack, action === 'purge']])
+})
+
+it('loads storage on tab selection and forwards session expiry', async () => {
+  const request = vi.fn(storageApi.request)
+  const api = { ...interactiveFixtureApi([stack]), ...storageApi, request }
+  const wrapper = mount(WorkloadDetail, { props: { stack, api, nodes: storageNodes } })
+  await flushPromises()
+  expect(request).not.toHaveBeenCalled()
+  await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Storage')!.trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role="tabpanel"]').text()).toContain('152 GiB')
+  request.mockRejectedValueOnce(new ApiError('Expired', 401))
+  await wrapper.get('[aria-label="App storage"] header button').trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('unauthorized')).toHaveLength(1)
+})
+
+it('renders inspection data and opens app snapshots and activity from native controls', async () => {
+  const api = { ...interactiveFixtureApi([stack]), request: vi.fn().mockResolvedValue([]) }
+  const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: 'inspect' } })
+  await flushPromises()
+  expect(wrapper.text()).toContain('Primary host')
+  await wrapper.get('[aria-label="Inspect target"]').setValue('')
+  expect(wrapper.text()).toContain('Select an available')
+  wrapper.getComponent(AppPlateActions).vm.$emit('action', 'snapshots')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Create app snapshot')
+  await wrapper.setProps({ initialTab: 'activity' }); await flushPromises()
+  expect(wrapper.text()).toContain('Runtime status')
+  await wrapper.setProps({ stack: { ...stack, replica: true }, initialTab: 'purge' })
+  expect(wrapper.find('[aria-label="Confirm app removal"]').exists()).toBe(false)
+})
+
+it('saves canonical Compose without redeploying and can then apply the saved file', async () => {
+  const api = interactiveFixtureApi([stack])
+  const apply = vi.spyOn(api, 'applyCompose')
+  const draft = 'services: {web: {image: nginx}}'
+  const canonical = draft + '\n'
+  const update = vi.spyOn(api, 'updateCompose').mockResolvedValueOnce({ ...stack, compose_file: canonical })
+  const wrapper = mount(WorkloadDetail, { props: { stack, api, initialTab: 'edit' } })
+  await flushPromises()
+  await wrapper.get('textarea').setValue(draft)
+  const save = wrapper.findAll('button').find(control => control.text() === 'Save Compose')!
+  await save.trigger('click'); await flushPromises()
+  expect(update).toHaveBeenCalledWith(stack.id, draft, expect.any(String), stack.compose_file)
+  expect(save.attributes('disabled')).toBeDefined()
+  expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe(canonical)
+  expect(wrapper.text()).toContain('Running containers are unchanged')
+  expect(apply).not.toHaveBeenCalled()
+  await wrapper.findAll('button').find(control => control.text() === 'Apply saved Compose')!.trigger('click'); await flushPromises()
+  expect(apply).toHaveBeenCalledWith(stack.id, canonical, expect.any(String), canonical)
 })

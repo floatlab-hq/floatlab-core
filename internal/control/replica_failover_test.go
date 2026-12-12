@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -186,5 +187,15 @@ func TestReplicaFailoverRequiresConfirmationAndACompletePoint(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestStandaloneFailoverPreview(t *testing.T) {
+	server := &Server{}
+	response := httptest.NewRecorder()
+	server.handleFailoverPreview(response, httptest.NewRequest(http.MethodGet, "/failover/app/preview", nil))
+	var result struct{ Code string }
+	if response.Code != http.StatusConflict || json.Unmarshal(response.Body.Bytes(), &result) != nil || result.Code != "standalone_failover" {
+		t.Fatalf("preview response = %d %s", response.Code, response.Body)
 	}
 }

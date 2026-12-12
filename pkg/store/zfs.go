@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -33,14 +34,16 @@ type DatasetParams struct {
 }
 
 type DatasetInfo struct {
-	CreatedAt   string
-	Name        string
-	Used        int64
-	Available   int64
-	Quota       int64
-	Mountpoint  string
-	RecordSize  string
-	Compression string
+	CreatedAt       string
+	Name            string
+	Used            int64
+	UsedByDataset   *int64
+	UsedBySnapshots *int64
+	Available       int64
+	Quota           int64
+	Mountpoint      string
+	RecordSize      string
+	Compression     string
 }
 
 type SnapshotInfo struct {
@@ -151,7 +154,7 @@ func (s *zfsStore) DatasetDestroy(ctx context.Context, dataset string, recursive
 }
 
 func (s *zfsStore) DatasetList(ctx context.Context, parent string) ([]DatasetInfo, error) {
-	out, err := run(ctx, "zfs", "list", "-H", "-p", "-o", "name,used,avail,quota,mountpoint,creation,recordsize,compression", "-r", parent)
+	out, err := run(ctx, "zfs", "list", "-H", "-p", "-t", "filesystem,volume", "-o", "name,used,avail,quota,mountpoint,creation,recordsize,compression,usedbydataset,usedbysnapshots", "-r", parent)
 	if err != nil {
 		return nil, err
 	}
@@ -160,22 +163,37 @@ func (s *zfsStore) DatasetList(ctx context.Context, parent string) ([]DatasetInf
 		if line == "" {
 			continue
 		}
-		parts := strings.Fields(line)
+		// zfs list -H separates columns with tabs. Mountpoints can contain spaces.
+		parts := strings.Split(line, "\t")
 		if len(parts) < 8 {
 			continue
 		}
 		result = append(result, DatasetInfo{
-			Name:        parts[0],
-			Used:        parseInt64(parts[1]),
-			Available:   parseInt64(parts[2]),
-			Quota:       parseInt64(parts[3]),
-			Mountpoint:  parts[4],
-			CreatedAt:   time.Unix(parseInt64(parts[5]), 0).UTC().Format(time.RFC3339),
-			RecordSize:  parts[6],
-			Compression: parts[7],
+			Name:            parts[0],
+			Used:            parseInt64(parts[1]),
+			Available:       parseInt64(parts[2]),
+			Quota:           parseInt64(parts[3]),
+			Mountpoint:      parts[4],
+			CreatedAt:       time.Unix(parseInt64(parts[5]), 0).UTC().Format(time.RFC3339),
+			RecordSize:      parts[6],
+			Compression:     parts[7],
+			UsedByDataset:   datasetBytes(parts, 8),
+			UsedBySnapshots: datasetBytes(parts, 9),
 		})
 	}
 	return result, nil
+}
+
+// Unavailable accounting must remain distinguishable from a measured zero.
+func datasetBytes(parts []string, column int) *int64 {
+	if column >= len(parts) {
+		return nil
+	}
+	value, err := strconv.ParseInt(parts[column], 10, 64)
+	if err != nil || value < 0 {
+		return nil
+	}
+	return &value
 }
 
 func (s *zfsStore) SnapshotCreate(ctx context.Context, dataset, name string) error {

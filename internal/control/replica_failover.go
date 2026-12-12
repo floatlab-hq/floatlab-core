@@ -91,7 +91,11 @@ func (s *Server) routeFailoverDestination(next http.Handler) http.Handler {
 }
 
 func (s *Server) handleFailoverPreview(w http.ResponseWriter, r *http.Request) {
-	if s.peerWorkloads == nil || s.cfg.LabDB == nil {
+	if s.peerWorkloads == nil {
+		writeErrorCode(w, 409, "standalone_failover", "replica failover requires an active lab")
+		return
+	}
+	if s.cfg.LabDB == nil {
 		writeError(w, 409, "replica failover requires an active lab")
 		return
 	}

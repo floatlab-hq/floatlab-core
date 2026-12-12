@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts'],
   },
   server: { proxy: {
-    '/api': loadEnv(mode, '.', '').VITE_API_PROXY_TARGET || 'http://localhost:8080',
+    '/api': { target: loadEnv(mode, '.', '').VITE_API_PROXY_TARGET || 'http://localhost:8080', ws: true },
     '/swagger': loadEnv(mode, '.', '').VITE_API_PROXY_TARGET || 'http://localhost:8080',
   } },
 }))

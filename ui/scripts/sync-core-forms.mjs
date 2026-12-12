@@ -14,9 +14,10 @@ for (const [file, names] of [['nodes.yaml', ['NodeCreate', 'NodeUpdate']], ['con
     const schema = schemas[name]
     forms[name] = { name, fields: Object.entries(schema.properties).filter(([, property]) => !property.deprecated).map(([key, original]) => {
       const property = original.$ref ? { ...schemas[original.$ref.split('/').at(-1)], ...original } : original
-      const type = key === 'compose_file' ? 'multiline' : property.enum ? 'enum' : ['array', 'object'].includes(property.type) ? 'json' : property.type === 'boolean' ? 'boolean' : 'string'
+      const type = key === 'compose_file' ? 'multiline' : property.enum ? 'enum' : key === 'addresses' || key === 'annotations' ? key : property.type === 'boolean' ? 'boolean' : 'string'
       return { key, label: key.replaceAll('_', ' '), type, required: schema.required?.includes(key) ?? false,
         ...(property.description && { description: property.description.trim() }),
+        ...(key === 'addresses' && { options: schemas.AddressType.enum.map(value => ({ value, label: value })) }),
         ...(property.enum && { options: property.enum.map(value => ({ value, label: value })) }),
         ...(property.default !== undefined && { default: property.default }) }
     }) }

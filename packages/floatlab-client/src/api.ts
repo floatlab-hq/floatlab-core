@@ -6,7 +6,7 @@ import type { HttpApi, HttpRequest } from "./types";
 import type { StackArchiveApi, StackImportAccepted } from './archives';
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string, readonly details?: unknown) { super(message); }
 }
 
 export type ApiClientOptions = { baseUrl: string; token?: string; fetch?: typeof fetch; signal?: AbortSignal };
@@ -35,6 +35,10 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
       const raw = await response.text();
       let body: { message?: string; error?: string; code?: string } = {};
       try { body = JSON.parse(raw) ?? {}; } catch { /* Plain-text errors are preserved below. */ }
+      // A failed readiness probe returns the same structured checks as a successful one.
+      if (path === "/health/ready" && response.status === 503 && typeof body === "object" && "checks" in body) {
+        throw new ApiError("Appliance is not ready", response.status, body.code, body);
+      }
       throw new ApiError(body.message ?? body.error ?? (raw || `${response.status} ${response.statusText}`), response.status, body.code);
     }
     if (response.status === 204) return undefined as T;
@@ -55,7 +59,9 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
       return undefined as T;
     }
     if (["application/octet-stream", "application/x-tar", "application/gzip", "application/x-bzip2", "application/zstd"].includes(contentType)) return new Uint8Array(await response.arrayBuffer()) as T;
-    const body = await response.text(); if (!body) return undefined as T;
+    const body = await response.text();
+    if (headers.get("accept") === "application/yaml" && !contentType.includes("json")) return body as T;
+    if (!body) return undefined as T;
     if (negotiated && contentType && contentType !== "application/json" && !contentType.endsWith("+json")) return body as T;
     try { return JSON.parse(body) as T; } catch { throw new ApiError("Invalid JSON response from FloatLab", response.status); }
   };
@@ -93,13 +99,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
     updateAlertRule: (id, changes, key) => mutation(`/alert-rules/${encodeURIComponent(id)}`, "PUT", key, changes),
     resetAlertRule: (id, key) => mutation(`/alert-rules/${encodeURIComponent(id)}/reset`, "POST", key),
     listBackups: values => send(`/storage/backups${query(values)}`),
-    getBackupConfig: async stack => {
-      let response: Response;
-      try { response = await (options.fetch ?? fetch)(`${baseUrl}/storage/backups/config${query({stack_id: stack})}`, {headers: {accept: "application/yaml", ...(options.token ? {authorization: `Bearer ${options.token}`} : {})}, signal: options.signal}); }
-      catch (error) { throw new ApiError(error instanceof Error ? error.message : "Network request failed", 0); }
-      if (!response.ok) throw new ApiError(await response.text() || `${response.status} ${response.statusText}`, response.status);
-      return response.text();
-    },
+    getBackupConfig: stack => send<string>(`/storage/backups/config${query({stack_id: stack})}`, { headers: { accept: "application/yaml" } }, true),
     restoreBackup: (request, key) => mutation("/storage/backups/restore", "POST", key, request),
     listBackupTargets: stack => send(`/storage/replication/${encodeURIComponent(stack)}/targets`),
  putBackupTarget: (stack, target, key) => mutation(`/storage/replication/${encodeURIComponent(stack)}/targets`, "PUT", key, target),
@@ -136,13 +136,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
     updateNetworkPool: (id, pool, key) => mutation<NetworkPool>(`/settings/network-pools/${encodeURIComponent(id)}`, "PUT", key, pool),
     deleteNetworkPool: (id, key) => mutation<void>(`/settings/network-pools/${encodeURIComponent(id)}`, "DELETE", key),
     listStacks: () => send<Stack[]>("/stacks"), getStack: (id) => send<Stack>(`/stacks/${encodeURIComponent(id)}`),
-    getStackConfig: async (id) => {
-      let response: Response;
-      try { response = await (options.fetch ?? fetch)(`${baseUrl}/stacks/${encodeURIComponent(id)}/config`, { headers: { accept: "application/yaml", ...(options.token ? { authorization: `Bearer ${options.token}` } : {}) }, signal: options.signal }); }
-      catch (error) { throw new ApiError(error instanceof Error ? error.message : "Network request failed", 0); }
-      if (!response.ok) throw new ApiError(await response.text() || `${response.status} ${response.statusText}`, response.status);
-      return response.text();
-    },
+    getStackConfig: id => send<string>(`/stacks/${encodeURIComponent(id)}/config`, { headers: { accept: "application/yaml" } }, true),
     getStackStats: (id, range) => send<StackMetricSeries[]>(`/stats/stacks/${encodeURIComponent(id)}${query({ range })}`),
     execContainer: (stack, container, command, key) => mutation<ExecResult>(`/stacks/${encodeURIComponent(stack)}/containers/${encodeURIComponent(container)}/exec`, "POST", key, { command }),
     listNodes: () => send<Node[]>("/nodes"), listContainers: (id) => send<Container[]>(`/stacks/${encodeURIComponent(id)}/containers`),

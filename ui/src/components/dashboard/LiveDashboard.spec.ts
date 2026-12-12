@@ -17,6 +17,46 @@ vi.mock('../ComposeEditor.vue', () => ({ default: {
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Live dashboard', () => {
+  it('returns keyboard focus to the original dashboard opener across panel transitions', async () => {
+    const base = interactiveFixtureApi()
+    const api = { ...base, request: async (path: string) => path === '/nodes/node-1/stacks' ? [stack] : base.request(path) }
+    const wrapper = mount(LiveDashboard, { props: { api }, attachTo: document.body })
+    await flushPromises()
+    async function click(selector: string) {
+      const control = wrapper.get(selector)
+      ;(control.element as HTMLElement).focus()
+      await control.trigger('click')
+      await flushPromises()
+      return control.element
+    }
+    const events = await click('.dashboard-events')
+    await click('[aria-label="Recent lab events"] .button.surface:not([aria-label])')
+    await wrapper.get('[aria-label="Activity & logs"]').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(document.activeElement).toBe(events)
+    const host = await click('[aria-label="Inspect lab-alpha"]')
+    await wrapper.findAll('[role=tab]').find(item => item.text() === 'Apps')!.trigger('click')
+    await wrapper.findAll('button').find(item => item.text() === 'Check app assignments')!.trigger('click')
+    await flushPromises()
+    await click('[role=tabpanel] dt button')
+    await wrapper.get('.detail-panel').trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(document.activeElement).toBe(host)
+  })
+  it('opens management workflows from the live menu without opening the console', async () => {
+    const wrapper = mount(LiveDashboard, { props: { api: interactiveFixtureApi() } })
+    await flushPromises()
+    for (const [item, tab] of [['Lab members', 'Members'], ['Network settings', 'IPv4 pools'], ['System settings', 'Health'], ['Activity & logs', 'Alerts'], ['Alert rules', 'Alert rules']]) {
+      await wrapper.get('[aria-label="Settings"]').trigger('click')
+      await wrapper.findAll('.dashboard-settings-dropdown button').find(button => button.text() === item)!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe(tab)
+      expect(wrapper.find('#palette-input').exists()).toBe(false)
+    }
+    await wrapper.get('.dashboard-events').trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'Activity & logs')!.trigger('click')
+    expect(wrapper.get('[role=tab][aria-selected=true]').text()).toBe('Alerts')
+  })
   it('opens archive import, idle stack export, and notification destination settings', async () => {
     const api = {...interactiveFixtureApi([{...stack,state:'Idle' as const}]),exportStackArchive:vi.fn().mockResolvedValue(new Response('data')),importStackArchive:vi.fn().mockResolvedValue({operation_id:'import',stack_id:'new',status:'pending'})}
     const wrapper = mount(LiveDashboard,{props:{api},global:{stubs:{Teleport:true}}})
@@ -67,7 +107,8 @@ describe('Live dashboard', () => {
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
     await setup.findAll('button')[1]!.trigger('click')
     await flushPromises()
-    expect((wrapper.get('#palette-input').element as HTMLInputElement).value).toContain('invite')
+    expect(wrapper.get('[aria-label="Add host"]').text()).toContain('Create invitation')
+    expect(wrapper.find('#palette-input').exists()).toBe(false)
     api.listAlerts.mockResolvedValue([])
     wrapper.getComponent(CommandConsole).vm.$emit('completed')
     await flushPromises()
@@ -266,7 +307,20 @@ describe('Live dashboard', () => {
     await wrapper.get('[aria-label="Close detail panel"]').trigger('click')
     expect(wrapper.findComponent(WorkloadDetail).exists()).toBe(false)
   })
-  it.each(['start', 'stop', 'restartStack', 'restoreStack'])('runs %s inline without confirmation or opening the palette', async action => {
+  it('explains the direct restore limitation before submitting a compatibility request', async () => {
+    const request = vi.fn().mockResolvedValue({})
+    const wrapper = mount(LiveDashboard, { props: { api: { ...interactiveFixtureApi([{ ...stack, state: 'RunningBackup', secondary_node: 'backup' }]), request } } })
+    await flushPromises()
+    wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-restoreStack', stack.id)
+    await flushPromises()
+    const panel = wrapper.get('[aria-label="Restore primary"]')
+    expect(panel.text()).toContain('require a coordinated takeover')
+    expect(request).not.toHaveBeenCalledWith('/stacks/stack-1/restore', expect.anything())
+    await panel.get('details button').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/stacks/stack-1/restore', expect.objectContaining({ method: 'POST' }))
+  })
+  it.each(['start', 'stop', 'restartStack'])('runs %s inline without confirmation or opening the palette', async action => {
     const startStack = vi.fn().mockResolvedValue({}), stopStack = vi.fn().mockResolvedValue({}), request = vi.fn().mockResolvedValue({})
     const wrapper = mount(LiveDashboard, { props: { api: { ...interactiveFixtureApi(), startStack, stopStack, request } }, global: { stubs: { Teleport: true } } })
     await flushPromises()
@@ -321,6 +375,47 @@ describe('Live dashboard', () => {
     }, expect.any(String))
     expect(api.getOperation).toHaveBeenCalledWith('recover')
     expect(panel.text()).toContain('recovered on lab-beta')
+  })
+  it('offers the standalone standby switch only after the controller explicitly reports no active lab', async () => {
+    const request = vi.fn().mockResolvedValue({ operation_id: 'legacy' })
+    const api = {
+      ...interactiveFixtureApi([{ ...stack, secondary_node: failoverTarget.id }]), request,
+      previewFailover: vi.fn().mockRejectedValue(new ApiError('Standalone controller', 409, 'standalone_failover')),
+      getOperation: vi.fn().mockResolvedValue({ state: 'running' }),
+    }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-triggerFailover', stack.id)
+    await flushPromises()
+    const panel = wrapper.get('[aria-label="Fail over plex"]')
+    expect(panel.text()).toContain('cannot verify a recovery point')
+    await panel.get('form').trigger('submit')
+    expect(api.getOperation).not.toHaveBeenCalled()
+    await panel.get('[role="switch"]').trigger('click')
+    await panel.get('form').trigger('submit')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/stacks/stack-1/failover', expect.objectContaining({ method: 'POST', body: '{"action":"trigger"}' }))
+    expect(api.getOperation).toHaveBeenCalledWith('legacy')
+  })
+  it.each([{ secondary_node: 'different' }, { replica: true }])('blocks a stale standalone failover after a change to %o', async change => {
+    const original = { ...stack, secondary_node: failoverTarget.id }
+    const request = vi.fn().mockResolvedValue({})
+    const listStacks = vi.fn().mockResolvedValueOnce([original]).mockResolvedValue([{ ...original, ...change }])
+    const api = {
+      ...interactiveFixtureApi(), request, listStacks,
+      previewFailover: vi.fn().mockRejectedValue(new ApiError('Standalone controller', 409, 'standalone_failover')),
+    }
+    const wrapper = mount(LiveDashboard, { props: { api } })
+    await flushPromises()
+    wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-triggerFailover', stack.id)
+    await flushPromises()
+    const panel = wrapper.get('[aria-label="Fail over plex"]')
+    await panel.get('[role=switch]').trigger('click')
+    wrapper.getComponent(CommandConsole).vm.$emit('completed')
+    await flushPromises()
+    expect(panel.get('[type=submit]').attributes('disabled')).toBeDefined()
+    await panel.get('form').trigger('submit')
+    expect(request).not.toHaveBeenCalledWith('/stacks/stack-1/failover', expect.anything())
   })
   it('lets the operator reload a replica preview that could not be verified', async () => {
     const api = {
@@ -526,6 +621,9 @@ x-fl-stack:
     const wrapper = mount(LiveDashboard, { props: { api } })
     await flushPromises()
     await wrapper.get('[aria-label="Inspect lab-alpha"]').trigger('click')
+    await flushPromises()
+    expect(api.getUpdateStatus).not.toHaveBeenCalled()
+    await wrapper.findAll('[role="tab"]').find(tab => tab.text() === 'Updates')!.trigger('click')
     await flushPromises()
     expect(wrapper.find('[aria-label="Appliance updates"]').exists()).toBe(true)
     expect(api.getUpdateStatus).toHaveBeenCalledWith('node-1', 'management')
@@ -755,4 +853,68 @@ it('prefills a dropped app migration for review without submitting it', async ()
   await flushPromises()
   expect((wrapper.get('#move-destination').element as HTMLSelectElement).value).toBe(failoverTarget.id)
   expect(api.moveStack).not.toHaveBeenCalled()
+})
+
+it.each(['delete', 'purge'])('keeps tracking queued %s operations after closing the app', async action => {
+  vi.useFakeTimers()
+  const api = {
+    ...interactiveFixtureApi([stack]),
+    deleteStack: vi.fn().mockResolvedValue({ operation_id: 'remove-1', status: 'pending' }),
+    getOperation: vi.fn().mockResolvedValueOnce({ state: 'running', checkpoint: 'stopping' })
+      .mockRejectedValueOnce(new Error('Busy'))
+      .mockResolvedValueOnce(action === 'purge' ? { state: 'failed', error: 'Snapshot in use' } : { state: 'succeeded' }),
+  }
+  const list = vi.spyOn(api, 'listStacks')
+  const wrapper = mount(LiveDashboard, { props: { api } })
+  await flushPromises()
+  wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-' + action, stack.id)
+  await flushPromises()
+  await wrapper.get('[aria-label="Confirm app removal"]').trigger('submit')
+  await flushPromises()
+  expect(api.deleteStack).toHaveBeenCalledWith(stack.id, action === 'purge', expect.any(String))
+  expect(api.getOperation).toHaveBeenCalledWith('remove-1')
+  expect(wrapper.text()).toContain('Operation remove-1')
+  expect(wrapper.findComponent(WorkloadDetail).exists()).toBe(false)
+  expect(wrapper.text()).toContain('stopping')
+  expect(wrapper.getComponent(LabDashboard).props('apps')[0]!.actionPending).toBe(true)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(wrapper.text()).toContain('Busy')
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(wrapper.text()).toContain(action === 'purge' ? 'Snapshot in use' : 'Termination of plex completed')
+  expect(wrapper.getComponent(LabDashboard).props('apps')[0]!.actionPending).toBe(false)
+  expect(list).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(api.getOperation).toHaveBeenCalledTimes(3)
+  await wrapper.findAll('button').find(button => button.text() === 'Dismiss')!.trigger('click')
+  expect(wrapper.text()).not.toContain('Operation remove-1')
+})
+
+it('reports rejected removal and avoids claiming completion without an operation ID', async () => {
+  const api = { ...interactiveFixtureApi([stack]), deleteStack: vi.fn().mockRejectedValueOnce(new Error('In use')).mockResolvedValue(undefined) }
+  const wrapper = mount(LiveDashboard, { props: { api } })
+  await flushPromises()
+  for (const text of ['In use', 'Termination of plex requested']) {
+    wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-delete', stack.id)
+    await flushPromises()
+    await wrapper.get('[aria-label="Confirm app removal"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain(text)
+  }
+})
+
+it.each(['delete', 'purge'])('allows repeating a dashboard %s request after cancelling', async action => {
+  const api = interactiveFixtureApi([stack])
+  const remove = vi.spyOn(api, 'deleteStack')
+  const wrapper = mount(LiveDashboard, { props: { api } })
+  await flushPromises()
+  const form = '[aria-label="Confirm app removal"]'
+  for (let i = 0; i < 2; i++) {
+    wrapper.getComponent(LabDashboard).vm.$emit('action', 'app-' + action, stack.id)
+    await flushPromises()
+    expect(wrapper.find(form).exists()).toBe(true)
+    await wrapper.get(form).findAll('button')[1]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find(form).exists()).toBe(false)
+  }
+  expect(remove).not.toHaveBeenCalled()
 })

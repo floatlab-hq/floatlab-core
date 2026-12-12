@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
@@ -12,6 +13,25 @@ import (
 	"github.com/floatlab/floatlab-core/pkg/ipc"
 	"github.com/floatlab/floatlab-core/pkg/run"
 )
+
+const terminalProtocol = "floatlab.terminal.v1"
+
+// Browser WebSockets cannot set Authorization. Accept a second protocol token
+// on this upgrade only and remove it before JWT validation and negotiation.
+func terminalCredentials(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			protocol, credential, ok := strings.Cut(r.Header.Get("Sec-WebSocket-Protocol"), ",")
+			if ok && strings.TrimSpace(protocol) == terminalProtocol {
+				r.Header.Set("Sec-WebSocket-Protocol", terminalProtocol)
+				if token, bearer := strings.CutPrefix(strings.TrimSpace(credential), "bearer."); bearer && r.Header.Get("Authorization") == "" {
+					r.Header.Set("Authorization", "Bearer "+token)
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) handleStackTerminal(w http.ResponseWriter, r *http.Request) {
 	stackID, containerID := chi.URLParam(r, "id"), chi.URLParam(r, "containerId")
@@ -31,7 +51,7 @@ func (s *Server) handleStackTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unsubscribe()
 
-	conn, err := websocket.Accept(w, r, nil)
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol}})
 	if err != nil {
 		return
 	}

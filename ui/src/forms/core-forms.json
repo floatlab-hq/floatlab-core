@@ -17,8 +17,22 @@
       {
         "key": "addresses",
         "label": "addresses",
-        "type": "json",
-        "required": false
+        "type": "addresses",
+        "required": false,
+        "options": [
+          {
+            "value": "LAN-6",
+            "label": "LAN-6"
+          },
+          {
+            "value": "WAN-6",
+            "label": "WAN-6"
+          },
+          {
+            "value": "Overlay-6",
+            "label": "Overlay-6"
+          }
+        ]
       },
       {
         "key": "role",
@@ -63,8 +77,22 @@
       {
         "key": "addresses",
         "label": "addresses",
-        "type": "json",
-        "required": false
+        "type": "addresses",
+        "required": false,
+        "options": [
+          {
+            "value": "LAN-6",
+            "label": "LAN-6"
+          },
+          {
+            "value": "WAN-6",
+            "label": "WAN-6"
+          },
+          {
+            "value": "Overlay-6",
+            "label": "Overlay-6"
+          }
+        ]
       },
       {
         "key": "role",
@@ -177,7 +205,7 @@
       {
         "key": "annotations",
         "label": "annotations",
-        "type": "json",
+        "type": "annotations",
         "required": false
       },
       {

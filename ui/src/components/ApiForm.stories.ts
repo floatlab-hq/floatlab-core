@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { coreForms } from '../forms'
 const meta: Meta<typeof ApiForm> = {
  title: '2. Pattern/API Form', component: ApiForm, argTypes: { onSubmit: { action: 'submit' } }, parameters: { layout: 'fullscreen' },
- render: (args) => ({ components: { ApiForm }, setup() { return { args, values: ref({}), schema: coreForms.NodeCreate } }, template: '<ApiForm v-bind="args" v-model="values" :schema="schema" /><pre>{{ values }}</pre>' }),
+ render: (args) => ({ components: { ApiForm }, setup() { return { args, values: ref({ addresses: [{ type: 'LAN-6', address: '2001:db8::1/64', interface: 'eth0' }] }), schema: coreForms.NodeCreate } }, template: '<ApiForm v-bind="args" v-model="values" :schema="schema" />' }),
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}

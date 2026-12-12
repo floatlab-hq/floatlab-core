@@ -50,6 +50,12 @@ export const NodeDetailOpen: StoryObj<typeof meta> = {
     }
   },
 }
+export const AddHost: StoryObj<typeof meta> = {
+  args: { api: { ...interactiveFixtureApi(), createLabInvitation: async () => ({ lab_id: 'lab', bootstrap_url: 'https://lab.example', expires_at: '2026-12-15T10:00:00Z', token: 'demo', fingerprint: 'demo' }) } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add host' }))
+  },
+}
 export const AddApp: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([]) },
   play: async ({ canvasElement }) => {
@@ -137,6 +143,7 @@ export const FailoverPreview: StoryObj<typeof meta> = {
 export const NodeKey: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi() },
   play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Settings' }))
     await userEvent.click(await within(canvasElement).findByRole('button', { name: /Node key/ }))
   },
 }
@@ -161,4 +168,18 @@ export const ActiveProtection: StoryObj<typeof meta> = {
     listBackupTargets: async () => [{ stack_id: stack.id, dataset: 'floatlab/plex/data', node_id: 'node-3', source_node_id: node.id, enabled: true, cleanup_pending: false, schedule: 'h/24', local_policy: 'h/24' }],
     listReplication: async () => [{ id: 'standby-sync', dest_node_id: 'node-2', state: 'running', created_at: new Date().toISOString() }, { id: 'backup-sync', dest_node_id: 'node-3', dataset: 'floatlab/plex/data', state: 'running', created_at: new Date().toISOString() }],
   } },
+}
+
+export const QueuedRemoval: StoryObj<typeof meta> = {
+  args: { api: {
+    ...interactiveFixtureApi([stack]),
+    deleteStack: async () => ({ operation_id: 'demo-removal' }),
+    getOperation: async () => ({ operation_id: 'demo-removal', state: 'running', checkpoint: 'stopping', action: 'delete', actor: 'operator', created_at: stack.created_at, updated_at: stack.updated_at }),
+  } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'plex runtime: Running' }))
+    await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('menuitem', { name: 'Terminate app…' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Terminate app' }))
+  },
 }

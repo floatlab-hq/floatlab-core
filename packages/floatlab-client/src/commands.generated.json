@@ -9790,6 +9790,54 @@
                 ]
               },
               {
+                "name": "getStackStorageUsage",
+                "description": "Measure app data and snapshot usage on the primary and recorded backup destinations",
+                "options": [
+                  {
+                    "name": "--path-stack-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "stack_id",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/storage/datasets/{stack_id}/usage",
+                        "parameters": [
+                          {
+                            "name": "stack_id",
+                            "in": "path",
+                            "option": "--path-stack-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          }
+                        ],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "getStackStorageUsage",
+                          "inputs": {
+                            "path/stack_id": "option:--path-stack-id"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
                 "name": "listBackupSnapshots",
                 "description": "List received snapshots without contacting the original source",
                 "options": [

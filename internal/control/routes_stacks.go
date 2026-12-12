@@ -77,6 +77,8 @@ type containerResponse struct {
 }
 
 func registerStackRoutes(r chi.Router, s *Server) {
+	r.With(terminalCredentials, s.requireAdminJWT, s.routeWorkloadOwner, s.idempotency).
+		Get("/stacks/{id}/containers/{containerId}/terminal", s.handleStackTerminal)
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAdminJWT)
 		r.Use(s.routeWorkloadOwner)
@@ -112,7 +114,6 @@ func registerStackRoutes(r chi.Router, s *Server) {
 		r.Delete("/stacks/{id}/snapshots/{snapshotId}", s.handleDeleteStackSnapshot)
 		r.Get("/stacks/{id}/alerts", s.handleStackAlerts)
 		r.Get("/stacks/{id}/events", s.handleStackEvents)
-		r.Get("/stacks/{id}/containers/{containerId}/terminal", s.handleStackTerminal)
 		r.Post("/stacks/{id}/containers/{containerId}/exec", s.handleContainerExec)
 		r.Get("/operations/{operationId}", s.handleGetOperation)
 		r.Post("/internal/alerts/transition", s.handleAlertTransition)

@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
-import type { Node, LogLine, NodeStats, components } from '@floatlab/client'
+import type { Node, LogLine, NodeStats, components, HttpApi, HostNetworkApi, Stack, UpdateApi } from '@floatlab/client'
 import { latest, percentage } from '../../dashboard/live'
 import { formatStorage } from '../../dashboard/format-storage'
 import type { DirectoryApp, PoolSummary, StorageDataset } from '../../dashboard/types'
 import DetailPanel from '../DetailPanel.vue'
 import UiTabs from '../UiTabs.vue'
+import HostRegistration from './HostRegistration.vue'
+import HostNetworkSettings from './HostNetworkSettings.vue'
+import ApplianceUpdates from './ApplianceUpdates.vue'
+import UiButton from '../UiButton.vue'
+import { useManagementRequest } from './management'
 import AppDirectory from './AppDirectory.vue'
 import UiNodePlate from './UiNodePlate.vue'
 const props = defineProps<{
   node: Node
+  api?: HttpApi
+  networkApi?: HostNetworkApi
+  updateApi?: UpdateApi
   apps: DirectoryApp[]
   loadDatasets?: (node: Node) => Promise<StorageDataset[] | undefined>
   loadPool?: (node: Node) => Promise<PoolSummary | undefined>
@@ -17,9 +25,31 @@ const props = defineProps<{
   logs?: LogLine[]
   loading?: boolean
 }>()
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; changed: []; unauthorized: []; openApp: [id: string] }>()
+const health = ref<components['schemas']['NodeHealth']>()
+const assignments = ref<{ id: string; name: string; state: string; role: string }[]>()
+const { busy, error, run } = useManagementRequest(() => emit('unauthorized'))
+function checkHost(kind: 'health' | 'stacks') {
+  return run(async () => {
+    const data = await props.api!.request('/nodes/' + encodeURIComponent(props.node.id) + '/' + kind)
+    if (kind === 'health') {
+      health.value = data as components['schemas']['NodeHealth']
+    } else {
+      // Older controllers return assignment summaries instead of full stack views.
+      const stacks = data as (Stack | { stack_id: string; stack_name: string; role: string; state: string })[]
+      assignments.value = stacks.map(stack => 'stack_id' in stack
+        ? { id: stack.stack_id, name: stack.stack_name, role: stack.role, state: stack.state }
+        : { ...stack, role: stack.primary_node === props.node.id ? 'primary' : 'secondary' })
+    }
+  })
+}
 const tab = ref('overview')
-const tabs = ['overview', 'apps', 'storage', 'logs', 'metrics'].map(id => ({ id, label: id[0]!.toUpperCase() + id.slice(1) }))
+const tabs = computed(() => [
+  'overview', 'apps', 'storage', 'logs', 'metrics',
+  ...(props.api ? ['settings'] : []),
+  ...(props.networkApi ? ['network'] : []),
+  ...(props.updateApi ? ['updates'] : []),
+].map(id => ({ id, label: id[0]!.toUpperCase() + id.slice(1) })))
 const pool = ref<PoolSummary>()
 const poolLoading = ref(false)
 watch(tab, async active => {
@@ -88,12 +118,37 @@ function metricTrend(points: MetricPoint[]) {
     <template #identity><UiNodePlate :name="node.name" /></template>
     <UiTabs v-model="tab" :tabs="tabs" label="Host detail">
       <template #default="{ active }">
-        <dl v-if="active === 'overview'">
-          <dt>Status</dt><dd>{{ node.status }}</dd><dt>Hostname</dt><dd>{{ node.hostname }}</dd>
-          <dt>Role</dt><dd>{{ node.role }}</dd><dt>Addresses</dt><dd>{{ node.addresses.map(address => address.address).join(', ') || '—' }}</dd>
-          <dt>OS</dt><dd>{{ node.os_version || '—' }}</dd><dt>Kernel</dt><dd>{{ node.kernel_version || '—' }}</dd>
-        </dl>
-        <AppDirectory v-else-if="active === 'apps'" :apps="apps" readonly />
+        <template v-if="active === 'overview'">
+          <dl>
+            <dt>Node ID</dt><dd>{{ node.id }}</dd>
+            <dt>Status</dt><dd>{{ node.status }}</dd><dt>Hostname</dt><dd>{{ node.hostname }}</dd>
+            <dt>Role</dt><dd>{{ node.role }}</dd><dt>Addresses</dt><dd>{{ node.addresses.map(address => address.address).join(', ') || '—' }}</dd>
+            <dt>OS</dt><dd>{{ node.os_version || '—' }}</dd><dt>Kernel</dt><dd>{{ node.kernel_version || '—' }}</dd>
+          </dl>
+          <UiButton v-if="api" variant="surface" :disabled="busy" @click="checkHost('health')">Check host health</UiButton>
+          <dl v-if="health">
+            <dt>Connection</dt><dd>{{ health.status }} · {{ health.latency_ms }} ms</dd>
+            <template v-if="health.compatibility">
+              <dt>Host version</dt><dd>{{ health.compatibility.host_version || 'Unknown' }} · {{ health.compatibility.status }}</dd>
+              <dt>Required</dt><dd>{{ health.compatibility.required.min_host_version }} to below {{ health.compatibility.required.max_host_version }}</dd>
+              <template v-if="health.compatibility.error"><dt>Issue</dt><dd>{{ health.compatibility.error }}</dd></template>
+            </template>
+          </dl>
+        </template>
+        <template v-else-if="active === 'apps'">
+          <AppDirectory :apps="apps" readonly />
+          <UiButton v-if="api" variant="surface" :disabled="busy" @click="checkHost('stacks')">Check app assignments</UiButton>
+          <p v-if="assignments && !assignments.length">No apps assigned</p>
+          <dl v-if="assignments?.length">
+            <template v-for="item in assignments" :key="item.id">
+              <dt><UiButton variant="plain" @click="emit('openApp', item.id)">{{ item.name }}</UiButton></dt>
+              <dd>{{ item.role }} · {{ item.state }}</dd>
+            </template>
+          </dl>
+        </template>
+        <HostRegistration v-else-if="active === 'settings' && api" :api="api" :node="node" @changed="emit('changed')" @removed="emit('close'); emit('changed')" @unauthorized="emit('unauthorized')" />
+        <HostNetworkSettings v-else-if="active === 'network' && networkApi" :key="node.id" :api="networkApi" :node="node" @changed="emit('changed')" @unauthorized="emit('unauthorized')" />
+        <ApplianceUpdates v-else-if="active === 'updates' && updateApi" :api="updateApi" :node-id="node.id" />
         <template v-else-if="active === 'storage'">
           <h2>{{ pool?.name || node.zfs_pool || 'ZFS pool' }}</h2>
           <dl v-if="pool">
@@ -145,6 +200,7 @@ function metricTrend(points: MetricPoint[]) {
         </template>
       </template>
     </UiTabs>
+    <p v-if="error" role="alert">{{ error }}</p>
   </DetailPanel>
 </template>
 <style scoped>

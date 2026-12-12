@@ -1,6 +1,50 @@
 package store
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestDatasetListAccounting(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+[ "$*" = "list -H -p -t filesystem,volume -o name,used,avail,quota,mountpoint,creation,recordsize,compression,usedbydataset,usedbysnapshots -r tank" ] || exit 1
+printf 'tank\t700\t300\tnone\t/tank/Movie  library\t1700000000\t131072\tlz4\t500\t0\n'
+printf 'tank/media\t99\t300\t500\t/tank/media\t1700000000\t131072\tlz4\t-\t90\n'
+printf 'tank/missing\t50\t300\tnone\tnone\t1700000000\t131072\toff\n'
+printf 'tank/invalid\t100\t300\tnone\tnone\t1700000000\t131072\toff\t25B\t-2\n'
+printf 'tank/partial\t0\t300\tnone\tnone\t1700000000\t131072\toff\t0\n'
+`
+	if err := os.WriteFile(filepath.Join(dir, "zfs"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	datasets, err := New().DatasetList(t.Context(), "tank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(datasets) != 5 {
+		t.Fatalf("expected 5 datasets, got %v", datasets)
+	}
+	root := datasets[0]
+	if root.Used != 700 || root.Mountpoint != "/tank/Movie  library" || root.CreatedAt != "2023-11-14T22:13:20Z" ||
+		root.RecordSize != "131072" || root.Compression != "lz4" {
+		t.Fatalf("incorrect dataset metadata: %+v", root)
+	}
+	for i, want := range [][2]int64{{500, 0}, {-1, 90}, {-1, -1}, {-1, -1}, {0, -1}} {
+		ds := datasets[i]
+		for j, got := range []*int64{ds.UsedByDataset, ds.UsedBySnapshots} {
+			if want[j] == -1 {
+				if got != nil {
+					t.Errorf("%s counter %d = %d, want unavailable", ds.Name, j, *got)
+				}
+			} else if got == nil || *got != want[j] {
+				t.Errorf("%s counter %d missing or incorrect, want %d", ds.Name, j, want[j])
+			}
+		}
+	}
+}
 
 func TestPoolScrubStatus(t *testing.T) {
 	for _, test := range []struct {

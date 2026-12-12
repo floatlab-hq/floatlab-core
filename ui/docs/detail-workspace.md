@@ -21,6 +21,25 @@ Column sizing transitions alongside it. Reduced-motion preferences remove these
 transitions. The frame's two overlapping host-form examples and duplicate Storage
 tabs are normalized to one form and one Storage tab.
 
+## App storage
+
+Open an app and select **Storage** to compare the primary and recorded backup
+locations. Each row counts the app dataset and its descendants once. **Current
+data** uses ZFS `usedbydataset`. **Snapshots** uses `usedbysnapshots`, including
+space shared by multiple snapshots. The sum excludes reservations. Each snapshot
+in the expanded inventory shows only its unique space.
+
+Removed schedules can leave retained backups. These count towards the total
+when the destination reports usage. Missing measurements produce a subtotal.
+Use **Refresh usage** to retry. Each host needs the updated controller and host
+daemon to report the breakdown.
+
+Expand the primary to create, restore or delete snapshots. Expand a backup to
+choose a managed recovery point and restore it as a new app. Review the writable
+mounts, destination and new name before starting it. Backup retention controls
+which recovery points are removed. The **Snapshots** tab remains a shortcut to
+the primary inventory.
+
 ## Shared controls and tokens
 
 - Input: existing `UiInput` gains a `field` variant, 36px tall with raised surface.
@@ -32,8 +51,8 @@ tabs are normalized to one form and one Storage tab.
 - Tabs: 40px tall; accent background and canvas text when active; arrow keys,
   Home/End, roving tab focus, disabled states and linked tab panel.
 - Form rows: 60px minimum height, 16px gap, labels and controls stack on narrow
-  screens. JSON editors are used for nested API objects/arrays; Compose is a
-  multiline text editor.
+  screens. Host addresses use typed rows and alert annotations use name and
+  value inputs. Compose has a dedicated editor.
 - Detail sections use a shared 15px / 21px subheading token. Panel and primary
   headings use 20px / 28px. All use IBM Plex Mono 500 and the shared 2px radius.
 - `--surface-recessed` maps directly to Omarchy `dark_background`: Everforest
@@ -41,10 +60,10 @@ tabs are normalized to one form and one Storage tab.
 
 ## Core API mapping
 
-Source: `floatlab-core/api/openapi/{nodes,config,stacks}.yaml`, inspected at commit
-`f2549ac37351e9731a17e17916de96869c796432` (working-tree schemas are the source).
+See the [live management API map](api-coverage.md) for endpoint coverage.
+The forms below also support the local workspace previews.
 
-`pnpm forms:sync` generates checked-in `src/forms/core-forms.json`. The default
+`pnpm --dir ui forms:sync` generates checked-in `src/forms/core-forms.json`. The default
 source is the local `api/openapi` directory in the core repository; pass an
 absolute OpenAPI directory to the script for another checkout. No API connection
 is needed to run Storybook. Regenerate after changing the core contract.
@@ -61,21 +80,13 @@ enum options and defaults derive from the schema. Deprecated properties are
 excluded: new apps use `name` and `compose_file`, with placement defined through
 Compose x-fl-* extensions. No placement fields are invented in this UI.
 
-`ApiForm` emits only declared, populated fields, parsing structured editors as
-JSON. Native form validation checks required inputs. This is a small renderer for
-the selected contracts, not a complete OpenAPI validation engine. Full nested
-validation, server errors, resource-option fetching and real submission are
-future integration work. The sync step takes contract changes into the local
-stories; it does not discover a running server's API dynamically.
+`ApiForm` emits only declared fields. Explicitly empty address lists clear
+existing addresses. Annotation names must be unique. Native form validation
+checks required inputs. The live alert rule editor also handles built-in rules,
+resource selectors and rule-specific validation.
 
-Automatic updates, per-host resource-alert switches and alert-category selection
-from the mockup are not NodeUpdate fields. Switches are demonstrated in a separate
-"Design preview" form; multiple categories appear in the Select primitive story.
-These values never enter a node update payload. Host pause/restart/shut-down
-buttons are design actions only: the inspected node API does not declare those
-operations. Logs remain a clearly labelled disconnected local preview.
-
-All save/create controls emit local events; no backend changes are made. The
-existing fixtures remain illustrative, including their original addresses and
-statuses. Connecting live data should map actual core status enums and IPv6 node
-addresses explicitly.
+The fixture workspace keeps design-only actions separate from the live dashboard.
+Host preferences in the preview never enter a node update payload. The live host
+panel reads logs from the selected node, and the app upgrade window belongs to
+System settings. Host pause, restart and shutdown remain design examples because
+the management API does not provide these operations.

@@ -1,0 +1,13 @@
+.activity-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); font-size: var(--text-control); overflow-wrap: anywhere; }
+.activity-view :is(h3, p, ul, dl, dd) { margin: 0; }
+.activity-view h3 { font-size: var(--text-subheading); }
+.activity-view ul { padding: 0; list-style: none; }
+.activity-view li { border-bottom: 1px solid var(--line); padding-block: var(--space-3); display: grid; gap: var(--space-2); }
+.activity-view :is(small, time, dt) { color: var(--text-secondary); font-size: var(--text-meta); }
+.activity-view dl { display: grid; grid-template-columns: minmax(7rem, 25%) minmax(0, 1fr); gap: var(--space-2); }
+.activity-view [role="alert"] { color: var(--status-error); }
+.activity-view :is(form, label) { display: grid; gap: var(--space-2); min-width: 0; }
+.activity-view .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--space-3); }
+.activity-view .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.activity-view .actions > strong { margin-right: auto; }
+.activity-view :is(.ui-input, .ui-textarea) { min-width: 0; width: 100%; }

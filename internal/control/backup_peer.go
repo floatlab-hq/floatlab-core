@@ -38,6 +38,14 @@ func (s *Server) ServeBackupPeer(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(raw)
+	case r.Method == http.MethodGet && r.URL.Path == "/internal/backups/usage":
+		q := r.URL.Query()
+		source, root := q.Get("source_node_id"), q.Get("root")
+		if !validBackupRoot(source, root) {
+			writeError(w, 400, "invalid backup source or app root")
+			return
+		}
+		writeJSON(w, 200, s.measureBackup(r.Context(), s.cfg.LocalNodeID, source, root))
 	case r.Method == http.MethodGet && r.URL.Path == "/internal/backups/snapshots":
 		q := r.URL.Query()
 		snaps, err := s.backupSnapshots(r.Context(), s.cfg.LocalNodeID, q.Get("source_node_id"), q.Get("dataset"))

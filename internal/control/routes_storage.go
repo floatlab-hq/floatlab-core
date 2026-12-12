@@ -33,6 +33,7 @@ func registerStorageRoutes(r chi.Router, s *Server) {
 		r.Post("/storage/backups/restore", s.handleRestoreBackup)
 		r.Post("/storage/datasets/{stack_id}/snapshots/{name}/restore", s.handleRollbackDataset)
 		r.Get("/storage/datasets/{stack_id}", s.handleGetStackDataset)
+		r.Get("/storage/datasets/{stack_id}/usage", s.handleStackStorageUsage)
 		r.Get("/storage/datasets/{stack_id}/snapshots", s.handleListSnapshots)
 		r.Post("/storage/datasets/{stack_id}/snapshots", s.handleCreateSnapshot)
 		r.Delete("/storage/datasets/{stack_id}/snapshots/{name}", s.handleDeleteSnapshot)

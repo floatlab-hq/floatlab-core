@@ -1,3 +1,4 @@
+import { snapshotApi, activityApi, storageApi, storageNodes } from './stack-fixtures'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import WorkloadDetail from './WorkloadDetail.vue'
 import { interactiveFixtureApi, node, stack } from '../../dashboard/live-fixtures'
@@ -5,7 +6,7 @@ const meta: Meta<typeof WorkloadDetail> = {
   title: '2. Pattern/Workload Detail', component: WorkloadDetail,
   args: { stack, nodes: [node], api: interactiveFixtureApi([stack]) },
   parameters: { docs: { description: { component: 'App detail tabs contain live logs, metrics, Compose, inspection, validated Compose editing and image upgrade forms. Container logs and inspection open in these tabs. Cached peer views omit mutation tabs.' } } },
-  argTypes: { onAction: { action: 'action' }, onCommand: { action: 'command' }, onClose: { action: 'close' } },
+  argTypes: { onRemove: { action: 'remove' }, onAction: { action: 'action' }, onCommand: { action: 'command' }, onClose: { action: 'close' } },
 }
 export default meta
 export const Running: StoryObj<typeof meta> = {}
@@ -21,3 +22,9 @@ export const Compose: StoryObj<typeof meta> = { args: { initialTab: 'compose' } 
 export const Inspect: StoryObj<typeof meta> = { args: { initialTab: 'inspect' } }
 export const EditCompose: StoryObj<typeof meta> = { args: { initialTab: 'edit', api: interactiveFixtureApi([{ ...stack, compose_file: 'name: plex\nservices:\n  web:\n    image: nginx:alpine\n    ports: ["8080:80"]\nx-fl-stack:\n  nodes:\n    lab-alpha: {type: primary}\n' }]) } }
 export const UpgradeImages: StoryObj<typeof meta> = { args: { initialTab: 'upgrade', api: interactiveFixtureApi([{ ...stack, compose_file: 'services:\n  web:\n    image: nginx:1.29.0\n  database:\n    image: postgres:18.1\n    x-fl-auto-upgrade: disabled\n' }]) } }
+
+export const Activity: StoryObj<typeof meta> = { args: { initialTab: 'activity', api: { ...interactiveFixtureApi([stack]), ...activityApi } } }
+export const Snapshots: StoryObj<typeof meta> = { args: { initialTab: 'snapshots', api: { ...interactiveFixtureApi([stack]), ...snapshotApi } } }
+export const Storage: StoryObj<typeof meta> = { args: { initialTab: 'storage', nodes: storageNodes, api: { ...interactiveFixtureApi([stack]), ...storageApi } } }
+export const Terminate: StoryObj<typeof meta> = { args: { initialTab: 'delete' } }
+export const Purge: StoryObj<typeof meta> = { args: { initialTab: 'purge', stack: { ...stack, state: 'Terminated' } } }

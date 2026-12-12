@@ -37,7 +37,7 @@ describe('Dashboard navigation', () => {
   it('opens account actions, dismisses outside and on Escape, and restores trigger focus', async () => {
     const wrapper = mount(DashboardNavigation, { attachTo: document.body })
     const trigger = wrapper.get('.dashboard-settings')
-    for (const [index, event] of [[1, 'nodeKey'], [2, 'logout']] as const) {
+    for (const [index, event] of [[2, 'nodeKey'], [3, 'logout']] as const) {
       await trigger.trigger('click')
       await wrapper.findAll('.dashboard-settings-dropdown button')[index]!.trigger('click')
       expect(wrapper.emitted(event)).toHaveLength(1)
@@ -59,6 +59,15 @@ describe('Dashboard navigation', () => {
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.dashboard-settings-dropdown').exists()).toBe(false)
     wrapper.unmount()
+  })
+  it('opens live management panels and dismisses the menu', async () => {
+    const wrapper = mount(DashboardNavigation, { props: { live: true } })
+    for (const [index, action] of ['members', 'network', 'system', 'activity'].entries()) {
+      await wrapper.get('.dashboard-settings').trigger('click')
+      await wrapper.findAll('.dashboard-settings-dropdown button')[index]!.trigger('click')
+      expect(wrapper.emitted('manage')?.at(-1)).toEqual([action])
+      expect(wrapper.find('.dashboard-settings-dropdown').exists()).toBe(false)
+    }
   })
   it('opens notification destination settings through an explicit settings action', async () => {
     const wrapper = mount(DashboardNavigation)

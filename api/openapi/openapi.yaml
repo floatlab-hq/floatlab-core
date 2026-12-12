@@ -282,6 +282,8 @@ paths:
     $ref: './store.yaml#/paths/~1storage~1datasets'
   /storage/datasets/{stack_id}:
     $ref: './store.yaml#/paths/~1storage~1datasets~1{stack_id}'
+  /storage/datasets/{stack_id}/usage:
+    $ref: './store.yaml#/paths/~1storage~1datasets~1{stack_id}~1usage'
   /storage/datasets/{stack_id}/snapshots:
     $ref: './store.yaml#/paths/~1storage~1datasets~1{stack_id}~1snapshots'
   /storage/datasets/{stack_id}/snapshots/{name}:

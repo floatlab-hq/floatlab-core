@@ -39,7 +39,7 @@ const commands = [
 <template>
   <div id="dashboard" class="lab-dashboard" :class="{ embedded }">
     <div class="dashboard-heading-area">
-      <DashboardNavigation v-if="!embedded" :error-count="errorCount" :warning-count="warningCount" :events-open="eventsOpen" @events="emit('action', 'events')" @command="live ? emit('action', 'command') : commandOpen = true" @settings="emit('action', 'settings')" @notifications="emit('action', 'notifications')" @node-key="emit('action', 'node-key')" @logout="emit('action', 'logout')"><template v-if="$slots.command" #command><slot name="command" /></template></DashboardNavigation>
+      <DashboardNavigation v-if="!embedded" :live="live" :error-count="errorCount" :warning-count="warningCount" :events-open="eventsOpen" @manage="emit('action', $event)" @events="emit('action', 'events')" @command="live ? emit('action', 'command') : commandOpen = true" @settings="emit('action', 'settings')" @notifications="emit('action', 'notifications')" @node-key="emit('action', 'node-key')" @logout="emit('action', 'logout')"><template v-if="$slots.command" #command><slot name="command" /></template></DashboardNavigation>
       <UiButton variant="primary" class="add-app" aria-label="Add app" @click="emit('action', live ? 'choose-app' : 'add-app')"><UiAssetIcon src="/assets/dashboard/figma/direction/plus-app.svg" :size="14" /> App</UiButton>
       <slot name="messages" />
     </div>

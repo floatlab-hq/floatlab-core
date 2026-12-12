@@ -1942,6 +1942,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/datasets/{stack_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measure app data and snapshot usage on the primary and recorded backup destinations */
+        get: operations["getStackStorageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/datasets/{stack_id}/snapshots": {
         parameters: {
             query?: never;
@@ -3380,6 +3397,29 @@ export interface components {
             mountpoint?: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        StackStorageLocation: {
+            /** @enum {string} */
+            role: "primary" | "backup";
+            node_id: string;
+            /** @description Original owner of the backup namespace. */
+            source_node_id: string;
+            /** @description Source mount paths present at this location, or configured mounts if measurement failed. */
+            datasets: string[];
+            /** @description All backup schedules for this location have been removed. */
+            retained?: boolean;
+            /**
+             * Format: int64
+             * @description ZFS usedbydataset summed across this app's dataset tree, excluding reservations.
+             */
+            current_bytes?: number;
+            /**
+             * Format: int64
+             * @description ZFS usedbysnapshots across the same tree, including space shared between snapshots.
+             */
+            snapshot_bytes?: number;
+            /** @description Reason accounting is unavailable. Both byte counts are omitted on failure. */
+            error?: string;
         };
         Snapshot: {
             /**
@@ -7856,6 +7896,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getStackStorageUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                stack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Primary first, followed by one row per backup destination and source namespace. Unavailable locations carry a per-row error. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackStorageLocation"][];
+                };
+            };
+            /** @description Unknown stack. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Backup target inventory unavailable. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

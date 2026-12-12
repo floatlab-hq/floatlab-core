@@ -46,8 +46,9 @@ describe('Lab dashboard workspace', () => {
   it('forwards navigation, workload and event actions without changing their contracts', async () => {
     const wrapper = mount(LabDashboard, { props: { ...fixture, live: true } })
     const navigation = wrapper.getComponent(DashboardNavigation)
+    navigation.vm.$emit('manage', 'network')
     for (const event of ['command', 'events', 'settings', 'notifications', 'nodeKey', 'logout']) navigation.vm.$emit(event)
     wrapper.getComponent(NodeAppDirectory).vm.$emit('action', 'app-stop', 'postgres')
-    expect(wrapper.emitted('action')).toEqual([['command'], ['events'], ['settings'], ['notifications'], ['node-key'], ['logout'], ['app-stop', 'postgres']])
+    expect(wrapper.emitted('action')).toEqual([['network'], ['command'], ['events'], ['settings'], ['notifications'], ['node-key'], ['logout'], ['app-stop', 'postgres']])
   })
 })

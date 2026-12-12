@@ -15,6 +15,29 @@ info:
 
 components:
   schemas:
+    StackStorageLocation:
+      type: object
+      required: [role, node_id, source_node_id, datasets]
+      properties:
+        role: {type: string, enum: [primary, backup]}
+        node_id: {type: string}
+        source_node_id: {type: string, description: Original owner of the backup namespace.}
+        datasets:
+          type: array
+          description: Source mount paths present at this location, or configured mounts if measurement failed.
+          items: {type: string}
+        retained: {type: boolean, description: All backup schedules for this location have been removed.}
+        current_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: ZFS usedbydataset summed across this app's dataset tree, excluding reservations.
+        snapshot_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: ZFS usedbysnapshots across the same tree, including space shared between snapshots.
+        error: {type: string, description: Reason accounting is unavailable. Both byte counts are omitted on failure.}
     BackupSnapshot:
       type: object
       required: [name, dataset, used, created_at]
@@ -514,6 +537,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+
+  /storage/datasets/{stack_id}/usage:
+    get:
+      summary: Measure app data and snapshot usage on the primary and recorded backup destinations
+      operationId: getStackStorageUsage
+      tags: [storage]
+      parameters:
+        - name: stack_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Primary first, followed by one row per backup destination and source namespace. Unavailable locations carry a per-row error.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/StackStorageLocation'}
+        '404':
+          description: Unknown stack.
+        '500':
+          description: Backup target inventory unavailable.
 
   /storage/datasets/{stack_id}/snapshots:
     parameters:

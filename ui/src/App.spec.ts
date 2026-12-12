@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@floatlab/client'
 import App from './App.vue'
 import LoginForm from './components/LoginForm.vue'
-import { fixtureApi } from './dashboard/live-fixtures'
+import { fixtureApi as dashboardFixture } from './dashboard/live-fixtures'
 vi.mock('./api/client', () => ({ browserApi: vi.fn() }))
 import { browserApi } from './api/client'
+const fixtureApi = () => ({ ...dashboardFixture(), openTerminal: vi.fn() })
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); sessionStorage.clear() })
 describe('App authentication', () => {

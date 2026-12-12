@@ -2,11 +2,16 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { userEvent, within } from 'storybook/test'
 import LiveHostDetail from './LiveHostDetail.vue'
 import { node } from '../../dashboard/live-fixtures'
-const args = { node, apps: [] }
+const args = { node, apps: [], api: { request: async (path: string) => path.endsWith('/health') ? { status: 'reachable', latency_ms: 4 } : path.endsWith('/stacks') ? [] : node } }
 const meta: Meta<typeof LiveHostDetail> = { title: '2. Pattern/Live Host Detail', component: LiveHostDetail, args, render: args => ({ components: { LiveHostDetail }, setup: () => ({ args }), template: '<LiveHostDetail v-bind="args" />' }) }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
 
+export const Settings: StoryObj<typeof meta> = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('tab', { name: 'Settings' }))
+  },
+}
 export const Storage: StoryObj<typeof meta> = {
   args: {
     loadPool: async () => ({ name: node.zfs_pool, state: 'ONLINE', size_bytes: 32 * 2 ** 30, alloc_bytes: 2 * 2 ** 30, free_bytes: 30 * 2 ** 30 }),
