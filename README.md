@@ -27,6 +27,10 @@ Direct API commands accept `--body` for inline JSON or text and `--body-file` fo
 
 The web interface exposes the same commands through the command palette: press <kbd>Alt</kbd>+<kbd>/</kbd>.
 
+## Standalone ZFS backups
+
+[flzfs](cmd/flzfs/README.md) manages local snapshots and replicates dataset trees in either direction over SSH. Build it with `go build -o flzfs ./cmd/flzfs`. No FloatLab cluster is required.
+
 ## Import and export stacks
 
 See the [stack and container lifecycle](pkg/run/README.md) for state transitions and the behavior of Stop, Terminate, Re-provision, and Purge.

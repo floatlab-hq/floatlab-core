@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+printf 'ssh|%s\n' "$*" >>/run/flzfs-test/commands.log
+if [[ $(cat /run/flzfs-test/fault 2>/dev/null) == disconnect && $* == *"zfs 'send'"* ]]; then
+  /usr/bin/ssh "$@" | head -c 1048576
+  exit 255
+fi
+exec /usr/bin/ssh "$@"

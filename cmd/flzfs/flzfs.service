@@ -1,0 +1,15 @@
+[Unit]
+Description=FloatLab ZFS snapshot and replication scheduler
+After=zfs.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/flzfs service --config /etc/flzfs.toml
+Restart=on-failure
+RestartSec=30s
+KillMode=mixed
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

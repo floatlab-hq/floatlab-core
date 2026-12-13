@@ -46,19 +46,6 @@ type DatasetInfo struct {
 	Compression     string
 }
 
-type SnapshotInfo struct {
-	Purpose         string   `json:"purpose,omitempty"`
-	OperationID     string   `json:"operation_id,omitempty"`
-	HoldTargets     []string `json:"hold_targets,omitempty"`
-	TransferTargets []string `json:"transfer_targets,omitempty"`
-	Holds           []string `json:"holds,omitempty"`
-	CreateTXG       int64
-	Name            string
-	Dataset         string
-	Used            int64
-	CreatedAt       string
-}
-
 type SendParams struct {
 	Generation   int64
 	SourceNodeID string

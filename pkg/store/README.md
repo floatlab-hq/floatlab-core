@@ -2,6 +2,8 @@
 
 ZFS management via `os/exec` — no CGo, no libzfs dependency (DEV-003).
 
+[pkg/zfsbackup](../zfsbackup/README.md) supplies the shared policy, timestamp, retention and resumable transfer engine. This package provides the cluster-specific adapters and restricted receiver.
+
 ## Dataset Layout
 
 ```

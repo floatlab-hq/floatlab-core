@@ -1,0 +1,21 @@
+# Copy to /etc/flzfs.toml and adapt the paths and SSH aliases.
+[data]
+dataset = "tank/data"
+snapshot = "h/48 d/45 mo/48"
+
+[photos]
+dataset = "tank/photos"
+source = "host.example.com:data/photos"
+freq = "1h"
+snapshot = "h/48 d/45 mo/48"
+
+[documents]
+dataset = "tank/documents"
+dest = "backup.example.com:backups/documents"
+freq = "15m"
+snapshot = "15m/96 h/168 d/90"
+
+[archive]
+dataset = "tank/archive"
+dest = "backup.example.com:backups/archive"
+freq = "1d"

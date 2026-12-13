@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -o pipefail
+state=/run/flzfs-test
+origin=local
+[[ -n ${SSH_CONNECTION:-} ]] && origin=remote
+printf 'zfs|%s|%s\n' "$origin" "$*" >>"$state/commands.log"
+printf '%s|%s|%s\n' "$$" "$origin" "$*" >>"$state/processes.log"
+fault=$(cat "$state/fault" 2>/dev/null || true)
+if [[ $1 == receive ]] && { [[ $fault == interrupt ]] || [[ $fault == child && $* == */child ]]; }; then
+  head -c 1048576 | /usr/sbin/zfs "$@"
+  exit 9
+fi
+if [[ $fault == deny && $origin == remote && $1 == snapshot ]]; then
+  echo 'injected permission denied' >&2
+  exit 1
+fi
+exec /usr/sbin/zfs "$@"

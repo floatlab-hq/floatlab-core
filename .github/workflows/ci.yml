@@ -101,6 +101,15 @@ jobs:
       - name: Test
         run: go test -race -count=1 ./pkg/... ./internal/... ./cmd/... ./api/openapi ./integration
 
+      - name: Build standalone flzfs and compile its disposable VM tests
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go build -o "$RUNNER_TEMP/flzfs" ./cmd/flzfs
+          "$RUNNER_TEMP/flzfs" --help
+          go test -c -tags=integration -o "$RUNNER_TEMP/flzfs-integration.test" ./tests/zfsbackup
+          shellcheck tests/zfsbackup/*.sh tests/zfsbackup/fixtures/*
+
       - name: Compile appliance integration binaries without C bindings
         env:
           CGO_ENABLED: '0'

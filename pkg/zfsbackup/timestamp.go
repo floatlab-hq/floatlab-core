@@ -1,4 +1,4 @@
-package store
+package zfsbackup
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+const TimestampResolution = 3 * time.Second
 const snapshotAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 const snapshotEpoch int64 = 1735689600
 const snapshotTicks int64 = 1 << 30

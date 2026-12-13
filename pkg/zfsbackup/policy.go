@@ -1,4 +1,4 @@
-package store
+package zfsbackup
 
 import (
 	"fmt"
@@ -191,4 +191,10 @@ func RetainedSnapshots(snaps []SnapshotInfo, tiers []RetentionTier, now time.Tim
 		}
 	}
 	return keep, nil
+}
+
+// ValidInterval accepts a single explicit cadence, e.g. 15m or 1mo.
+func ValidInterval(interval string) bool {
+	_, _, err := intervalParts(interval)
+	return err == nil
 }

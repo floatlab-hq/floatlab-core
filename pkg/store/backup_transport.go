@@ -1,9 +1,7 @@
 package store
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,24 +13,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
-	"time"
+
+	"github.com/floatlab/floatlab-core/pkg/zfsbackup"
 )
 
 type commandBackup struct{ r ReplicationRequest }
-
-type backupDiagnostics struct{ bytes.Buffer }
-
-func (b *backupDiagnostics) Write(p []byte) (int, error) {
-	n := len(p)
-	if remain := (64 << 10) - b.Len(); remain > 0 {
-		if len(p) > remain {
-			p = p[:remain]
-		}
-		_, _ = b.Buffer.Write(p)
-	}
-	return n, nil
-}
 
 func BackupDataset(source, dataset string) string {
 	return strings.Split(dataset, "/")[0] + "/backups/" + source + "/" + dataset
@@ -94,38 +79,10 @@ func lockBackupDataset(dataset string) (func(), error) {
 }
 
 func lockBackupDatasetContext(ctx context.Context, dataset string) (func(), error) {
-	if err := os.MkdirAll("/run/floatlab/backup-locks", 0700); err != nil {
-		return nil, err
-	}
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(dataset)))
-	file, err := os.OpenFile("/run/floatlab/backup-locks/"+key, os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return nil, err
-	}
-	if err := acquireBackupFileLock(ctx, file); err != nil {
-		file.Close()
-		return nil, err
-	}
-	return func() { _ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN); _ = file.Close() }, nil
+	return zfsbackup.LockDataset(ctx, dataset)
 }
-
 func acquireBackupFileLock(ctx context.Context, file *os.File) error {
-	if ctx.Done() == nil {
-		return syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
-	}
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-		case <-ticker.C:
-		}
-	}
-	return ctx.Err()
+	return zfsbackup.AcquireFileLock(ctx, file)
 }
 func (b *commandBackup) remoteArgs(action string) []string {
 	policy := base64.RawURLEncoding.EncodeToString([]byte(b.r.Policy))
@@ -206,30 +163,14 @@ func (b *commandBackup) validateToken(ctx context.Context, token, snapshot strin
 			return inspectErr
 		}
 	}
-	// OpenZFS dry-run token output includes the fully qualified original target.
-	name, guid := "", ""
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) == 3 && f[1] == "=" {
-			if f[0] == "toname" {
-				name = f[2]
-			}
-			if f[0] == "toguid" {
-				v, e := strconv.ParseUint(f[2], 0, 64)
-				if e == nil {
-					guid = strconv.FormatUint(v, 10)
-				}
-			}
-		}
+	dataset, name, guid, err := zfsbackup.ResumeTarget(out)
+	if err != nil {
+		return err
 	}
-	parts := strings.Split(name, "@")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || guid == "" {
-		return errors.New("cannot verify resume token target and GUID from ZFS output")
-	}
-	if parts[0] != b.r.Dataset || !IsAutomatedSnapshot(parts[1]) {
+	if dataset != b.r.Dataset || !IsAutomatedSnapshot(name) {
 		return ErrInvalidResumeToken
 	}
-	if snapshot != "" && parts[1] != snapshot {
+	if snapshot != "" && name != snapshot {
 		return ErrInvalidResumeToken
 	}
 	snaps, err := b.Source(ctx, b.r.Dataset)
@@ -237,7 +178,7 @@ func (b *commandBackup) validateToken(ctx context.Context, token, snapshot strin
 		return err
 	}
 	for _, s := range snaps {
-		if s.Name == parts[1] && s.GUID == guid {
+		if s.Name == name && s.GUID == guid {
 			return inspectErr
 		}
 	}
@@ -252,42 +193,7 @@ func sendBackupStream(ctx context.Context, args, remote []string) (int64, error)
 	defer cancel()
 	send := exec.CommandContext(child, "zfs", args...)
 	recv := exec.CommandContext(child, "ssh", remote...)
-	var se, re backupDiagnostics
-	send.Stderr = &se
-	recv.Stderr = &re
-	reader, err := send.StdoutPipe()
-	if err != nil {
-		return 0, err
-	}
-	writer, err := recv.StdinPipe()
-	if err != nil {
-		return 0, err
-	}
-	if err = recv.Start(); err != nil {
-		return 0, err
-	}
-	if err = send.Start(); err != nil {
-		writer.Close()
-		cancel()
-		_ = recv.Wait()
-		return 0, err
-	}
-	done := make(chan error, 1)
-	go func() {
-		err := recv.Wait()
-		if err != nil {
-			cancel()
-		}
-		done <- err
-	}()
-	n, copyErr := io.Copy(writer, reader)
-	_ = writer.Close()
-	sendErr := send.Wait()
-	recvErr := <-done
-	if err = errors.Join(copyErr, sendErr, recvErr); err != nil {
-		return n, fmt.Errorf("replication stream: %w; send: %s; receive: %s", err, se.String(), re.String())
-	}
-	return n, nil
+	return zfsbackup.Pipe(child, cancel, send, recv)
 }
 
 // ServeBackupReceiver accepts the forced SSH source identity.

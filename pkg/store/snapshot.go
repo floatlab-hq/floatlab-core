@@ -2,46 +2,40 @@ package store
 
 import (
 	"fmt"
-	"strings"
 	"time"
+
+	"github.com/floatlab/floatlab-core/pkg/zfsbackup"
 )
 
-// Snapshot name format constants per the FloatLab naming convention.
-const (
-	PrefixUser        = "user"
-	PrefixScheduled   = "flsnap"
-	PrefixReplication = "fsrepl"
-)
-
-// SnapshotType classifies a snapshot by its name prefix.
-type SnapshotType string
+type SnapshotType = zfsbackup.SnapshotType
+type SnapshotInfo = zfsbackup.SnapshotInfo
+type RetentionTier = zfsbackup.RetentionTier
 
 const (
-	SnapshotTypeUser        SnapshotType = "user"
-	SnapshotTypeScheduled   SnapshotType = "scheduled"
-	SnapshotTypeReplication SnapshotType = "replication"
+	PrefixUser              = zfsbackup.PrefixUser
+	PrefixScheduled         = zfsbackup.PrefixScheduled
+	PrefixReplication       = zfsbackup.PrefixReplication
+	SnapshotTypeUser        = zfsbackup.SnapshotTypeUser
+	SnapshotTypeScheduled   = zfsbackup.SnapshotTypeScheduled
+	SnapshotTypeReplication = zfsbackup.SnapshotTypeReplication
 )
 
-// UserSnapshotName returns a name for a user-created snapshot.
-// Format: user-YYYYMMDD-HHMMSS-<label>
-func UserSnapshotName(label string) string {
-	return fmt.Sprintf("%s-%s-%s", PrefixUser, time.Now().UTC().Format("20060102-150405"), label)
+func UserSnapshotName(label string) string              { return zfsbackup.UserSnapshotName(label) }
+func ClassifySnapshot(name string) SnapshotType         { return zfsbackup.ClassifySnapshot(name) }
+func IsAutomatedSnapshot(name string) bool              { return zfsbackup.IsAutomatedSnapshot(name) }
+func AutomatedSnapshotName(t time.Time) (string, error) { return zfsbackup.AutomatedSnapshotName(t) }
+func EncodeSnapshotTimestamp(t time.Time) (string, error) {
+	return zfsbackup.EncodeSnapshotTimestamp(t)
 }
-
-// ClassifySnapshot returns the type of snapshot from its name.
-func ClassifySnapshot(name string) SnapshotType {
-	switch {
-	case IsAutomatedSnapshot(name):
-		return SnapshotTypeScheduled
-	case strings.HasPrefix(name, PrefixUser+"-"):
-		return SnapshotTypeUser
-	case strings.HasPrefix(name, PrefixScheduled+"-"):
-		return SnapshotTypeScheduled
-	case strings.HasPrefix(name, PrefixReplication+"-"):
-		return SnapshotTypeReplication
-	default:
-		return SnapshotTypeUser
-	}
+func DecodeSnapshotTimestamp(s string) (time.Time, error) {
+	return zfsbackup.DecodeSnapshotTimestamp(s)
+}
+func ParseSnapshotPolicy(policy string) ([]RetentionTier, error) {
+	return zfsbackup.ParseSnapshotPolicy(policy)
+}
+func SnapshotDue(now time.Time, interval string) bool { return zfsbackup.SnapshotDue(now, interval) }
+func RetainedSnapshots(snaps []SnapshotInfo, tiers []RetentionTier, now time.Time) (map[string]bool, error) {
+	return zfsbackup.RetainedSnapshots(snaps, tiers, now)
 }
 
 // DatasetPath returns the canonical ZFS dataset path for a stack.
