@@ -37,6 +37,22 @@ Ordinary CI compiles the appliance tests. It does not boot the guests. A green b
 
 The focused run used the Ginkgo filter `docker || container-management || stack-archives || persistence-recovery-rollback`. Both Docker guest checks passed. The runner now requires the full number of selected guest checks. The single-node guest verified stop and restart, the purge tombstone, three archive formats, snapshot data and Compose recovery, failed workload upgrade rollback, service restarts, ZFS usage, stopped dataset rollback and retained data after termination and re-provisioning. This run did not exercise host OS or management self-updates.
 
+### Integration coverage for the four priority areas
+
+On 13 December 2026, all five new scenarios passed together in 471 seconds on two disposable UEFI guests. The [appliance suite](../README.md#appliance-integration-suite) now checks an 80% statement coverage floor per file. The baseline includes the original run at `905de92` and its follow-up runs. The new column uses only the single filtered run with the local test changes.
+
+| File | Baseline statements hit | New statements hit | Coverage |
+| --- | ---: | ---: | ---: |
+| `internal/worker/compose_apply.go` | 0 / 246 | 203 / 246 | 82.5% |
+| `pkg/compose/catalog.go` | 0 / 201 | 195 / 201 | 97.0% |
+| `internal/installer/service.go` | 0 / 440 | 375 / 440 | 85.2% |
+| `internal/failover/detector.go` | 0 / 44 | 38 / 44 | 86.4% |
+| `internal/failover/sequence.go` | 1 / 118 | 97 / 118 | 82.2% |
+
+The installed API exercised a locally published catalog and live Compose edits, including rollback. Worker recovery used hostd and ZFS. The installer used temporary storage and substitutes for disk and service commands. Failover used SQLite and Unix sockets with simulated host actions. Real disk installation and multi-host fencing still need independent release evidence.
+
+A separate filtered run passed `cli-caddy`, `documented-management` and `management-update`, including rollback. Neither filtered run counts toward the two full release runs.
+
 ## Standards
 
 | Finding | Disposition |

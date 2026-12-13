@@ -541,6 +541,18 @@ The Ginkgo suite creates disposable UEFI appliances through the pure-Go libvirt 
 
 Select scenarios with `-args -ginkgo.label-filter=multi-node` (or `Lab`, `Replication`, `BackupRestore`, `single-node`, `cli-caddy`, `management-update`, `host-update`, `docker`, `rqlite`). The multi-node table gives each entry fresh appliances and ordered narrative stages. Single-node stages retain their shared appliance. Independent scenarios run serially, and a failed stage skips its dependent stages without retrying it.
 
+Run these five scenarios together to check the four coverage targets on disposable appliances.
+
+```bash
+nix develop "path:$PWD?dir=floatlab-appliance-image" -c env FLOATLAB_INTEGRATION=1 \
+  go test -count=1 -timeout 2h -v ./integration -args \
+  '-ginkgo.label-filter=component-integration || app-catalog || compose-apply'
+```
+
+The [coverage check](integration/path_coverage_test.go) requires at least 80% statement coverage in **each** of five files. It measures the installer service, catalog sanitizer, Compose apply worker, failover detector and failover sequence separately. The check uses the merged profile and only evaluates files whose contributing scenarios passed. For the Compose apply worker, both `worker` and `compose-apply` must pass in the same run. Missing counters fail the check.
+
+The installer test stages a generated image in temporary directories with disk and service commands isolated. The failover test runs SQLite and local IPC peers with simulated host actions. The worker test uses a private durable queue, hostd and a temporary ZFS dataset. The installed API tests exercise live Compose changes, rollback and catalog installation. The catalog scenario requires Git on the runner. It publishes a local fixture with the instrumented catalog CLI and stages it under `/run/floatlab/integration-catalog` for the instrumented control service. Release builds retain the upstream catalog.
+
 The runner builds and reuses instrumented artifacts. Set `FLOATLAB_APPLIANCE_ISO` to reuse an instrumented ISO; ordinary production ISOs fail the coverage preflight. Host-upgrade artifact reuse requires both `FLOATLAB_HOST_TEST_ISO` and `FLOATLAB_HOST_TEST_CANDIDATE`. External `API_URL`, `VM_NAME`, and `VM_SSH` targets are no longer supported.
 
 Reports are written to a unique `floatlab-reports-*` directory under `/tmp`, or under `FLOATLAB_REPORT_DIR`. They include Ginkgo JSON, JUnit XML, guest diagnostics, resource identifiers, endpoint evidence, raw Go coverage, a merged `coverage.out`, and `coverage.html`. Coverage is collected before teardown and checkpointed before planned power interruption. Failed runs retain any coverage that could be collected. Set `FLOATLAB_KEEP_VM=1` to retain owned infrastructure for debugging. SIGKILL or host failure can leave resources behind; use the recorded identifiers for recovery and cleanup.
@@ -549,7 +561,7 @@ Ordinary workload setup, payload access, and cleanup use FloatLab's API or CLI. 
 
 Privileged test controls remain outside the product API: VM creation and teardown, network/power/process failures, corrupt EFI and interrupted streams, retention-history and stopped-parent-dataset rollback fixtures, and independent storage/database/kernel observations. Local unpublished upgrade artifacts still require guest staging/start fixtures because production release-distribution and qualification checks remain enforced; the suite does not replace the installed hostd binary. Multi-node API calls use guest-local HTTP through the guest agent so deliberate NIC partitions do not disconnect the test controller. Intentionally retained workload data stays on its disposable VM until teardown; a general retained-dataset purge API requires durable ownership tracking before it can safely support reused dataset names.
 
-Endpoint evidence distinguishes successful execution from safety rejections and outstanding multi-node requirements. Filtered runs do not claim complete endpoint coverage. Statement coverage is separate and includes FloatLab control and hostd processes, not third-party services. Coverage artifacts are enabled only for integration builds; release builds remain uninstrumented.
+Endpoint evidence distinguishes successful execution from safety rejections and outstanding multi-node requirements. Filtered runs do not claim complete endpoint coverage. Statement coverage combines the instrumented FloatLab control and hostd processes, guest package tests and catalog publisher. It excludes third-party services. Release builds remain uninstrumented.
 
 The suite preserves workload networking, persistence, snapshot and Compose recovery, upgrade rollback, independent SSE subscribers, alert ingestion, service restarts, lab enrollment and partition recovery, replication resume, backup restore, and installed UEFI upgrade checks. Run the full command twice consecutively when qualifying repeatability. Passing local upgrade fixtures does not qualify other published Docker/rqlite transitions or physical watchdog behavior.
 

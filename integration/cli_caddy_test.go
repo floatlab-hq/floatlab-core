@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,9 @@ func runCLICaddy(t testT, c *apiClient) {
 	if output := mustCLI("list", name); !strings.Contains(output, "caddy") || !strings.Contains(output, "probe") {
 		t.Fatalf("container list: %s", output)
 	}
-	if output := mustCLI("config", name); !strings.Contains(output, marker) || !strings.Contains(output, poolName) || !strings.Contains(output, "caddy:2-alpine") {
+	// Saving the partial tag resolves it to the matching patch release and digest.
+	pinnedCaddy := regexp.MustCompile(`(?m)^\s+image:\s+caddy:2\.\d+\.\d+-alpine@sha256:[0-9a-f]{64}\s*$`)
+	if output := mustCLI("config", name); !strings.Contains(output, marker) || !strings.Contains(output, poolName) || !pinnedCaddy.MatchString(output) {
 		t.Fatalf("saved config: %s", output)
 	}
 	var status struct {

@@ -71,9 +71,11 @@ func (c *apiClient) assertManagementUpdateAppliance() {
 		operationID := status["operation_id"].(string)
 		if name == "commit" {
 			c.object("POST", updatePath+"/rollback", map[string]string{"operation_id": operationID}, 202)
+			// The outgoing instance can still report ready after accepting
+			// rollback. Wait through the restart before issuing a new login.
+			c.waitUpgrade(updatePath, operationID, "rolled_back", "")
 			c.waitReady()
 			c.login()
-			c.waitUpgrade(updatePath, operationID, "rolled_back", "")
 			assertWorkload()
 		}
 		c.cleanupUpgrade(updatePath, operationID)

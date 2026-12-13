@@ -184,15 +184,6 @@ var _ = Describe("Single-node workflows", Ordered, Serial, Label("single-node"),
 		evidence = newCoverage(integrationT())
 		client.coverage = evidence
 	})
-	AfterAll(func(ctx SpecContext) {
-		// AfterAll precedes per-test deferred cleanups; report their outcome too.
-		DeferCleanup(func() {
-			if evidence != nil {
-				config, _ := GinkgoConfiguration()
-				evidence.report(integrationT(), filepath.Join(fixture.report, "endpoints.json"), len(evidence.completed) == 11 && GinkgoLabelFilter() == "" && len(config.FocusStrings) == 0 && len(config.SkipStrings) == 0 && len(config.FocusFiles) == 0 && len(config.SkipFiles) == 0)
-			}
-		})
-	})
 	AfterAll(func(ctx SpecContext) { DeferCleanup(fixture.collect) })
 	stages := []struct {
 		name string
@@ -200,6 +191,8 @@ var _ = Describe("Single-node workflows", Ordered, Serial, Label("single-node"),
 	}{
 		{"container-management", runContainerManagementAPI},
 		{"cli-caddy", runCLICaddy},
+		{"app-catalog", runCatalog},
+		{"compose-apply", runComposeApply},
 		{"documented-management", func(_ testT, c *apiClient) { c.assertManagementContracts() }},
 		{"unconfigured-lab-rejections", func(_ testT, c *apiClient) { c.assertUnconfiguredLab() }},
 		{"alert-evaluator", runAlertEvaluator},
@@ -211,6 +204,17 @@ var _ = Describe("Single-node workflows", Ordered, Serial, Label("single-node"),
 		// Run last because this stage advances the disposable guest's clock.
 		{"automatic-upgrade-rollback", runAutomaticUpgradeRollback},
 	}
+	AfterAll(func(ctx SpecContext) {
+		// AfterAll precedes per-test deferred cleanups; report their outcome too.
+		DeferCleanup(func() {
+			if evidence != nil {
+				config, _ := GinkgoConfiguration()
+				complete := len(evidence.completed) == len(stages) && GinkgoLabelFilter() == "" &&
+					len(config.FocusStrings)+len(config.SkipStrings)+len(config.FocusFiles)+len(config.SkipFiles) == 0
+				evidence.report(integrationT(), filepath.Join(fixture.report, "endpoints.json"), complete)
+			}
+		})
+	})
 	for _, stage := range stages {
 		It(stage.name, Label(stage.name), func(ctx SpecContext) {
 			client.t = integrationT()
