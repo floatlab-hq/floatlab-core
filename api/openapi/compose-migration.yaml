@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: FloatLab Compose placement migration
+  version: 0.1.0
+paths:
+  /stacks/{id}/compose/migration:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string}
+    get:
+      operationId: previewComposeMigration
+      tags: [stacks]
+      summary: Check a published project and preview legacy placement conversion
+      description: Resolves primary_node and secondary_node against established assignments. No Compose source or credentials are returned.
+      responses:
+        '200':
+          description: Validated placement and revision
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComposeMigrationPreview'}
+        '401': {description: Authentication required}
+        '404': {description: Stack not found}
+        '409': {description: Unpublished project or unsafe conversion}
+        '503': {description: Host inventory unavailable}
+    post:
+      operationId: applyComposeMigration
+      tags: [stacks]
+      summary: Back up the original and install the previewed placement without restarting containers
+      parameters:
+        - $ref: './stacks.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: {type: string, pattern: '^[a-f0-9]{64}$'}
+      responses:
+        '200':
+          description: Placement converted on the primary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backup_path]
+                properties:
+                  backup_path: {type: string}
+        '400': {description: Invalid request}
+        '401': {description: Authentication required}
+        '404': {description: Stack not found}
+        '409': {description: Preview expired or conversion blocked}
+        '503': {description: Host unavailable}
+components:
+  schemas:
+    ComposeMigrationPreview:
+      type: object
+      required: [stack_id, node_id, required, changes]
+      properties:
+        stack_id: {type: string}
+        node_id: {type: string}
+        required: {type: boolean}
+        revision:
+          type: string
+          description: Present only when a conversion is available. Binds the original source and resolved placement.
+        changes:
+          type: array
+          items:
+            type: object
+            required: [field, node_id, node_name, role]
+            properties:
+              field: {type: string}
+              node_id: {type: string}
+              node_name: {type: string}
+              role: {type: string, enum: [primary, secondary]}

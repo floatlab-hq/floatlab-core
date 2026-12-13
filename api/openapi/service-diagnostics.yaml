@@ -1,0 +1,58 @@
+openapi: 3.0.3
+info:
+  title: FloatLab service diagnostics
+  version: 1.0.0
+paths:
+  /nodes/{id}/diagnostics:
+    get:
+      tags: [nodes]
+      operationId: getServiceDiagnostics
+      summary: Inspect appliance services, network and recent events
+      description: Read-only host probes. Log messages are reduced to recognised event summaries. Unavailable probes are omitted.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Service diagnostics for the selected host
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceDiagnostics'
+        '401': { description: Administrator authentication required }
+        '503': { description: Host unavailable }
+components:
+  schemas:
+    ServiceDiagnostics:
+      type: object
+      required: [services]
+      properties:
+        services:
+          type: array
+          items:
+            type: object
+            required: [name, state]
+            properties:
+              name: { type: string }
+              state: { type: string }
+        network:
+          type: object
+          required: [config, live]
+          properties:
+            config:
+              $ref: './host-network.yaml#/components/schemas/HostNetworkConfig'
+            live:
+              $ref: './host-network.yaml#/components/schemas/HostNetworkLive'
+        control_logs:
+          $ref: '#/components/schemas/DiagnosticEvents'
+        journal:
+          $ref: '#/components/schemas/DiagnosticEvents'
+    DiagnosticEvents:
+      type: array
+      maxItems: 40
+      items:
+        type: object
+        required: [time, service, event]
+        properties:
+          time: { type: string, format: date-time }
+          service: { type: string }
+          event: { type: string }

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApiError, idempotencyKey, type Container, type FloatLabApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
+import { ApiError, idempotencyKey, type operations, type Container, type FloatLabApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
 import { isMap, parseDocument } from 'yaml'
 import type { Assignment } from '../../compose/placement'
 import type { TerminalApi } from '../../api/client'
 import { formatStorage } from '../../dashboard/format-storage'
+import DeploymentRecovery from './DeploymentRecovery.vue'
+import { mutate, useManagementRequest } from './management'
 import ContainerConsole from './ContainerConsole.vue'
 import StackActivity from './StackActivity.vue'
 import StackSnapshots from './StackSnapshots.vue'
@@ -59,6 +61,38 @@ const logContainer = ref('all')
 const inspectContainer = ref('app')
 const images = ref<Record<string, string>>({})
 const saving = ref(false)
+type Preview = operations['previewComposeMigration']['responses'][200]['content']['application/json']
+type Migration = operations['applyComposeMigration']['responses'][200]['content']['application/json']
+const placement = ref<Preview>()
+const { busy: migrating, run: runMigration, error: migrationError, notice: migrationNotice } = useManagementRequest(() => emit('unauthorized'))
+const migrationPath = computed(() => '/stacks/' + encodeURIComponent(props.stack.id) + '/compose/migration')
+function previewMigration() {
+  const api = http.value
+  if (!api) return
+  return runMigration(async () => {
+    placement.value = undefined
+    const preview = await api.request(migrationPath.value) as Preview
+    if (preview.stack_id !== props.stack.id) throw new Error('Unexpected app in placement preview')
+    if (preview.required) placement.value = preview
+    else migrationNotice.value = 'No placement conversion needed.'
+  })
+}
+function applyMigration() {
+  const api = http.value
+  const revision = placement.value?.revision
+  if (!api || !revision || saving.value || draft.value !== compose.value) return
+  return runMigration(async () => {
+    placement.value = undefined
+    saving.value = true
+    try {
+      const result = await mutate(api, migrationPath.value, 'POST', { revision }) as Migration
+      migrationNotice.value = 'Placement converted. Original saved to ' + result.backup_path
+      compose.value = undefined
+      emit('updated')
+      await loadTab()
+    } finally { saving.value = false }
+  })
+}
 const item = computed(() => {
   const app = props.app ?? appItem(props.stack, [])
   return saving.value ? { ...app, actionPending: true } : app
@@ -298,7 +332,8 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
   <DetailPanel :title="stack.name" @close="emit('close')">
     <p role="status">{{ stack.state }}</p>
     <div class="workload-plates" aria-label="App state and protection"><AppPlateActions compact :app="item" @action="appAction" /></div>
-    <p v-if="stack.replica">Cached peer view. Make changes on the app's primary node.</p>
+    <DeploymentRecovery v-if="stack.state === 'Failed' && http" :key="stack.id" :stack="stack" :api="http" @unauthorized="emit('unauthorized')" @updated="emit('updated')" />
+    <p v-if="stack.replica">Cached peer view. {{ stack.state === 'Failed' && http ? 'Recovery requests go to the primary node.' : "Make changes on the app's primary node." }}</p>
     <form v-else-if="removal" aria-label="Confirm app removal" @submit.prevent="removeApp">
       <strong>{{ removal === 'purge' ? `Permanently purge ${stack.name} and its ZFS data?` : `Terminate ${stack.name}?` }}</strong>
       <p>{{ removal === 'purge' ? 'All project datasets and snapshots on the project hosts will be destroyed. This cannot be undone.' : 'Containers, networks, volumes and the published IP will be removed. Project datasets and configuration will be kept.' }}</p>
@@ -348,6 +383,19 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
         <p v-else-if="!tabError">{{ tabLoading ? 'Loading metrics…' : 'No metrics available' }}</p>
       </template>
       <template v-else-if="tab === 'compose'">
+        <section v-if="http && !stack.replica" aria-label="Placement migration">
+          <UiButton variant="surface" :disabled="migrating || saving || tabLoading" @click="previewMigration">Check legacy placement</UiButton>
+          <template v-if="placement">
+            <p>Convert placement to named hosts in x-fl-stack.nodes. The host saves a private backup first. Containers keep running.</p>
+            <ul><li v-for="change in placement.changes" :key="change.field">{{ change.field }} ({{ change.node_id }}) → {{ change.node_name }} · {{ change.role }}</li></ul>
+            <p v-if="draft !== compose">Save or discard your Compose edits before converting.</p>
+            <UiButton variant="primary" :disabled="migrating || saving || draft !== compose || !placement.revision" @click="applyMigration">Back up and convert placement</UiButton>
+            <UiButton variant="plain" @click="placement = undefined">Cancel</UiButton>
+          </template>
+          <p v-if="migrating" role="status">Checking placement…</p>
+          <p v-if="migrationError" role="alert">{{ migrationError }}</p>
+          <p v-if="migrationNotice" role="status">{{ migrationNotice }}</p>
+        </section>
         <pre v-if="compose !== undefined">{{ compose || 'No Compose configuration' }}</pre><p v-else-if="!tabError">Loading Compose…</p>
       </template>
       <template v-else-if="tab === 'inspect'">

@@ -1,0 +1,44 @@
+openapi: 3.0.3
+info:
+  title: FloatLab replication verification
+  version: 1.0.0
+paths:
+  /storage/replication/{stack_id}/verification:
+    get:
+      tags: [storage]
+      operationId: verifyReplication
+      summary: Compare the held snapshot with an enabled backup destination
+      description: Verifies snapshot identity and destination properties at inspection time. This does not read or checksum file contents.
+      parameters:
+        - { in: path, name: stack_id, required: true, schema: { type: string } }
+        - { in: query, name: dataset, required: true, schema: { type: string } }
+        - { in: query, name: dest_node_id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Comparison, including any mismatches.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplicationVerification'
+        '400': { description: Missing dataset or destination }
+        '401': { description: Administrator authentication required }
+        '404': { description: Enabled backup target not found }
+        '409': { description: No held source snapshot for this destination }
+        '503': { description: Unable to inspect the source or destination }
+components:
+  schemas:
+    ReplicationVerification:
+      type: object
+      required: [dataset, source_node_id, dest_node_id, dest_dataset, snapshot, source_guid, dest_guid, readonly, mountpoint, backup_source, verified]
+      properties:
+        dataset: { type: string }
+        source_node_id: { type: string }
+        dest_node_id: { type: string }
+        dest_dataset: { type: string }
+        snapshot: { type: string }
+        source_guid: { type: string }
+        dest_guid: { type: string, description: Empty if the snapshot is missing }
+        readonly: { type: boolean }
+        mountpoint: { type: string }
+        backup_source: { type: string, description: Locally set floatlab:backup-source property or empty if absent }
+        verified: { type: boolean, description: GUIDs match and the destination is read-only with mountpoint none and the expected local backup source }

@@ -61,6 +61,24 @@ services:
 		return strings.TrimSpace(out)
 	}
 	saved := func() string { return c.object("GET", path, nil, 200)["compose_file"].(string) }
+	// Only the fixture needs direct disk access. Preview and conversion must
+	// work even when the current Compose parser rejects the installed file.
+	legacy := strings.Replace(source("initial", ""), fmt.Sprintf("  nodes:\n    %q: {type: primary}", c.nodeName),
+		fmt.Sprintf("  schema_version: 1\n  primary_node: %q", c.nodeID), 1)
+	guest("printf %s " + shellQuote(legacy) + " > " + shellQuote("/floatlab/"+name+"/docker-compose.yml"))
+	migration := path + "/compose/migration"
+	preview := c.object("GET", migration, nil, 200)
+	if preview["required"] != true || preview["node_id"] != c.nodeID {
+		t.Fatalf("expected a migration on the existing primary: %+v", preview)
+	}
+	result := c.object("POST", migration, map[string]any{"revision": preview["revision"]}, 200)
+	if backup := guest("cat " + shellQuote(result["backup_path"].(string))); backup != strings.TrimSpace(legacy) {
+		t.Fatal("placement conversion changed the backup")
+	}
+	if c.object("GET", migration, nil, 200)["required"] != false || strings.Contains(saved(), "primary_node:") {
+		t.Fatal("legacy placement still present after migration")
+	}
+	c.waitStackState(id, "Idle")
 	apply := func(candidate, checkpoint string) {
 		t.Helper()
 		op := c.mutateJSON("POST", path+"/compose/apply", map[string]string{"compose_file": candidate, "expected_compose_file": saved()})

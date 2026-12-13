@@ -39,3 +39,17 @@ export const Metrics: StoryObj<typeof meta> = {
     await userEvent.click(within(canvasElement).getByRole('tab', { name: 'Metrics' }))
   },
 }
+
+export const Diagnostics: StoryObj<typeof meta> = {
+  args: { api: { request: async path => path.endsWith('/diagnostics') ? {
+    services: [{ name: 'floatlab-hostd.service', state: 'active' }, { name: 'floatlab-control', state: 'running' }],
+    network: { config: { ipv4: { mode: 'dhcp' }, dns_servers: [] }, live: { addresses: ['192.0.2.1/24'], gateways: ['192.0.2.254'], dns_servers: ['192.0.2.2'] } },
+    control_logs: [{ time: '2026-01-01T00:00:00Z', service: 'floatlab-control', event: 'HTTP 503' }], journal: [],
+  } : args.api.request(path) } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('tab', { name: 'Diagnostics' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Check services' }))
+    await userEvent.click(await canvas.findByText('Docker control logs'))
+  },
+}

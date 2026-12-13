@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/lab/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sample Raft progress on active lab members
+         * @description Reports partial results when a host is offline. Convergence requires one leader, matching voter membership, term and committed and applied indexes. This sample does not establish quorum or authorize failover.
+         */
+        get: operations["getClusterDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/lab/members": {
         parameters: {
             query?: never;
@@ -455,6 +475,55 @@ export interface paths {
          * @description Validate and provision the proposed configuration, reconciling services when the stack is running. Poll the operation to see the result.
          */
         post: operations["applyStackCompose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks/{id}/compose/migration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Check a published project and preview legacy placement conversion
+         * @description Resolves primary_node and secondary_node against established assignments. No Compose source or credentials are returned.
+         */
+        get: operations["previewComposeMigration"];
+        put?: never;
+        /** Back up the original and install the previewed placement without restarting containers */
+        post: operations["applyComposeMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stacks/{id}/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Inspect retained storage and prerequisites after a failed deployment
+         * @description Checks the saved project, primary ZFS tree and published network without modifying them. Only failures during Adding, Provisioning or Starting are eligible.
+         */
+        get: operations["inspectDeploymentRecovery"];
+        put?: never;
+        /**
+         * Snapshot retained app data and retry a failed deployment
+         * @description Rechecks the preview on the owner, recursively snapshots the retained project on the primary and retries the saved deployment through the normal lifecycle. Never renames or purges datasets. A snapshot may remain if the retry fails.
+         */
+        post: operations["recoverDeployment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -939,6 +1008,26 @@ export interface paths {
         };
         /** Check live health of a node via IPC ping */
         get: operations["getNodeHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nodes/{id}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect appliance services, network and recent events
+         * @description Read-only host probes. Log messages are reduced to recognised event summaries. Unavailable probes are omitted.
+         */
+        get: operations["getServiceDiagnostics"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2145,6 +2234,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/replication/{stack_id}/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare the held snapshot with an enabled backup destination
+         * @description Verifies snapshot identity and destination properties at inspection time. This does not read or checksum file contents.
+         */
+        get: operations["verifyReplication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/faults": {
         parameters: {
             query?: never;
@@ -2255,6 +2364,23 @@ export interface components {
             mesh_address?: string;
             ssh_replication_key?: string;
             previous_ssh_replication_key?: string;
+        };
+        RaftObservation: {
+            node_id: string;
+            reachable: boolean;
+            raft?: {
+                state: string;
+                /** @description Leader observed by this member */
+                leader_id?: string;
+                voter: boolean;
+                /** Format: int64 */
+                term: number;
+                /** Format: int64 */
+                commit_index: number;
+                /** Format: int64 */
+                applied_index: number;
+                voters: string[];
+            };
         };
         /** @enum {string} */
         LabDNSProvider: "cloudflare" | "digitalocean";
@@ -2450,6 +2576,37 @@ export interface components {
             /** @description Previously loaded Compose source. A save conflicts when that source has since changed. */
             expected_compose_file?: string;
         };
+        ComposeMigrationPreview: {
+            stack_id: string;
+            node_id: string;
+            required: boolean;
+            /** @description Present only when a conversion is available. Binds the original source and resolved placement. */
+            revision?: string;
+            changes: {
+                field: string;
+                node_id: string;
+                node_name: string;
+                /** @enum {string} */
+                role: "primary" | "secondary";
+            }[];
+        };
+        DeploymentRecoveryPreview: {
+            stack_id: string;
+            name: string;
+            node_id: string;
+            /** @enum {string} */
+            failed_during: "Adding" | "Provisioning" | "Starting";
+            /** @description Opaque fingerprint of the failure, project and inspected storage. Obtain a fresh preview if it changes. */
+            token: string;
+            blockers: string[];
+            datasets: {
+                name: string;
+                mountpoint: string;
+                /** @enum {string} */
+                action: "reuse" | "create" | "retain" | "blocked";
+                created_at?: string;
+            }[];
+        };
         WorkloadUpgradeSettings: {
             /**
              * @description Daily start window in the primary appliance timezone. The end is exclusive.
@@ -2608,6 +2765,66 @@ export interface components {
             /** @enum {string|null} */
             raft_state?: "Leader" | "Follower" | "Candidate" | "Shutdown" | null;
         };
+        HostNetworkBond: {
+            name: string;
+            /** @enum {string} */
+            mode: "802.3ad";
+            members: string[];
+        };
+        HostNetworkIPv4: {
+            /** @enum {string} */
+            mode: "dhcp" | "static";
+            /** Format: ipv4 */
+            address?: string;
+            /** Format: ipv4 */
+            netmask?: string;
+            /** Format: ipv4 */
+            gateway?: string;
+        };
+        HostNetworkConfig: {
+            /** @enum {integer} */
+            version: 1;
+            excluded_macs: string[];
+            bonds: components["schemas"]["HostNetworkBond"][];
+            ipv4: components["schemas"]["HostNetworkIPv4"];
+            /** @description Fresh-install default: 1.1.1.1 and 8.8.8.8. Empty allows DHCP DNS. */
+            dns_servers: string[];
+            default_pool_id?: string;
+        };
+        HostNetworkAdapter: {
+            name: string;
+            mac: string;
+            permanent_mac: string;
+            eligible: boolean;
+            up: boolean;
+            master?: string;
+        };
+        HostNetworkLive: {
+            adapters: components["schemas"]["HostNetworkAdapter"][];
+            addresses: string[];
+            primary_addresses: string[];
+            gateways: string[];
+            dns_servers: string[];
+            bridge_mac: string;
+        };
+        DiagnosticEvents: {
+            /** Format: date-time */
+            time: string;
+            service: string;
+            event: string;
+        }[];
+        ServiceDiagnostics: {
+            services: {
+                name: string;
+                state: string;
+            }[];
+            network?: {
+                config: components["schemas"]["HostNetworkConfig"];
+                live: components["schemas"]["HostNetworkLive"];
+            };
+            control_logs?: components["schemas"]["DiagnosticEvents"];
+            journal?: components["schemas"]["DiagnosticEvents"];
+        };
         HealthStatus: {
             /** @description This appliance is running the development control plane. */
             dev_mode?: boolean;
@@ -2725,48 +2942,6 @@ export interface components {
             completed_at?: string | null;
             /** @description Human-readable outcome or error detail. */
             detail?: string | null;
-        };
-        HostNetworkBond: {
-            name: string;
-            /** @enum {string} */
-            mode: "802.3ad";
-            members: string[];
-        };
-        HostNetworkIPv4: {
-            /** @enum {string} */
-            mode: "dhcp" | "static";
-            /** Format: ipv4 */
-            address?: string;
-            /** Format: ipv4 */
-            netmask?: string;
-            /** Format: ipv4 */
-            gateway?: string;
-        };
-        HostNetworkConfig: {
-            /** @enum {integer} */
-            version: 1;
-            excluded_macs: string[];
-            bonds: components["schemas"]["HostNetworkBond"][];
-            ipv4: components["schemas"]["HostNetworkIPv4"];
-            /** @description Fresh-install default: 1.1.1.1 and 8.8.8.8. Empty allows DHCP DNS. */
-            dns_servers: string[];
-            default_pool_id?: string;
-        };
-        HostNetworkAdapter: {
-            name: string;
-            mac: string;
-            permanent_mac: string;
-            eligible: boolean;
-            up: boolean;
-            master?: string;
-        };
-        HostNetworkLive: {
-            adapters: components["schemas"]["HostNetworkAdapter"][];
-            addresses: string[];
-            primary_addresses: string[];
-            gateways: string[];
-            dns_servers: string[];
-            bridge_mac: string;
         };
         HostNetworkChange: {
             /** Format: uuid */
@@ -3572,6 +3747,22 @@ export interface components {
             schedule: string;
             monitoring_policy?: components["schemas"]["ProtectionMonitoringPolicy"];
         };
+        ReplicationVerification: {
+            dataset: string;
+            source_node_id: string;
+            dest_node_id: string;
+            dest_dataset: string;
+            snapshot: string;
+            source_guid: string;
+            /** @description Empty if the snapshot is missing */
+            dest_guid: string;
+            readonly: boolean;
+            mountpoint: string;
+            /** @description Locally set floatlab:backup-source property or empty if absent */
+            backup_source: string;
+            /** @description GUIDs match and the destination is read-only with mountpoint none and the expected local backup source */
+            verified: boolean;
+        };
         ZfsFault: {
             /** Format: uuid */
             id: string;
@@ -3648,6 +3839,47 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    getClusterDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Point-in-time observations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        observed_at: string;
+                        /** @description Present when exactly one responding node reports being leader */
+                        leader_id?: string;
+                        converged: boolean;
+                        members: components["schemas"]["RaftObservation"][];
+                    };
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Lab not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listLabMembers: {
@@ -4749,6 +4981,232 @@ export interface operations {
             };
         };
     };
+    previewComposeMigration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Validated placement and revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComposeMigrationPreview"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stack not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unpublished project or unsafe conversion */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Host inventory unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    applyComposeMigration: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique key used to safely retry this mutation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Placement converted on the primary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        backup_path: string;
+                    };
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stack not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview expired or conversion blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Host unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    inspectDeploymentRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recovery preview. Any blocker prevents retry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRecoveryPreview"];
+                };
+            };
+            /** @description Unknown stack */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stack or saved project is ineligible */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot inspect primary storage */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recoverDeployment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique key used to safely retry this mutation. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    confirm_name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Snapshot created and retry accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        operation_id: string;
+                        snapshot: string;
+                        /** @enum {string} */
+                        state: "Adding" | "Starting";
+                    };
+                };
+            };
+            /** @description Invalid request or missing idempotency key */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unknown stack */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Preview changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot inspect or snapshot primary storage */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getWorkloadUpgradeSettings: {
         parameters: {
             query?: never;
@@ -5630,6 +6088,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NodeHealth"];
                 };
+            };
+        };
+    };
+    getServiceDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service diagnostics for the selected host */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceDiagnostics"];
+                };
+            };
+            /** @description Administrator authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Host unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8355,6 +8849,66 @@ export interface operations {
                         state: "cleanup_pending";
                     };
                 };
+            };
+        };
+    };
+    verifyReplication: {
+        parameters: {
+            query: {
+                dataset: string;
+                dest_node_id: string;
+            };
+            header?: never;
+            path: {
+                stack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Comparison, including any mismatches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplicationVerification"];
+                };
+            };
+            /** @description Missing dataset or destination */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Enabled backup target not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No held source snapshot for this destination */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unable to inspect the source or destination */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

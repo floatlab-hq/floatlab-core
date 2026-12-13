@@ -95,6 +95,8 @@ func registerStackRoutes(r chi.Router, s *Server) {
 		r.Get("/stacks/{id}/export", s.handleExportStackArchive)
 		r.Put("/stacks/{id}/compose", s.handleUpdateStackCompose)
 		r.Post("/stacks/{id}/compose/apply", s.handleApplyStackCompose)
+		r.Get("/stacks/{id}/compose/migration", s.handlePreviewComposeMigration)
+		r.Post("/stacks/{id}/compose/migration", s.handleApplyComposeMigration)
 		r.Post("/stacks/{id}/start", s.handleStartStack)
 		r.Post("/stacks/{id}/stop", s.handleStopStack)
 		r.Post("/stacks/{id}/move", s.handleStackMove)

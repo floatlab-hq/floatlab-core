@@ -10,6 +10,7 @@ const preview = { member, remaining_voters: 2, stale: true, observed_at: node.cr
 async function setup(adding = false) {
   const api = {
     ...fixtureApi(),
+    request: vi.fn(),
     getLabStatus: vi.fn().mockResolvedValue({ lab_id: 'lab', quorum: true, node_id: node.id, join_pending: true, replicas: [{ node_id: member.node_id, revision: 4 }] }),
     listLabMembers: vi.fn().mockResolvedValue({ members: [{ node_id: node.id }, member, { node_id: 'old', status: 'removed' }] }),
     createLabInvitation: vi.fn().mockResolvedValue(invitation),
@@ -30,6 +31,24 @@ async function setup(adding = false) {
 }
 
 describe('Lab membership', () => {
+  it('refreshes Raft observations independently and clears stale data on error', async () => {
+    const { wrapper, api, click } = await setup()
+    const raft = { state: 'Leader', leader_id: node.id, voter: true, term: 5, applied_index: 301, commit_index: 301, voters: [node.id] }
+    const view = { observed_at: node.created_at, leader_id: node.id, converged: true, members: [{ node_id: node.id, reachable: true, raft }] }
+    api.request.mockResolvedValueOnce(view)
+    await click('Raft diagnostics')
+    expect(api.request).toHaveBeenCalledWith('/lab/diagnostics')
+    expect(wrapper.text()).toContain('All active voters in sync')
+    expect(wrapper.text()).toContain('301 / 301')
+    expect(wrapper.text()).toContain(node.name)
+    api.request.mockResolvedValueOnce({ ...view, converged: false, leader_id: undefined, members: [{ node_id: 'peer' }, { node_id: 'local', raft: { ...raft, voter: false, voters: [] } }] })
+    await click('Refresh diagnostics')
+    for (const text of ['Convergence unconfirmed', 'No single leader', 'Raft status unavailable', 'Non-voter', 'Unknown']) expect(wrapper.text()).toContain(text)
+    api.request.mockRejectedValueOnce(new Error('Offline'))
+    await click('Refresh diagnostics')
+    expect(wrapper.text()).toContain('Offline')
+    expect(wrapper.text()).not.toContain('301 / 301')
+  })
   it('shows enrolled WireGuard identities only for active mesh members', async () => {
     const { wrapper, api, click } = await setup()
     expect(wrapper.text()).not.toContain('WireGuard')

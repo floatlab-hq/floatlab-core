@@ -394,6 +394,210 @@
             ]
           },
           {
+            "name": "cluster-diagnostics",
+            "commands": [
+              {
+                "name": "getClusterDiagnostics",
+                "description": "Sample Raft progress on active lab members",
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/lab/diagnostics",
+                        "parameters": [],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "getClusterDiagnostics",
+                          "inputs": {}
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "compose-migration",
+            "commands": [
+              {
+                "name": "applyComposeMigration",
+                "description": "Back up the original and install the previewed placement without restarting containers",
+                "options": [
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--header-idempotency-key",
+                    "arguments": [
+                      {
+                        "name": "Idempotency-Key",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body",
+                    "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                    "arguments": [
+                      {
+                        "name": "body",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body-file",
+                    "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                    "arguments": [
+                      {
+                        "name": "path",
+                        "required": true,
+                        "metadata": [
+                          {
+                            "name": "floatlab",
+                            "value": {
+                              "provider": "files"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "metadata": [
+                      {
+                        "name": "floatlab",
+                        "value": {
+                          "capability": "files"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "POST",
+                        "path": "/stacks/{id}/compose/migration",
+                        "parameters": [
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "Idempotency-Key",
+                            "in": "header",
+                            "option": "--header-idempotency-key",
+                            "required": true,
+                            "schema": {
+                              "type": "string",
+                              "maxLength": 255
+                            }
+                          }
+                        ],
+                        "requestBody": {
+                          "required": true,
+                          "content": {
+                            "application/json": {
+                              "schema": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "revision"
+                                ],
+                                "properties": {
+                                  "revision": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "applyComposeMigration",
+                          "inputs": {
+                            "path/id": "option:--path-id",
+                            "header/Idempotency-Key": "option:--header-idempotency-key",
+                            "body": "option:--body"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "previewComposeMigration",
+                "description": "Check a published project and preview legacy placement conversion",
+                "options": [
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/stacks/{id}/compose/migration",
+                        "parameters": [
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          }
+                        ],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "previewComposeMigration",
+                          "inputs": {
+                            "path/id": "option:--path-id"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "name": "config",
             "commands": [
               {
@@ -6098,6 +6302,241 @@
             ]
           },
           {
+            "name": "recovery",
+            "commands": [
+              {
+                "name": "inspectDeploymentRecovery",
+                "description": "Inspect retained storage and prerequisites after a failed deployment",
+                "options": [
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/stacks/{id}/recovery",
+                        "parameters": [
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          }
+                        ],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "inspectDeploymentRecovery",
+                          "inputs": {
+                            "path/id": "option:--path-id"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "recoverDeployment",
+                "description": "Snapshot retained app data and retry a failed deployment",
+                "options": [
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--header-idempotency-key",
+                    "arguments": [
+                      {
+                        "name": "Idempotency-Key",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body",
+                    "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                    "arguments": [
+                      {
+                        "name": "body",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--body-file",
+                    "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                    "arguments": [
+                      {
+                        "name": "path",
+                        "required": true,
+                        "metadata": [
+                          {
+                            "name": "floatlab",
+                            "value": {
+                              "provider": "files"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "metadata": [
+                      {
+                        "name": "floatlab",
+                        "value": {
+                          "capability": "files"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "POST",
+                        "path": "/stacks/{id}/recovery",
+                        "parameters": [
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          {
+                            "name": "Idempotency-Key",
+                            "in": "header",
+                            "option": "--header-idempotency-key",
+                            "required": true,
+                            "schema": {
+                              "type": "string",
+                              "maxLength": 255
+                            }
+                          }
+                        ],
+                        "requestBody": {
+                          "required": true,
+                          "content": {
+                            "application/json": {
+                              "schema": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "token",
+                                  "confirm_name"
+                                ],
+                                "properties": {
+                                  "token": {
+                                    "type": "string",
+                                    "pattern": "^[a-f0-9]{64}$"
+                                  },
+                                  "confirm_name": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "recoverDeployment",
+                          "inputs": {
+                            "path/id": "option:--path-id",
+                            "header/Idempotency-Key": "option:--header-idempotency-key",
+                            "body": "option:--body"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "service-diagnostics",
+            "commands": [
+              {
+                "name": "getServiceDiagnostics",
+                "description": "Inspect appliance services, network and recent events",
+                "options": [
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/nodes/{id}/diagnostics",
+                        "parameters": [
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          }
+                        ],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "getServiceDiagnostics",
+                          "inputs": {
+                            "path/id": "option:--path-id"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "name": "stacks",
             "commands": [
               {
@@ -11150,6 +11589,98 @@
                             "path/action": "option:--path-action",
                             "header/Idempotency-Key": "option:--header-idempotency-key",
                             "body": "option:--body"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "verification",
+            "commands": [
+              {
+                "name": "verifyReplication",
+                "description": "Compare the held snapshot with an enabled backup destination",
+                "options": [
+                  {
+                    "name": "--path-stack-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "stack_id",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--query-dataset",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "dataset",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--query-dest-node-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "dest_node_id",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/storage/replication/{stack_id}/verification",
+                        "parameters": [
+                          {
+                            "name": "stack_id",
+                            "in": "path",
+                            "option": "--path-stack-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "dataset",
+                            "in": "query",
+                            "option": "--query-dataset",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "dest_node_id",
+                            "in": "query",
+                            "option": "--query-dest-node-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          }
+                        ],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "verifyReplication",
+                          "inputs": {
+                            "path/stack_id": "option:--path-stack-id",
+                            "query/dataset": "option:--query-dataset",
+                            "query/dest_node_id": "option:--query-dest-node-id"
                           }
                         }
                       ]

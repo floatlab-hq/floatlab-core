@@ -261,6 +261,10 @@ func number(v interface{}) int {
 	return 0
 }
 func actionFromRequest(r *http.Request) string {
+	// Recovery resumes the start lifecycle after taking its safety snapshot.
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/stacks/") && strings.HasSuffix(r.URL.Path, "/recovery") {
+		return "start"
+	}
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/stacks"), "/")
 	if action == "" {
 		return "create"

@@ -19,6 +19,10 @@ import (
 const stackStateFile = "state.sqlite"
 
 func publishComposeSource(ctx context.Context, path, stackID string, content []byte) error {
+	return publishComposeSourceChecked(ctx, path, stackID, content, nil)
+}
+
+func publishComposeSourceChecked(ctx context.Context, path, stackID string, content []byte, beforeWrite func([]byte, string) error) error {
 	stateDir := filepath.Join(filepath.Dir(path), compose.ProjectStateDir)
 	if err := os.Mkdir(stateDir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
@@ -78,6 +82,11 @@ func publishComposeSource(ctx context.Context, path, stackID string, content []b
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
+	}
+	if beforeWrite != nil {
+		if err := beforeWrite(current, stateDir); err != nil {
+			return err
+		}
 	}
 	// A retry after publication can commit the checkpoint without rewriting the file.
 	if info == nil || !bytes.Equal(current, content) {

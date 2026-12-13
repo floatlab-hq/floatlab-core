@@ -5,6 +5,13 @@ import LabMembership from './LabMembership.vue'
 const member = { node_id: 'peer', peer_url: 'https://peer.example', raft_address: 'peer:7000', rqlite_address: 'peer:4001', status: 'active' }
 const api = {
   ...fixtureApi(),
+  request: async () => ({
+    observed_at: node.created_at, converged: false, leader_id: node.id,
+    members: [
+      { node_id: node.id, reachable: true, raft: { state: 'Leader', leader_id: node.id, voter: true, term: 5, applied_index: 301, commit_index: 301, voters: [node.id, 'peer'] } },
+      { node_id: 'peer', reachable: false },
+    ],
+  }),
   getLabStatus: async () => ({ lab_id: 'example', node_id: node.id, trust_revision: 5, applied_trust_revision: 5, acknowledged_trust_revision: 5, quorum: true }),
   listLabMembers: async () => ({ members: [member, { ...member, node_id: 'retired', status: 'removed' }] }),
   createLabInvitation: async () => ({ lab_id: 'example', bootstrap_url: 'https://lab.example', fingerprint: 'example', token: 'demo-only', expires_at: '2026-12-11T04:15:00Z' }),
@@ -17,6 +24,11 @@ const meta: Meta<typeof LabMembership> = {
   args: { nodes: [node], api },
 }
 export default meta
+export const Diagnostics: StoryObj<typeof meta> = {
+  play: async ({ canvasElement }) => {
+    Array.from(canvasElement.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(button => button.textContent === 'Raft diagnostics')?.click()
+  },
+}
 export const Members: StoryObj<typeof meta> = {}
 export const WireGuardMesh: StoryObj<typeof meta> = {
   args: { api: { ...api, listLabMembers: async () => ({ members: [{

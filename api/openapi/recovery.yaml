@@ -1,0 +1,86 @@
+openapi: 3.0.3
+info:
+  title: FloatLab deployment recovery
+  version: 0.1.0
+paths:
+  /stacks/{id}/recovery:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      summary: Inspect retained storage and prerequisites after a failed deployment
+      description: Checks the saved project, primary ZFS tree and published network without modifying them. Only failures during Adding, Provisioning or Starting are eligible.
+      operationId: inspectDeploymentRecovery
+      tags: [stacks]
+      responses:
+        '200':
+          description: Recovery preview. Any blocker prevents retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentRecoveryPreview'
+        '404': {description: Unknown stack}
+        '409': {description: Stack or saved project is ineligible}
+        '502': {description: Cannot inspect primary storage}
+    post:
+      summary: Snapshot retained app data and retry a failed deployment
+      description: Rechecks the preview on the owner, recursively snapshots the retained project on the primary and retries the saved deployment through the normal lifecycle. Never renames or purges datasets. A snapshot may remain if the retry fails.
+      operationId: recoverDeployment
+      tags: [stacks]
+      parameters:
+        - $ref: './stacks.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, confirm_name]
+              properties:
+                token: {type: string, pattern: '^[a-f0-9]{64}$'}
+                confirm_name: {type: string, minLength: 1}
+      responses:
+        '202':
+          description: Snapshot created and retry accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operation_id, snapshot, state]
+                properties:
+                  operation_id: {type: string}
+                  snapshot: {type: string}
+                  state: {type: string, enum: [Adding, Starting]}
+        '400': {description: Invalid request or missing idempotency key}
+        '404': {description: Unknown stack}
+        '409': {description: Preview changed, recovery blocked or another operation is active}
+        '502': {description: Cannot inspect or snapshot primary storage}
+components:
+  schemas:
+    DeploymentRecoveryPreview:
+      type: object
+      required: [stack_id, name, node_id, failed_during, datasets, blockers, token]
+      properties:
+        stack_id: {type: string}
+        name: {type: string}
+        node_id: {type: string}
+        failed_during: {type: string, enum: [Adding, Provisioning, Starting]}
+        token:
+          type: string
+          description: Opaque fingerprint of the failure, project and inspected storage. Obtain a fresh preview if it changes.
+        blockers:
+          type: array
+          items: {type: string}
+        datasets:
+          type: array
+          items:
+            type: object
+            required: [name, mountpoint, action]
+            properties:
+              name: {type: string}
+              mountpoint: {type: string}
+              action: {type: string, enum: [reuse, create, retain, blocked]}
+              created_at: {type: string}

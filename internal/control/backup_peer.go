@@ -25,6 +25,8 @@ func (e *peerResponseError) Error() string {
 // ServeBackupPeer is exposed only by the lab listener after current-member mTLS validation.
 func (s *Server) ServeBackupPeer(w http.ResponseWriter, r *http.Request) {
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/internal/backups/verification":
+		s.serveReplicaInspection(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/internal/backups/prepare":
 		var p ipc.BackupRestorePreparePayload
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&p); err != nil || p.BackupNodeID != s.cfg.LocalNodeID {

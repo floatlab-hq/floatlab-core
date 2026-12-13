@@ -30,6 +30,8 @@
   "modules": [
     "archives.json",
     "auth.json",
+    "cluster-diagnostics.json",
+    "compose-migration.json",
     "config.json",
     "failover.json",
     "health.json",
@@ -40,10 +42,13 @@
     "nodes.json",
     "notify.json",
     "openapi.json",
+    "recovery.json",
+    "service-diagnostics.json",
     "stacks.json",
     "stats.json",
     "store.json",
     "updates.json",
+    "verification.json",
     "cli.json"
   ],
   "schemaRevision": "e42891559d59e84b1da8a8901450fa37784597ed",

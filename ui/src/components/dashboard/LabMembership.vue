@@ -18,8 +18,16 @@ const tab = ref(props.adding ? 'invite' : 'members')
 const tabs = [
   { id: 'members', label: 'Members' }, { id: 'invite', label: 'Invite host' },
   { id: 'join', label: 'Join lab' }, { id: 'register', label: 'Register host' },
-  { id: 'identity', label: 'Identity' },
+  { id: 'identity', label: 'Identity' }, { id: 'diagnostics', label: 'Raft diagnostics' },
 ]
+type Diagnostics = operations['getClusterDiagnostics']['responses'][200]['content']['application/json']
+const diagnostics = ref<Diagnostics>()
+function inspectRaft() {
+  return run(async () => {
+    diagnostics.value = undefined
+    diagnostics.value = await props.api.request('/lab/diagnostics') as Diagnostics
+  })
+}
 const status = ref<Status>()
 const members = ref<Member[]>([])
 const invitation = ref<LabInvitation>()
@@ -61,6 +69,7 @@ watch(tab, value => {
   join.value.invitation.token = ''
   notice.value = error.value = ''
   if (value === 'members') void run(load)
+  if (value === 'diagnostics') void inspectRaft()
 }, { immediate: true })
 function inspect(member: Member) {
   return run(async () => {
@@ -161,6 +170,28 @@ function rotate() {
         <p v-else-if="member.peer_address_released">Management address released</p>
         <UiButton v-else-if="member.node_id !== status?.node_id" variant="outline" :disabled="busy" @click="inspect(member)">{{ member.status === 'removed' ? 'Release management address…' : 'Preview removal' }}</UiButton>
       </section>
+    </template>
+    <template v-else-if="tab === 'diagnostics'">
+      <UiButton :disabled="busy" variant="surface" @click="inspectRaft">Refresh diagnostics</UiButton>
+      <template v-if="diagnostics">
+        <dl>
+          <dt>Observed</dt><dd>{{ diagnostics.observed_at }}</dd>
+          <dt>Leader</dt><dd>{{ diagnostics.leader_id ? hostName(diagnostics.leader_id) : 'No single leader observed' }}</dd>
+          <dt>Raft progress</dt><dd>{{ diagnostics.converged ? 'All active voters in sync' : 'Convergence unconfirmed' }}</dd>
+        </dl>
+        <p v-if="!diagnostics.converged" class="warning">Check host availability, voter lists and applied indexes. Refresh to check for catch-up.</p>
+        <section v-for="member in diagnostics.members" :key="member.node_id">
+          <h3>{{ hostName(member.node_id) }}</h3>
+          <dl v-if="member.raft">
+            <dt>Role</dt><dd>{{ member.raft.state }} · {{ member.raft.voter ? 'Voter' : 'Non-voter' }}</dd>
+            <dt>Observed leader</dt><dd>{{ member.raft.leader_id ? hostName(member.raft.leader_id) : 'Unknown' }}</dd>
+            <dt>Term</dt><dd>{{ member.raft.term }}</dd>
+            <dt>Applied / committed</dt><dd>{{ member.raft.applied_index }} / {{ member.raft.commit_index }}</dd>
+            <dt>Voters</dt><dd>{{ member.raft.voters.map(hostName).join(', ') || 'Unknown' }}</dd>
+          </dl>
+          <p v-else class="warning">Raft status unavailable</p>
+        </section>
+      </template>
     </template>
     <template v-else-if="tab === 'invite'">
       <p>Create a single-use invitation valid for 15 minutes. Share these details privately with the joining host.</p>

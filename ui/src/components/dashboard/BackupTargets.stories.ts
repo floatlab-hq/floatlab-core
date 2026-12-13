@@ -1,3 +1,4 @@
+import { userEvent, within } from 'storybook/test'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import type { Node, Stack } from '@floatlab/client'
 import BackupTargets from './BackupTargets.vue'
@@ -10,9 +11,16 @@ export const Monitoring: StoryObj<typeof meta> = {
   args: {
     stacks: [{ id: 'app', name: 'demo', primary_node: 'a' }] as Stack[],
     nodes: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }] as Node[],
-    api: { ...meta.args.api, listBackupTargets: async () => [{
+    api: { ...meta.args.api, request: async () => ({ dataset: 'floatlab/demo/data', dest_node_id: 'b', source_node_id: 'a', dest_dataset: 'floatlab/backups/a/floatlab/demo/data', source_guid: '987654321', dest_guid: '987654322', snapshot: 'fl-000001', readonly: true, mountpoint: 'none', backup_source: 'a', verified: false }), listBackupTargets: async () => [{
       stack_id: 'app', node_id: 'b', dataset: 'floatlab/demo/data', source_node_id: 'a', local_policy: 'h/24',
       enabled: true, cleanup_pending: false, schedule: 'h/24', monitoring_policy: { warning_age_seconds: 7200 },
     }] },
+  },
+}
+
+export const MismatchedReplica: StoryObj<typeof meta> = {
+  ...Monitoring,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Verify replica' }))
   },
 }

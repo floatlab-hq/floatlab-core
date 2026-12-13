@@ -76,6 +76,13 @@ func defineReplication(fixture *applianceFixture) {
 		}
 		firstPoint = source.recoveryPoint(dataset, backupID)
 		assertRecoveryPoint(t, source, dataset, firstPoint, backupID, true)
+		query := url.Values{"dataset": {dataset}, "dest_node_id": {backupID}}
+		check := source.client.object("GET", "/api/v1/storage/replication/"+stack+"/verification?"+query.Encode(), nil, 200)
+		if check["verified"] != true || check["snapshot"] != firstPoint || check["source_guid"] == "" ||
+			check["source_guid"] != check["dest_guid"] || check["backup_source"] != sourceID ||
+			check["readonly"] != true || check["mountpoint"] != "none" || check["dest_dataset"] != backupDataset {
+			t.Fatalf("verification disagrees with the retained ZFS replica: %+v", check)
+		}
 		source.replicateAndWait(stack, dataset, otherID)
 		assertRecoveryPoint(t, source, dataset, source.recoveryPoint(dataset, otherID), otherID, true)
 

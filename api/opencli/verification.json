@@ -1,0 +1,102 @@
+{
+  "commands": [
+    {
+      "name": "api",
+      "description": "Call the HTTP API directly",
+      "commands": [
+        {
+          "name": "verification",
+          "commands": [
+            {
+              "name": "verifyReplication",
+              "description": "Compare the held snapshot with an enabled backup destination",
+              "options": [
+                {
+                  "name": "--path-stack-id",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "stack_id",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--query-dataset",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "dataset",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--query-dest-node-id",
+                  "required": true,
+                  "arguments": [
+                    {
+                      "name": "dest_node_id",
+                      "required": true
+                    }
+                  ]
+                }
+              ],
+              "metadata": [
+                {
+                  "name": "floatlab",
+                  "value": {
+                    "http": {
+                      "method": "GET",
+                      "path": "/storage/replication/{stack_id}/verification",
+                      "parameters": [
+                        {
+                          "name": "stack_id",
+                          "in": "path",
+                          "option": "--path-stack-id",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "dataset",
+                          "in": "query",
+                          "option": "--query-dataset",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "name": "dest_node_id",
+                          "in": "query",
+                          "option": "--query-dest-node-id",
+                          "required": true,
+                          "schema": {
+                            "type": "string"
+                          }
+                        }
+                      ],
+                      "accept": "application/json"
+                    },
+                    "api": [
+                      {
+                        "operationId": "verifyReplication",
+                        "inputs": {
+                          "path/stack_id": "option:--path-stack-id",
+                          "query/dataset": "option:--query-dataset",
+                          "query/dest_node_id": "option:--query-dest-node-id"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

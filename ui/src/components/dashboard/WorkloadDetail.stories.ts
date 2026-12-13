@@ -18,6 +18,16 @@ export const Unavailable: StoryObj<typeof meta> = { args: { api: { ...interactiv
 
 export const Logs: StoryObj<typeof meta> = { args: { initialTab: 'logs' } }
 export const Metrics: StoryObj<typeof meta> = { args: { initialTab: 'metrics', api: { ...interactiveFixtureApi([stack]), getStackStats: async () => [{ label: 'CPU usage', unit: '%', points: [{ timestamp: 1793750400, value: 12.4 }] }, { label: 'Memory', unit: 'bytes', points: [{ timestamp: 1793750400, value: 134217728 }] }] } } }
+export const LegacyPlacement: StoryObj<typeof meta> = {
+  args: {
+    initialTab: 'compose',
+    api: {
+      ...interactiveFixtureApi([{ ...stack, compose_file: 'x-fl-stack: {schema_version: 1, primary_node: node-1}\nservices: {web: {image: nginx}}' }]),
+      request: async (_, init) => init?.method === 'POST' ? { backup_path: '.floatlab/compose-before-placement.yml' }
+        : { stack_id: stack.id, node_id: node.id, required: true, revision: 'preview', changes: [{ field: 'x-fl-stack.primary_node', node_id: node.id, node_name: node.name, role: 'primary' }] },
+    },
+  },
+}
 export const Compose: StoryObj<typeof meta> = { args: { initialTab: 'compose' } }
 export const Inspect: StoryObj<typeof meta> = { args: { initialTab: 'inspect' } }
 export const EditCompose: StoryObj<typeof meta> = { args: { initialTab: 'edit', api: interactiveFixtureApi([{ ...stack, compose_file: 'name: plex\nservices:\n  web:\n    image: nginx:alpine\n    ports: ["8080:80"]\nx-fl-stack:\n  nodes:\n    lab-alpha: {type: primary}\n' }]) } }

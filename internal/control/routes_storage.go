@@ -41,6 +41,7 @@ func registerStorageRoutes(r chi.Router, s *Server) {
 		r.Post("/storage/replication/{stack_id}/trigger", s.handleTriggerReplication)
 		r.Get("/storage/replication", s.handleListReplication)
 		r.Get("/storage/replication/{stack_id}/targets", s.handleBackupTargets)
+		r.Get("/storage/replication/{stack_id}/verification", s.handleVerifyReplication)
 		r.Put("/storage/replication/{stack_id}/targets", s.handlePutBackupTarget)
 		r.Delete("/storage/replication/{stack_id}/targets", s.handleRemoveBackupTarget)
 		r.Get("/storage/faults", s.handleListFaults)

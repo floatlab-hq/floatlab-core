@@ -119,3 +119,32 @@ describe('Live host detail', () => {
     expect(wrapper.get('[aria-label="Memory used history over the last hour"] polyline').attributes('points')).toBe('0,75 320,50')
   })
 })
+
+it('inspects service, network and log summaries and clears unavailable results', async () => {
+  const request = vi.fn().mockResolvedValueOnce({
+    services: [{ name: 'floatlab-control', state: 'running' }],
+    network: { config: { ipv4: { mode: 'dhcp' }, dns_servers: [] }, live: { addresses: ['192.0.2.1/24'], gateways: [], dns_servers: ['192.0.2.2'] } },
+    control_logs: [{ time: '2026-01-01T00:00:00Z', service: 'floatlab-control', event: 'HTTP 503' }], journal: [],
+  }).mockResolvedValueOnce({
+    services: [], network: { config: { ipv4: { mode: 'static' }, dns_servers: ['192.0.2.2'] }, live: { gateways: ['192.0.2.254'], addresses: null } },
+  }).mockResolvedValueOnce({ services: [] }).mockRejectedValueOnce(new Error('Host offline'))
+  const wrapper = mount(LiveHostDetail, { props: { node, apps: [], api: { request } } })
+  await wrapper.findAll('[role=tab]').find(item => item.text() === 'Diagnostics')!.trigger('click')
+  const button = wrapper.get('[role=tabpanel] button')
+  await button.trigger('click')
+  await flushPromises()
+  expect(request).toHaveBeenCalledWith('/nodes/node-1/diagnostics')
+  for (const value of ['running', '192.0.2.1/24', '192.0.2.2', 'HTTP 503', 'No recent events']) expect(wrapper.text()).toContain(value)
+  await button.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Log unavailable')
+  expect(wrapper.text()).toContain('192.0.2.254')
+  expect(wrapper.text()).toContain('None')
+  await button.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Network configuration unavailable')
+  expect(wrapper.text()).not.toContain('HTTP 503')
+  await button.trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toBe('Host offline')
+})

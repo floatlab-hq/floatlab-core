@@ -81,6 +81,28 @@ and its Vue workflow.
   execution or an interactive terminal. Use the app’s runtime, replication and
   backup menus for lifecycle, recovery and protection actions.
 
+### Diagnose and recover a deployment
+
+- **Settings → Lab members → Raft diagnostics** shows the leader, voter list,
+  term and applied and committed indexes reported by each active member.
+  Refresh after a host rejoins. A single sample cannot establish quorum.
+- **Host → Diagnostics → Check services** shows system services, containers,
+  network settings and recent event summaries from the control plane and
+  system journal. An unavailable source leaves a gap in the report.
+- **App → Compose → Check legacy placement** previews how the primary and
+  secondary references map to host names. Review the assignments, then select
+  **Back up and convert placement**. The owner saves the original file in
+  the project's private state directory and replaces the Compose file without
+  restarting containers. If the file changes, preview it again.
+- On a failed app, select **Inspect recovery**. Check the retained datasets
+  and resolve any blockers. Type the app name and select **Snapshot and retry**
+  to take a recursive safety snapshot before retrying the saved deployment.
+  The action preserves existing datasets and refuses conflicting mountpoints.
+- Under **Backups and recovery**, choose **Verify replica** on an enabled
+  target. FloatLab compares the held snapshot GUID with the destination and
+  checks its read-only state, mountpoint and recorded source. Verification
+  does not read file contents or perform a restore.
+
 **Add app → Create app** opens Monaco for pasting a `compose.yaml` file. The name field at the
 top stays in sync with `name:`. Select and reorder the primary, secondaries, and
 backups in the node sidebar. New secondaries default to `h/24` and new backups

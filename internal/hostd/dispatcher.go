@@ -63,6 +63,7 @@ func (d *Dispatcher) register() {
 	d.handle("compose.pull", d.composePull)
 	d.srv.Handle("compose.source.read", d.composeSourceRead)
 	d.handle("compose.source.write", d.composeSourceWrite)
+	d.handle("compose.source.migrate", d.composeSourceMigrate)
 	d.handle("compose.running-images", d.composeRunningImages)
 	d.handle("docker.image.lookup", d.lookupImage)
 	d.handle("fs.dataset.create", d.datasetCreate)
@@ -92,6 +93,9 @@ func (d *Dispatcher) register() {
 	d.handle("net.route.del", d.netRouteDel)
 	d.handle("net.veth.ensure", d.vethEnsure)
 	d.handle("net.veth.delete", d.vethDelete)
+	d.srv.Handle("fs.backup.held", heldSnapshot)
+	d.srv.Handle("fs.backup.inspect", inspectReplica)
+	d.srv.Handle("sys.diagnostics", d.serviceDiagnostics)
 	d.handle("sys.info", d.sysInfo)
 	d.handle("sys.version", func(context.Context, json.RawMessage) (any, error) {
 		return ipc.VersionResult{HostVersion: release.Version, GitCommit: release.GitCommit}, nil

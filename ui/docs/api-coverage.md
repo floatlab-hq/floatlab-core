@@ -15,6 +15,7 @@ When adding a management operation, update the relevant workflow, its interactio
 | App directory | `LiveDashboard` | `listStacks` | `GET /stacks` |
 | Host storage metrics | `LiveDashboard` | `getStorageStats` | `GET /stats/storage/{node_id}` |
 | Lab status | `LabMembership` | `getLabStatus` | `GET /lab/status` |
+| Raft diagnostics | `LabMembership` | `getClusterDiagnostics` | `GET /lab/diagnostics` |
 | Member list | `LabMembership` | `listLabMembers` | `GET /lab/members` |
 | Create invitation | `LabMembership` | `createLabInvitation` | `POST /lab/invitations` |
 | Join a lab | `LabMembership` | `joinLab` | `POST /lab/join` |
@@ -34,6 +35,7 @@ When adding a management operation, update the relevant workflow, its interactio
 | Save host settings | `HostRegistration` | `updateNode` | `PUT /nodes/{id}` |
 | Deregister a host | `HostRegistration` | `deleteNode` | `DELETE /nodes/{id}` |
 | Check host health | `LiveHostDetail` | `getNodeHealth` | `GET /nodes/{id}/health` |
+| Check services and network | `LiveHostDetail` | `getServiceDiagnostics` | `GET /nodes/{id}/diagnostics` |
 | Check app assignments | `LiveHostDetail` | `getNodeStacks` | `GET /nodes/{id}/stacks` |
 | Logs | `LiveHostDetail` | `getNodeLogs` | `GET /logs/nodes/{node_id}` |
 | Metrics | `LiveHostDetail` | `getNodeStats` | `GET /stats/nodes/{node_id}` |
@@ -94,6 +96,8 @@ Independent allocation requires a range assigned exclusively to the local host. 
 | Validate Compose | `CreateApp` | `validateStackCompose` | `POST /stacks/validate` |
 | Create an app | `CreateApp` | `createStack` | `POST /stacks` |
 | Start or re-provision | `AppPlateActions` | `startStack` | `POST /stacks/{id}/start` |
+| Inspect failed deployment | `DeploymentRecovery` | `inspectDeploymentRecovery` | `GET /stacks/{id}/recovery` |
+| Snapshot and retry | `DeploymentRecovery` | `recoverDeployment` | `POST /stacks/{id}/recovery` |
 | Stop | `AppPlateActions` | `stopStack` | `POST /stacks/{id}/stop` |
 | Restart | `AppPlateActions` | `restartStack` | `POST /stacks/{id}/restart` |
 | Move to another host | `LiveDashboard` | `moveStack` | `POST /stacks/{id}/move` |
@@ -104,6 +108,8 @@ Independent allocation requires a range assigned exclusively to the local host. 
 | View Compose | `WorkloadDetail` | `getStackConfig` | `GET /stacks/{id}/config` |
 | Save Compose | `WorkloadDetail` | `updateStackCompose` | `PUT /stacks/{id}/compose` |
 | Save and apply Compose | `WorkloadDetail` | `applyStackCompose` | `POST /stacks/{id}/compose/apply` |
+| Check legacy placement | `WorkloadDetail` | `previewComposeMigration` | `GET /stacks/{id}/compose/migration` |
+| Back up and convert placement | `WorkloadDetail` | `applyComposeMigration` | `POST /stacks/{id}/compose/migration` |
 | Upgrade images | `WorkloadDetail` | `upgradeStack` | `POST /stacks/{id}/upgrade` |
 | Containers | `WorkloadDetail` | `getStackContainers` | `GET /stacks/{id}/containers` |
 | Start container | `WorkloadDetail` | `startStackContainer` | `POST /stacks/{id}/containers/{containerId}/start` |
@@ -137,6 +143,7 @@ Open **System settings → Storage** to recover a removed app using its original
 | Delete a dataset snapshot | `StackSnapshots` | `deleteSnapshot` | `DELETE /storage/datasets/{stack_id}/snapshots/{name}` |
 | Restore a stopped app’s root dataset | `StackSnapshots` | `restoreSnapshot` | `POST /storage/datasets/{stack_id}/snapshots/{name}/restore` |
 | Backup targets | `BackupTargets` | `listBackupTargets` | `GET /storage/replication/{stack_id}/targets` |
+| Verify replica | `BackupTargets` | `verifyReplication` | `GET /storage/replication/{stack_id}/verification` |
 | Save a target | `BackupTargets` | `putBackupTarget` | `PUT /storage/replication/{stack_id}/targets` |
 | Remove a target | `BackupTargets` | `deleteBackupTarget` | `DELETE /storage/replication/{stack_id}/targets` |
 | Replicate now | `BackupTargets` | `triggerReplication` | `POST /storage/replication/{stack_id}/trigger` |

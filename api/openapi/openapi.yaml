@@ -20,6 +20,11 @@ info:
       notify.yaml    — Persistent notifications, silence, resolve
       stats.yaml     — VictoriaMetrics proxy: node/stack/storage metrics
       store.yaml     — ZFS pools, datasets, snapshots, replication jobs
+      cluster-diagnostics.yaml — Raft leadership and convergence
+      compose-migration.yaml — Legacy Compose placement conversion
+      recovery.yaml — Failed deployment inspection and protected retry
+      service-diagnostics.yaml — Host services, network and recent events
+      verification.yaml — Replication snapshot identity and backup properties
 
 servers:
   - url: /api/v1
@@ -67,6 +72,8 @@ tags:
 paths:
   /lab/status:
     $ref: './lab.yaml#/paths/~1lab~1status'
+  /lab/diagnostics:
+    $ref: './cluster-diagnostics.yaml#/paths/~1lab~1diagnostics'
   /lab/members:
     $ref: './lab.yaml#/paths/~1lab~1members'
   /lab/dns:
@@ -114,6 +121,10 @@ paths:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1compose'
   /stacks/{id}/compose/apply:
     $ref: './stacks.yaml#/paths/~1stacks~1{id}~1compose~1apply'
+  /stacks/{id}/compose/migration:
+    $ref: './compose-migration.yaml#/paths/~1stacks~1{id}~1compose~1migration'
+  /stacks/{id}/recovery:
+    $ref: './recovery.yaml#/paths/~1stacks~1{id}~1recovery'
   /settings/workload-upgrades:
     $ref: './stacks.yaml#/paths/~1settings~1workload-upgrades'
   /stacks/{id}/start:
@@ -164,6 +175,8 @@ paths:
     $ref: './nodes.yaml#/paths/~1nodes~1{id}'
   /nodes/{id}/health:
     $ref: './nodes.yaml#/paths/~1nodes~1{id}~1health'
+  /nodes/{id}/diagnostics:
+    $ref: './service-diagnostics.yaml#/paths/~1nodes~1{id}~1diagnostics'
   /nodes/{id}/stacks:
     $ref: './nodes.yaml#/paths/~1nodes~1{id}~1stacks'
 
@@ -302,6 +315,8 @@ paths:
     $ref: './store.yaml#/paths/~1storage~1replication~1{stack_id}~1trigger'
   /storage/replication/{stack_id}/targets:
     $ref: './store.yaml#/paths/~1storage~1replication~1{stack_id}~1targets'
+  /storage/replication/{stack_id}/verification:
+    $ref: './verification.yaml#/paths/~1storage~1replication~1{stack_id}~1verification'
   /storage/faults:
     $ref: './store.yaml#/paths/~1storage~1faults'
 

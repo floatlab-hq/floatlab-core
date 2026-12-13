@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError, idempotencyKey } from '@floatlab/client'
-import type { BackupApi, BackupRestoreApi, BackupTarget, Node, Stack } from '@floatlab/client'
+import type { HttpApi, components, BackupApi, BackupRestoreApi, BackupTarget, Node, Stack } from '@floatlab/client'
 import UiButton from '../UiButton.vue'
 import UiDropdown from '../UiDropdown.vue'
 import UiPlateCard from '../UiPlateCard.vue'
@@ -9,7 +9,7 @@ import { transferStatus } from '../../dashboard/protection'
 import StandaloneRestore from './StandaloneRestore.vue'
 import UiInput from '../UiInput.vue'
 import UiSelect from '../UiSelect.vue'
-const props = defineProps<{ api: BackupApi & Partial<BackupRestoreApi>; stacks: Stack[]; nodes: Node[] }>()
+const props = defineProps<{ api: BackupApi & Partial<BackupRestoreApi & HttpApi>; stacks: Stack[]; nodes: Node[] }>()
 const emit = defineEmits<{ restored: []; unauthorized: [] }>()
 const stack = ref('')
 const dataset = ref('')
@@ -34,6 +34,20 @@ function report(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 401) emit('unauthorized')
   else error.value = cause instanceof Error ? cause.message : 'Backup request failed'
 }
+const verification = ref<components['schemas']['ReplicationVerification']>()
+async function verify(target: BackupTarget) {
+  if (busy.value || !props.api.request) return
+  const version = ++generation
+  busy.value = true
+  verification.value = undefined
+  error.value = ''
+  try {
+    const query = new globalThis.URLSearchParams({ dataset: target.dataset, dest_node_id: target.node_id })
+    const result = await props.api.request(`/storage/replication/${encodeURIComponent(stack.value)}/verification?${query}`)
+    if (active && generation === version) verification.value = result as components['schemas']['ReplicationVerification']
+  } catch (cause) { if (active && generation === version) report(cause) }
+  finally { if (active && generation === version) busy.value = false }
+}
 const history = ref<Record<string, unknown>[]>([])
 const busy = ref(false)
 const error = ref('')
@@ -45,6 +59,7 @@ let active = true
 let poll: ReturnType<typeof setInterval> | undefined
 watch(() => props.stacks, stacks => { if (stacks.length === 1 && stack.value !== stacks[0]!.id) stack.value = stacks[0]!.id })
 async function refresh() {
+  verification.value = undefined
   const version = ++generation
   if (!stack.value) { targets.value = []; history.value = []; return }
   busy.value = true; error.value = ''
@@ -101,6 +116,19 @@ onBeforeUnmount(() => { active = false; generation++; clearInterval(poll) })
         <li v-for="target in targets" :key="target.dataset + target.node_id">
           {{ target.dataset }} → {{ nodes.find(item => item.id === target.node_id)?.name ?? target.node_id }} · {{ target.schedule }} · {{ target.enabled ? 'Enabled' : target.cleanup_pending ? 'Cleanup pending' : 'Removed' }}
           <UiButton v-if="target.enabled && writable" variant="plain" :disabled="busy" @click="dataset = target.dataset; node = target.node_id; loadPolicy()">Edit target</UiButton>
+          <UiButton v-if="target.enabled && api.request" variant="plain" :disabled="busy" @click="verify(target)">Verify replica</UiButton>
+          <section v-if="verification && verification.dataset === target.dataset && verification.dest_node_id === target.node_id" class="verification" aria-label="Replica verification">
+            <strong role="status">{{ verification.verified ? 'Snapshot and destination properties verified' : 'Replica verification failed' }}</strong>
+            <dl>
+              <dt>Held snapshot</dt><dd>{{ verification.snapshot }}</dd>
+              <dt>Source GUID</dt><dd>{{ verification.source_guid }}</dd>
+              <dt>Destination GUID</dt><dd>{{ verification.dest_guid || 'Snapshot missing' }}</dd>
+              <dt>Destination</dt><dd>{{ verification.dest_dataset }}</dd>
+              <dt>Read-only</dt><dd>{{ verification.readonly ? 'Yes' : 'No' }}</dd>
+              <dt>Mountpoint</dt><dd>{{ verification.mountpoint }} (expected none)</dd>
+              <dt>Backup source</dt><dd>{{ verification.backup_source || 'Unset' }} (expected {{ verification.source_node_id }})</dd>
+            </dl>
+          </section>
           <p v-if="target.error" role="alert">{{ target.error }}</p>
           <UiDropdown v-if="target.enabled" :label="`Backup actions for ${target.dataset}`" :heading="target.dataset" :items="[{id: 'run', label: 'Replicate now', disabled: busy || !writable}, {id: 'remove', label: 'Remove target', disabled: busy || !writable}]" @select="name => change(name as 'run' | 'remove', target)">
             <template #trigger="{ toggle, open, controls }"><UiPlateCard kind="backup" v-bind="transferStatus(history.filter(job => job.dest_node_id === target.node_id && job.dataset === target.dataset), 'Scheduled')" :host="nodes.find(item => item.id === target.node_id)?.name ?? target.node_id" :host-health="nodes.find(item => item.id === target.node_id)?.status" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
@@ -117,6 +145,8 @@ onBeforeUnmount(() => { active = false; generation++; clearInterval(poll) })
 </template>
 <style scoped>
 .backup-targets { display: grid; gap: 12px; }
+.verification dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); overflow-wrap: anywhere; }
+.verification dd { margin: 0; }
 summary { cursor: pointer; }
 details label { margin-block: var(--space-2); }
 label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

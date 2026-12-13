@@ -12,6 +12,58 @@ vi.mock('../ComposeEditor.vue', () => ({ default: {
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Workload detail', () => {
+  it('offers recovery for failed peer apps and placement changes on the primary', async () => {
+    const api = interactiveFixtureApi([stack])
+    const wrapper = mount(WorkloadDetail, { props: { api, stack: { ...stack, state: 'Failed' }, initialTab: 'compose' } })
+    await flushPromises()
+    expect(wrapper.find('[aria-label="Deployment recovery"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Placement migration"]').exists()).toBe(true)
+    await wrapper.setProps({ stack: { ...stack, state: 'Failed', replica: true } })
+    expect(wrapper.find('[aria-label="Deployment recovery"]').exists()).toBe(true)
+    expect(wrapper.find('[aria-label="Placement migration"]').exists()).toBe(false)
+  })
+  it('previews placement, requires a separate confirmation and reloads the migrated source', async () => {
+    const request = vi.fn()
+    const api = { ...interactiveFixtureApi([stack]), request }
+    const wrapper = mount(WorkloadDetail, { props: { api, stack, initialTab: 'compose' } })
+    await flushPromises()
+    const click = async (label: string) => {
+      await wrapper.findAll('button').find(b => b.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    const check = 'Check legacy placement'
+    const confirm = 'Back up and convert placement'
+    const preview = { stack_id: stack.id, required: true, revision: 'digest', changes: [{ field: 'x-fl-stack.primary_node', node_name: 'alpha', node_id: node.id, role: 'primary' }] }
+    request.mockResolvedValue(preview)
+    await click(check)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('/stacks/stack-1/compose/migration')
+    expect(wrapper.text()).toContain('alpha · primary')
+    await click('Cancel')
+    expect(wrapper.text()).not.toContain(confirm)
+    await click(check)
+    request.mockRejectedValueOnce(new Error('Compose changed'))
+    await click(confirm)
+    expect(wrapper.text()).toContain('Compose changed')
+    expect(wrapper.text()).not.toContain(confirm)
+    await click(check)
+    request.mockResolvedValueOnce({ backup_path: 'original.yml' })
+    vi.spyOn(api, 'getStackConfig').mockResolvedValueOnce('migrated document')
+    await click(confirm)
+    expect(request).toHaveBeenLastCalledWith('/stacks/stack-1/compose/migration', expect.objectContaining({ method: 'POST', body: '{"revision":"digest"}' }))
+    expect(wrapper.text()).toContain('original.yml')
+    expect(wrapper.get('pre').text()).toBe('migrated document')
+    expect(wrapper.emitted('updated')).toHaveLength(1)
+    request.mockResolvedValueOnce({ ...preview, required: false })
+    await click(check)
+    expect(wrapper.text()).toContain('No placement conversion needed')
+    request.mockResolvedValueOnce({ ...preview, stack_id: 'other' })
+    await click(check)
+    expect(wrapper.text()).toContain('Unexpected app')
+    request.mockRejectedValueOnce(new ApiError('expired', 401))
+    await click(check)
+    expect(wrapper.emitted('unauthorized')).toHaveLength(1)
+  })
   it('shows related data and settings in tabs without routing to the command palette', async () => {
     const api: FloatLabApi = interactiveFixtureApi([stack])
     const config = vi.spyOn(api, 'getStackConfig'), getStack = vi.spyOn(api, 'getStack')

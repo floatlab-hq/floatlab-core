@@ -1,0 +1,49 @@
+openapi: 3.0.3
+info:
+  title: FloatLab cluster diagnostics
+  version: 0.1.0
+paths:
+  /lab/diagnostics:
+    get:
+      operationId: getClusterDiagnostics
+      tags: [lab]
+      summary: Sample Raft progress on active lab members
+      description: Reports partial results when a host is offline. Convergence requires one leader, matching voter membership, term and committed and applied indexes. This sample does not establish quorum or authorize failover.
+      responses:
+        '200':
+          description: Point-in-time observations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [observed_at, converged, members]
+                properties:
+                  observed_at: {type: string, format: date-time}
+                  leader_id: {type: string, description: Present when exactly one responding node reports being leader}
+                  converged: {type: boolean}
+                  members:
+                    type: array
+                    items: {$ref: '#/components/schemas/RaftObservation'}
+        '401': {description: Authentication required}
+        '503': {description: Lab not configured}
+components:
+  schemas:
+    RaftObservation:
+      type: object
+      required: [node_id, reachable]
+      properties:
+        node_id: {type: string}
+        reachable: {type: boolean}
+        raft:
+          type: object
+          required: [state, voter, term, commit_index, applied_index, voters]
+          properties:
+            state: {type: string}
+            leader_id: {type: string, description: Leader observed by this member}
+            voter: {type: boolean}
+            term: {type: integer, format: int64}
+            commit_index: {type: integer, format: int64}
+            applied_index: {type: integer, format: int64}
+            voters:
+              type: array
+              items: {type: string}

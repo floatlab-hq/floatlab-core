@@ -135,3 +135,32 @@ x-fl-stack:
     expect(wrapper.text()).toContain('backed-up writable mounts')
   })
 })
+
+it('checks the selected destination, shows precise GUIDs and clears stale results on retry', async () => {
+  const props = fixture()
+  const verified = {
+    dataset: target.dataset, dest_node_id: 'b', source_node_id: 'a', dest_dataset: 'floatlab/backups/a/floatlab/demo/data',
+    source_guid: '18446744073709551615', dest_guid: '18446744073709551615', snapshot: 'fl-000001',
+    readonly: true, mountpoint: 'none', backup_source: 'a', verified: true,
+  }
+  const request = vi.fn().mockResolvedValueOnce(verified)
+    .mockResolvedValueOnce({ ...verified, verified: false, dest_guid: '', readonly: false, backup_source: '' })
+    .mockRejectedValueOnce(new ApiError('Expired', 401))
+  const wrapper = mount(BackupTargets, { props: { ...props, api: { ...props.api, request } } })
+  await flushPromises()
+  const button = wrapper.findAll('button').find(item => item.text() === 'Verify replica')!
+  await button.trigger('click')
+  await flushPromises()
+  expect(request).toHaveBeenCalledWith('/storage/replication/app/verification?dataset=floatlab%2Fdemo%2Fdata&dest_node_id=b')
+  expect(wrapper.text()).toContain('Snapshot and destination properties verified')
+  expect(wrapper.text().split(verified.source_guid)).toHaveLength(3)
+  await button.trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('Replica verification failed')
+  expect(wrapper.text()).toContain('Snapshot missing')
+  expect(wrapper.text()).toContain('Unset')
+  await button.trigger('click')
+  await flushPromises()
+  expect(wrapper.emitted('unauthorized')).toHaveLength(1)
+  expect(wrapper.text()).not.toContain('Replica verification failed')
+})

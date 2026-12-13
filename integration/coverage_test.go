@@ -50,7 +50,12 @@ func newCoverage(t testT) *coverageRun {
 	return run
 }
 func multiNodeOperation(op openapi.Operation) bool {
-	return strings.HasPrefix(op.Path, "/api/v1/lab/") || op.Path == "/api/v1/storage/backups" || op.Path == "/api/v1/storage/backups/restore" || op.Path == "/api/v1/failover/{stack_id}/preview" || op.Method == "POST" && (strings.Contains(op.Path, "/failover") || op.Path == "/api/v1/stacks/{id}/restore" || op.Path == "/api/v1/stacks/{id}/move" || strings.Contains(op.Path, "/storage/replication/"))
+	switch op.Path {
+	case "/api/v1/storage/backups", "/api/v1/storage/backups/restore", "/api/v1/failover/{stack_id}/preview",
+		"/api/v1/storage/replication/{stack_id}/verification":
+		return true
+	}
+	return strings.HasPrefix(op.Path, "/api/v1/lab/") || op.Method == "POST" && (strings.Contains(op.Path, "/failover") || op.Path == "/api/v1/stacks/{id}/restore" || op.Path == "/api/v1/stacks/{id}/move" || strings.Contains(op.Path, "/storage/replication/"))
 }
 
 func TestLabCoverageSeparatesRejectionFromSuccess(t *testing.T) {
@@ -73,6 +78,7 @@ func TestReplicaCoverageRequiresSeparateMultiNodeSuccess(t *testing.T) {
 		{Method: "GET", Path: "/api/v1/storage/backups"},
 		{Method: "POST", Path: "/api/v1/storage/backups/restore"},
 		{Method: "GET", Path: "/api/v1/failover/{stack_id}/preview"},
+		{Method: "GET", Path: "/api/v1/storage/replication/{stack_id}/verification"},
 	} {
 		if !multiNodeOperation(op) {
 			t.Fatalf("replica recovery operation must defer success to the multi-node suite: %+v", op)

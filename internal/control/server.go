@@ -128,6 +128,7 @@ func (s *Server) buildRouter() *chi.Mux {
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireAdminJWT)
 			r.Get("/lab/status", s.serveLab)
+			r.Get("/lab/diagnostics", s.handleClusterDiagnostics)
 			r.Get("/lab/members", s.serveLab)
 			r.Get("/lab/dns", s.handleLabDNS)
 			r.Put("/lab/dns", s.handleLabDNS)
@@ -142,6 +143,8 @@ func (s *Server) buildRouter() *chi.Mux {
 		registerHealthRoutes(r, s)
 		r.Group(func(r chi.Router) { r.Use(s.requireAdminJWT); r.Use(s.idempotency); registerNodeRoutes(r, s) })
 		registerStackRoutes(r, s)
+		registerRecoveryRoutes(r, s)
+		registerDiagnosticsRoutes(r, s)
 		registerCatalogRoutes(r, s, defaultAppCatalog)
 		registerNotificationDeliveryRoutes(r, s)
 		r.Group(func(r chi.Router) {

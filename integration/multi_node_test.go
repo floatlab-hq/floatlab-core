@@ -55,6 +55,25 @@ func defineLab(fixture *applianceFixture) {
 		t := integrationT()
 		second.join(first)
 		assertLabMembers(t, 2, first, second)
+		waitFor(t, 90*time.Second, func() error {
+			var sample struct {
+				LeaderID  string `json:"leader_id"`
+				Converged bool   `json:"converged"`
+				Members   []struct {
+					NodeID    string `json:"node_id"`
+					Reachable bool   `json:"reachable"`
+				} `json:"members"`
+			}
+			if err := first.json("GET", "/api/v1/lab/diagnostics", nil, &sample); err != nil {
+				return err
+			}
+			if len(sample.Members) != 2 || !sample.Members[0].Reachable || !sample.Members[1].Reachable ||
+				!sample.Converged || (sample.LeaderID != firstID && sample.LeaderID != second.nodeID()) {
+				return fmt.Errorf("waiting for both voters to converge: %+v", sample)
+			}
+			return nil
+		})
+		first.client.object("GET", "/api/v1/nodes/"+second.nodeID()+"/diagnostics", nil, 200)
 		mesh.check(t, first, second)
 		if first.nodeID() == second.nodeID() {
 			t.Fatal("enrollment duplicated the source identity")

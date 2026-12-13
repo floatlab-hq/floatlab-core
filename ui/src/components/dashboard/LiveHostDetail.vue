@@ -26,6 +26,17 @@ const props = defineProps<{
   loading?: boolean
 }>()
 const emit = defineEmits<{ close: []; changed: []; unauthorized: []; openApp: [id: string] }>()
+const diagnostics = ref<components['schemas']['ServiceDiagnostics']>()
+const eventSources = [['control_logs', 'Docker control logs'], ['journal', 'System journal']] as const
+watch(() => props.node.id, () => { diagnostics.value = undefined })
+function inspectServices() {
+  const id = props.node.id
+  return run(async () => {
+    diagnostics.value = undefined
+    const report = await props.api!.request('/nodes/' + encodeURIComponent(id) + '/diagnostics')
+    if (props.node.id === id) diagnostics.value = report as components['schemas']['ServiceDiagnostics']
+  })
+}
 const health = ref<components['schemas']['NodeHealth']>()
 const assignments = ref<{ id: string; name: string; state: string; role: string }[]>()
 const { busy, error, run } = useManagementRequest(() => emit('unauthorized'))
@@ -46,7 +57,7 @@ function checkHost(kind: 'health' | 'stacks') {
 const tab = ref('overview')
 const tabs = computed(() => [
   'overview', 'apps', 'storage', 'logs', 'metrics',
-  ...(props.api ? ['settings'] : []),
+  ...(props.api ? ['diagnostics', 'settings'] : []),
   ...(props.networkApi ? ['network'] : []),
   ...(props.updateApi ? ['updates'] : []),
 ].map(id => ({ id, label: id[0]!.toUpperCase() + id.slice(1) })))
@@ -145,6 +156,32 @@ function metricTrend(points: MetricPoint[]) {
               <dd>{{ item.role }} · {{ item.state }}</dd>
             </template>
           </dl>
+        </template>
+        <template v-else-if="active === 'diagnostics' && api">
+          <UiButton variant="surface" :disabled="busy" @click="inspectServices">{{ busy ? 'Checking services…' : 'Check services' }}</UiButton>
+          <template v-if="diagnostics">
+            <h2>Services</h2>
+            <dl>
+              <template v-for="service in diagnostics.services" :key="service.name">
+                <dt>{{ service.name }}</dt><dd>{{ service.state }}</dd>
+              </template>
+            </dl>
+            <h2>Network</h2>
+            <dl v-if="diagnostics.network">
+              <dt>IPv4</dt><dd>{{ diagnostics.network.config.ipv4.mode }} {{ diagnostics.network.config.ipv4.address }}</dd>
+              <dt>Live addresses</dt><dd>{{ diagnostics.network.live.addresses?.join(', ') || 'None' }}</dd>
+              <dt>Gateways</dt><dd>{{ diagnostics.network.live.gateways?.join(', ') || 'None' }}</dd>
+              <dt>Configured DNS</dt><dd>{{ diagnostics.network.config.dns_servers?.join(', ') || 'Automatic' }}</dd>
+              <dt>Live DNS</dt><dd>{{ diagnostics.network.live.dns_servers?.join(', ') || 'None' }}</dd>
+            </dl>
+            <p v-else>Network configuration unavailable</p>
+            <p>Up to 40 recent events per log. Sensitive details are omitted.</p>
+            <details v-for="[key, title] in eventSources" :key="key">
+              <summary>{{ title }}</summary>
+              <pre v-if="diagnostics[key]?.length">{{ diagnostics[key].map(entry => `${entry.time} ${entry.service} · ${entry.event}`).join('\n') }}</pre>
+              <p v-else>{{ diagnostics[key] ? 'No recent events' : 'Log unavailable' }}</p>
+            </details>
+          </template>
         </template>
         <HostRegistration v-else-if="active === 'settings' && api" :api="api" :node="node" @changed="emit('changed')" @removed="emit('close'); emit('changed')" @unauthorized="emit('unauthorized')" />
         <HostNetworkSettings v-else-if="active === 'network' && networkApi" :key="node.id" :api="networkApi" :node="node" @changed="emit('changed')" @unauthorized="emit('unauthorized')" />

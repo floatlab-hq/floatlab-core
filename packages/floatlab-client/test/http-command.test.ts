@@ -20,6 +20,7 @@ const sample = (schema: Record<string, any> = {}): any => {
   if (schema.type === "array") return Array.from({length: schema.minItems ?? 0}, () => sample(schema.items));
   if (schema.type === "boolean") return true;
   if (schema.type === "integer" || schema.type === "number") return schema.minimum ?? 1;
+  if (schema.pattern === "^[a-f0-9]{64}$") return "a".repeat(64);
   return schema.pattern === "^[0-9]{6}$" ? "123456" : "sample";
 };
 
