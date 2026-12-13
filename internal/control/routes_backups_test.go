@@ -134,3 +134,111 @@ func TestBackupTargetAPIValidationAndCleanupContract(t *testing.T) {
 		t.Fatalf("stale source replication allowed: %d %s", failoverResponse.Code, failoverResponse.Body.String())
 	}
 }
+
+func TestManualReplicationAdmissionAndHistory(t *testing.T) {
+	s, db := peerWorkloadServer(t, "source")
+	ctx := t.Context()
+	for _, id := range []string{"source", "backup", "unreachable"} {
+		node := &config.Node{ID: id, Name: id}
+		if id == "backup" {
+			node.Addresses = []config.NodeAddress{{Type: "LAN-6", Address: "fd00::2"}}
+		}
+		if err := s.store.CreateNode(ctx, node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stack := &config.Stack{ID: "app", Name: "demo", PrimaryNodeID: "source", BackupNodeID: "backup", ZFSDataset: "floatlab/demo", ComposeYAML: backupRestoreCompose}
+	if err := s.store.CreateStack(ctx, stack); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"backup", "unreachable"} {
+		if err := s.store.PutBackupTarget(ctx, config.BackupTarget{StackID: stack.ID, Dataset: "floatlab/demo/data", NodeID: id, SourceNodeID: "source", Schedule: "h/24"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/api/v1/storage/replication/app/trigger"
+	for _, suffix := range []string{"", "?dataset=floatlab/demo/unknown"} {
+		resp := peerRequest(t, s, "POST", path+suffix, "")
+		if resp.Code != 400 {
+			t.Errorf("accepted invalid destination selection %q: %d %s", suffix, resp.Code, resp.Body)
+		}
+		rows, err := db.Query(ctx, rqlite.Statement{SQL: "SELECT id FROM tasks"})
+		if err != nil || len(rows.Values) != 0 {
+			t.Errorf("rejected selection %q left work queued: %+v %v", suffix, rows, err)
+		}
+	}
+	// A database failure after the snapshot insert must roll back the whole batch.
+	if err := db.Execute(ctx, []rqlite.Statement{{SQL: `CREATE TRIGGER reject_transfer BEFORE INSERT ON tasks
+		WHEN NEW.type = 'repl.trigger' BEGIN SELECT RAISE(ABORT, 'transfer rejected'); END`}}); err != nil {
+		t.Fatal(err)
+	}
+	if failed := peerRequest(t, s, "POST", path+"?dest_node_id=backup&dataset=floatlab/demo/data", ""); failed.Code != 500 {
+		t.Fatalf("expected transfer failure: %d %s", failed.Code, failed.Body)
+	}
+	if rows, err := db.Query(ctx, rqlite.Statement{SQL: "SELECT id FROM tasks"}); err != nil || len(rows.Values) != 0 {
+		t.Fatalf("failed transfer left an orphan snapshot: %+v %v", rows, err)
+	}
+	if err := db.Execute(ctx, []rqlite.Statement{{SQL: "DROP TRIGGER reject_transfer"}}); err != nil {
+		t.Fatal(err)
+	}
+	resp := peerRequest(t, s, "POST", path+"?dest_node_id=backup", "")
+	if resp.Code != 202 || strings.Contains(resp.Body.String(), "started_at") {
+		t.Errorf("queued response: %d %s", resp.Code, resp.Body)
+	}
+	history := func() map[string]any {
+		t.Helper()
+		resp := peerRequest(t, s, "GET", "/api/v1/storage/replication?stack_id=app", "")
+		var jobs []map[string]any
+		if resp.Code != 200 || json.Unmarshal(resp.Body.Bytes(), &jobs) != nil || len(jobs) != 1 {
+			t.Fatalf("history: %d %s", resp.Code, resp.Body)
+		}
+		return jobs[0]
+	}
+	if row := history(); row["started_at"] != nil || row["completed_at"] != nil || row["state"] != "idle" {
+		t.Errorf("pending job: %+v", row)
+	}
+	if err := db.Execute(ctx, []rqlite.Statement{
+		{SQL: "UPDATE tasks SET state='done', started_at='2026-11-01 01:02:03', updated_at='2026-11-01 01:02:30'"},
+		{SQL: "UPDATE stacks SET primary_node_id='backup' WHERE id='app'"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row := history()
+	if row["source_node_id"] != "source" || row["started_at"] != "2026-11-01T01:02:03Z" || row["completed_at"] != "2026-11-01T01:02:30Z" {
+		t.Fatalf("lost original source or worker times: %+v", row)
+	}
+}
+
+func TestLegacyReplicationNeverReactivatesRemovedTarget(t *testing.T) {
+	s, db := peerWorkloadServer(t, "primary")
+	ctx := t.Context()
+	for _, id := range []string{"primary", "backup"} {
+		if err := s.store.CreateNode(ctx, &config.Node{ID: id, Name: id, Addresses: []config.NodeAddress{{Type: "LAN-6", Address: "fd00::2"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stack := &config.Stack{ID: "legacy", Name: "legacy", PrimaryNodeID: "primary", BackupNodeID: "backup", ZFSDataset: "floatlab/legacy", ComposeYAML: backupRestoreCompose}
+	if err := s.store.CreateStack(ctx, stack); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/v1/storage/replication/legacy/trigger"
+	if resp := peerRequest(t, s, "POST", path, ""); resp.Code != 202 {
+		t.Fatalf("legacy trigger: %d %s", resp.Code, resp.Body)
+	}
+	if err := s.store.RemoveBackupTarget(ctx, stack.ID, stack.ZFSDataset, "backup"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Execute(ctx, []rqlite.Statement{{SQL: "UPDATE backup_targets SET cleanup_pending=0"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Use a distinct idempotency key for a new request after cleanup.
+	req := httptest.NewRequest("POST", path, nil)
+	req.Header.Set("Authorization", "Bearer "+signedToken(t, "test-secret", []string{"admin"}))
+	req.Header.Set("Idempotency-Key", "after-removal")
+	resp := httptest.NewRecorder()
+	s.Handler().ServeHTTP(resp, req)
+	targets, err := s.store.BackupTargets(ctx, stack.ID)
+	if resp.Code != 400 || err != nil || len(targets) != 1 || targets[0].Enabled {
+		t.Fatalf("removed destination was selected: %d %s %+v %v", resp.Code, resp.Body, targets, err)
+	}
+}

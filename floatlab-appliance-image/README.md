@@ -96,10 +96,11 @@ Internal service and executable names remain `floatlab-control`.
 
 Configure GitHub secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and repository
 variable `DOCKERHUB_NAMESPACE` (a secret with that name is also supported). The token must permit pushing to that namespace.
-GHCR uses `GITHUB_TOKEN` with package-write permission. Management builds once,
-checks the homepage, JavaScript, CSS and versioned API from the running image,
-pushes versioned tags to both registries and verifies matching image IDs before
-creating its GitHub release. Metadata records each registry's own digest.
+GHCR uses `GITHUB_TOKEN` with package-write permission. Management builds once
+and checks the homepage, JavaScript, CSS and versioned API against the pinned
+rqlite image. The check verifies rqlite's running version. Publication records
+each registry's digest, checks that the image IDs agree and rejects a manifest
+whose rqlite pin differs from the one tested.
 There is no mutable `latest` tag. A failed push can leave one registry populated;
 retry the failed release workflow before consuming its artifacts.
 
@@ -114,11 +115,13 @@ ISO lock using GitHub CLI authentication, Go and Docker Buildx:
 go run ./scripts/release lock --host host-v0.1.0 --manage manage-v0.1.0
 ```
 
-Commit `releases/iso.lock.json` before creating an `iso-v` tag. The initial lock
-is deliberately unconfigured: release assets and their real hashes do not exist
-until the first host/manage releases. The command pins their manifests and
-sidecar digests. Already pinned sidecars stay pinned; replace a sidecar entry
-with a new version tag and rerun the command when upgrading it.
+Commit `releases/iso.lock.json` before creating an `iso-v` tag. The lock command
+downloads both manifests and checks the host range, image identities and sidecar
+pins. The three sidecars must match the selected management manifest exactly.
+When changing a sidecar, set its candidate tag and digest in `sidecars` before
+building management. For rqlite, update `releases/rqlite-compatibility.json`
+only after qualifying each advertised source. After publication, regenerate
+the ISO lock and run `go run ./scripts/release validate-lock`.
 
 The ISO workflow downloads the locked artifacts, verifies their hashes and
 compatibility, saves all four container images, and builds only the installer
@@ -131,25 +134,28 @@ fields in the installation manifest.
 
 Bundle assembly derives each install-time image ID from the saved image's
 configuration bytes, independent of the build daemon's image store. Before
-publication, CI extracts the images and metadata from the finished ISO and checks
-all four IDs, Linux/amd64 configurations, archive tags, and Compose references.
-Any mismatch fails the release before its assets are uploaded. To run the same
-check locally with Go and `xorriso` installed:
+publication, CI compares the embedded manifest with the release copy and
+verifies the total size and all eight payload checksums, including the host
+archive and EFI file. It checks all four image IDs, Linux/amd64 configurations,
+archive tags and Compose references. Any mismatch fails the release before
+upload. To run the same check locally, install Go and `xorriso` and run
 
 ```bash
-go run ./scripts/release verify-iso /path/to/floatlab-installer.iso
+go run ./scripts/release verify-iso /path/to/floatlab-installer.iso --manifest /path/to/floatlab-manifest.json
 ```
 
-Management's host range lives in `pkg/release/compatibility.json`: minimum is
+Omit `--manifest` to check only against the embedded manifest.
+
+Management's host range lives in `pkg/release/compatibility.json`. The minimum is
 inclusive, maximum exclusive. Hostd's Unix-socket `sys.version` command reports
 `host_version` and `git_commit` from its running binary. Management checks each
 registered host at startup and every 30 seconds. Incompatible, unavailable or
 unrecognised versions raise one advisory alert per node and resolve on recovery.
 Management, migrations, host operations and readiness continue normally. ISO
-publication rejects incompatible host/manage combinations. Host `0.1.0` initially
-supports management requiring `>=0.1.0 <0.2.0`.
-
-Existing-installation updates and rollback tooling are not part of these releases.
+publication rejects incompatible host/manage combinations. An installation
+pairing does not establish support for an in-place update. See the
+[release readiness review](../plans/RELEASE_READINESS.md) and
+[update and rollback instructions](../README.md#appliance-updates).
 
 ## Console installation
 
@@ -485,14 +491,12 @@ This scaffold sets Docker's `data-root` to `/floatlab/system/docker` and explici
 
 ### Compose seeding
 
-The ISO contains a template Compose file. It is installed only when `/floatlab/system/docker-compose.yml` is absent, allowing FloatLab to own upgrades after initial seed. The control-plane image is built from the same source and embedded in the ISO; third-party service images are fetched during installation finalization and must be pinned by digest before release.
+The ISO contains a template Compose file. It is installed only when `/floatlab/system/docker-compose.yml` is absent, allowing FloatLab to own upgrades after initial seed. Released ISOs include the verified control, rqlite, VictoriaMetrics and VictoriaLogs image archives for offline installation.
 
 ## Next implementation work
 
-1. Replace placeholder container tags with immutable digests.
-2. Decide whether release images also embed the third-party service images for fully offline seeding.
-3. Add NixOS VM tests for pool-present, pool-absent, and Compose-seed paths.
-4. Add PXE outputs (`kernel`, `initrd`, and squashfs/root image) after the ISO path is stable.
+1. Verify pool-present, pool-absent and Compose-seed paths on the candidate appliance.
+2. Add PXE outputs (`kernel`, `initrd`, and squashfs/root image) after the ISO path is stable.
 
 ### Installer SSH key import
 

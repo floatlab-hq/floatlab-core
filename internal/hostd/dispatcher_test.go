@@ -20,6 +20,28 @@ import (
 
 type datasetListStore struct{ store.ZFSStore }
 
+func TestExistingCloneMustMatchSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$*" in
+"list -H -o name tank/stage") echo tank/stage ;;
+"get -H -o value origin tank/stage") test -n "$ORIGIN" || exit 1; echo "$ORIGIN" ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "zfs"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	for _, origin := range []string{"tank/data@point", "tank/data@other", "tank/other@point", "-", ""} {
+		t.Setenv("ORIGIN", origin)
+		_, err := (&Dispatcher{}).datasetClone(t.Context(), json.RawMessage(`{"snapshot":"tank/data@point","target":"tank/stage"}`))
+		if (err == nil) != (origin == "tank/data@point") {
+			t.Fatalf("existing clone origin %q: %v", origin, err)
+		}
+	}
+}
+
 func (datasetListStore) DatasetList(context.Context, string) ([]store.DatasetInfo, error) {
 	data, snapshots := int64(4096), int64(0)
 	return []store.DatasetInfo{

@@ -547,6 +547,13 @@ func (d *Dispatcher) datasetClone(ctx context.Context, raw json.RawMessage) (any
 		return nil, fmt.Errorf("invalid clone target")
 	}
 	if _, err := runShell(ctx, "zfs", "list", "-H", "-o", "name", p.Target); err == nil {
+		origin, err := runShell(ctx, "zfs", "get", "-H", "-o", "value", "origin", p.Target)
+		if err != nil {
+			return nil, fmt.Errorf("inspect existing clone %s: %w", p.Target, err)
+		}
+		if strings.TrimSpace(origin) != p.Snapshot {
+			return nil, fmt.Errorf("existing dataset %s is not a clone of %s", p.Target, p.Snapshot)
+		}
 		return map[string]string{"dataset": p.Target}, nil
 	}
 	_, err := runShell(ctx, "zfs", "clone", p.Snapshot, p.Target)

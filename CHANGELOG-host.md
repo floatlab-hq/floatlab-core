@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- Reconcile direct WireGuard links and host IPv6 routes for new labs. Restrict each link to its enrolled peer and withdraw routes when membership ends.
+- Pair with management 0.6.0 for stack stop and teardown. Stopping a project keeps its containers, volumes and address available for restart.
+- Report separate ZFS data and snapshot sizes for app storage on primary and backup hosts.
+- Reject stale replication work, preserve interrupted receives when inspection is inconclusive, and verify the source snapshot before reusing a clone.
+- No in-place host upgrade sources are qualified for this release.
+
 ## 0.5.0
 
 - Track archive-import ownership on workload datasets so interrupted imports can safely resume or clean up.

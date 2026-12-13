@@ -28,16 +28,17 @@ import (
 )
 
 type enrollmentRequest struct {
-	Token             string `json:"token"`
-	NodeID            string `json:"node_id"`
-	PeerURL           string `json:"peer_url"`
-	RaftAddress       string `json:"raft_address"`
-	RQLiteAddress     string `json:"rqlite_address"`
-	CSR               string `json:"csr"`
-	SSHHostKey        string `json:"ssh_host_key"`
-	SSHReplicationKey string `json:"ssh_replication_key"`
-	RetryTimestamp    int64  `json:"retry_timestamp,omitempty"`
-	RetrySignature    string `json:"retry_signature,omitempty"`
+	Token              string `json:"token"`
+	NodeID             string `json:"node_id"`
+	PeerURL            string `json:"peer_url"`
+	RaftAddress        string `json:"raft_address"`
+	RQLiteAddress      string `json:"rqlite_address"`
+	CSR                string `json:"csr"`
+	SSHHostKey         string `json:"ssh_host_key"`
+	SSHReplicationKey  string `json:"ssh_replication_key"`
+	WireGuardPublicKey string `json:"wireguard_public_key,omitempty"`
+	RetryTimestamp     int64  `json:"retry_timestamp,omitempty"`
+	RetrySignature     string `json:"retry_signature,omitempty"`
 }
 type enrollmentResponse struct {
 	LabID                string            `json:"lab_id"`
@@ -82,7 +83,8 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 	if err != nil || (time.Now().After(expires) && (!replaying || !verifyEnrollmentRetry(req))) {
 		return enrollmentResponse{}, errors.New("invitation expired")
 	}
-	if fmt.Sprint(row[0]) != s.Snapshot().LabID {
+	state := s.snapshot()
+	if fmt.Sprint(row[0]) != state.LabID {
 		return enrollmentResponse{}, errors.New("invitation lab identity mismatch")
 	}
 	if row[2] != nil && fmt.Sprint(row[2]) != "" && fmt.Sprint(row[2]) != req.NodeID {
@@ -91,13 +93,24 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 	if row[3] != nil && fmt.Sprint(row[3]) != "" && fmt.Sprint(row[3]) != csrHash {
 		return enrollmentResponse{}, errors.New("invitation already bound to another key")
 	}
+	prefix := state.Members[0].MeshPrefix
+	if prefix != "" && (req.WireGuardPublicKey == "" || !verifyEnrollmentRetry(req)) {
+		return enrollmentResponse{}, errors.New("signed WireGuard key required for mesh enrollment")
+	}
 	var response enrollmentResponse
 	if row[4] != nil && fmt.Sprint(row[4]) != "" {
 		if err = json.Unmarshal([]byte(fmt.Sprint(row[4])), &response); err != nil {
 			return response, err
 		}
+		if len(response.Members) == 0 || response.Members[0].MeshPrefix != prefix {
+			return response, errors.New("enrollment mesh prefix mismatch")
+		}
+		if err = validateMesh(response.Members, nil, req.NodeID, req.WireGuardPublicKey); err != nil {
+			return response, err
+		}
+
 	} else {
-		for _, m := range s.Snapshot().Members {
+		for _, m := range state.Members {
 			if m.NodeID == req.NodeID {
 				return response, errors.New("node ID already used; removed IDs cannot re-enroll")
 			}
@@ -115,7 +128,7 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 		if err != nil {
 			return response, errors.New("this node is not the enrollment authority")
 		}
-		cert, err := signCSR(ca, key, []byte(req.CSR), s.Snapshot().LabID, req.NodeID, req.PeerURL, req.RaftAddress, req.RQLiteAddress)
+		cert, err := signCSR(ca, key, []byte(req.CSR), state.LabID, req.NodeID, req.PeerURL, req.RaftAddress, req.RQLiteAddress)
 		if err != nil {
 			return response, err
 		}
@@ -130,7 +143,14 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 			}
 		}
 		m := Member{NodeID: req.NodeID, PeerURL: req.PeerURL, RaftAddress: req.RaftAddress, RQLiteAddress: req.RQLiteAddress, CertificateFingerprint: fingerprintPEM(cert), Status: "enrolling", SSHHostKey: req.SSHHostKey, SSHReplicationKey: req.SSHReplicationKey}
-		response = enrollmentResponse{LabID: s.Snapshot().LabID, CAPEM: string(ca), CertificatePEM: string(cert), BootstrapRaftAddress: s.cfg.RaftAddress, Members: append(s.Snapshot().Members, m)}
+		if prefix != "" {
+			m.MeshPrefix = prefix
+			m.WireGuardPublicKey = req.WireGuardPublicKey
+		}
+		response = enrollmentResponse{LabID: state.LabID, CAPEM: string(ca), CertificatePEM: string(cert), BootstrapRaftAddress: s.cfg.RaftAddress, Members: append(state.Members, m)}
+		if err = validateMesh(response.Members, state.Members, req.NodeID, req.WireGuardPublicKey); err != nil {
+			return response, err
+		}
 		// Never persist exported JWT or encryption keys in the invitation response.
 		body, _ := json.Marshal(response)
 		claim, err := s.cfg.DB.Request(ctx, rqlite.Statement{SQL: `UPDATE lab_invitations SET claimed_by=?,csr_hash=?,response=? WHERE token_hash=? AND claimed_by IS NULL RETURNING token_hash`, Params: []interface{}{req.NodeID, csrHash, string(body), tokenHash}})
@@ -140,11 +160,8 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 		if len(claim.Values) != 1 {
 			return response, errors.New("invitation claimed concurrently; retry")
 		}
-		if err = s.putMember(ctx, m); err != nil {
-			return response, err
-		}
 	}
-	// An interrupted putMember is retried from the durable invitation claim.
+	// An interrupted member insert is retried from the durable invitation claim.
 	for _, m := range response.Members {
 		if m.NodeID == req.NodeID {
 			current, e := s.cfg.DB.QueryStrong(ctx, rqlite.Statement{SQL: `SELECT body FROM lab_members WHERE node_id=?`, Params: []interface{}{m.NodeID}})
@@ -159,11 +176,12 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 				if existing.Status == "removed" || existing.Status == "removing" {
 					return response, errors.New("removed enrollment identity")
 				}
-				if existing.Status == "active" {
-					continue
+				if existing.WireGuardPublicKey != m.WireGuardPublicKey || existing.MeshPrefix != m.MeshPrefix || (existing.Status == "enrolling" && existing.CertificateFingerprint != m.CertificateFingerprint) {
+					return response, errors.New("enrollment identity changed")
 				}
+				continue
 			}
-			if err = s.putMember(ctx, m); err != nil {
+			if err = s.writeMember(ctx, m, true); err != nil {
 				return response, err
 			}
 		}
@@ -171,6 +189,8 @@ func (s *Service) enroll(ctx context.Context, req enrollmentRequest) (enrollment
 	if err = s.RefreshTrust(ctx); err != nil {
 		return response, err
 	}
+	// Never send a stale set of peers from a replayed invitation.
+	response.Members = s.snapshot().Members
 	if s.cfg.ExportSecrets != nil {
 		response.Secrets, err = s.cfg.ExportSecrets(ctx)
 	}
@@ -301,11 +321,11 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (Member, error) {
 		if err = s.cfg.RequireEmpty(ctx); err != nil {
 			return Member{}, fmt.Errorf("joining appliance must be empty: %w", err)
 		}
-		if len(s.Snapshot().Members) != 1 {
+		if len(s.snapshot().Members) != 1 {
 			return Member{}, errors.New("cannot merge existing labs")
 		}
 		journal = joinJournal{Request: req, Phase: "validated"}
-		if err = BackupDirectory(s.cfg.DataDir, filepath.Join(filepath.Dir(s.cfg.DataDir), "lab-before-join-"+s.Snapshot().LabID)); err != nil {
+		if err = BackupDirectory(s.cfg.DataDir, filepath.Join(filepath.Dir(s.cfg.DataDir), "lab-before-join-"+s.snapshot().LabID)); err != nil {
 			return Member{}, err
 		}
 		if err = update.WriteJSON(journalPath, journal); err != nil {
@@ -334,7 +354,7 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (Member, error) {
 		if err != nil {
 			return Member{}, err
 		}
-		enroll := enrollmentRequest{Token: req.Invitation.Token, NodeID: s.cfg.NodeID, PeerURL: req.PeerURL, RaftAddress: req.RaftAddress, RQLiteAddress: req.RQLiteAddress, CSR: string(csr), SSHHostKey: s.cfg.SSHHostKey, SSHReplicationKey: s.cfg.SSHReplicationKey}
+		enroll := enrollmentRequest{Token: req.Invitation.Token, NodeID: s.cfg.NodeID, PeerURL: req.PeerURL, RaftAddress: req.RaftAddress, RQLiteAddress: req.RQLiteAddress, CSR: string(csr), WireGuardPublicKey: s.cfg.WireGuardPublicKey, SSHHostKey: s.cfg.SSHHostKey, SSHReplicationKey: s.cfg.SSHReplicationKey}
 		if err = signEnrollmentRetry(&enroll, key, time.Now().Unix()); err != nil {
 			return Member{}, err
 		}
@@ -345,6 +365,9 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (Member, error) {
 		if response.LabID != req.Invitation.LabID {
 			return Member{}, errors.New("enrollment lab identity mismatch")
 		}
+		if err = validateMesh(response.Members, nil, s.cfg.NodeID, s.cfg.WireGuardPublicKey); err != nil {
+			return Member{}, err
+		}
 		journal.Bundle = JoinBundle{LabID: response.LabID, NodeID: s.cfg.NodeID, BootstrapRaftAddress: response.BootstrapRaftAddress, PeerURL: req.PeerURL, RaftAddress: req.RaftAddress, RQLiteAddress: req.RQLiteAddress, CAPath: filepath.Join(s.cfg.DataDir, "ca.pem"), CertificatePath: filepath.Join(s.cfg.DataDir, "node.pem"), PrivateKeyPath: filepath.Join(s.cfg.DataDir, "node-key.pem"), CAPEM: response.CAPEM, CertificatePEM: response.CertificatePEM, PrivateKeyPEM: string(key), Secrets: response.Secrets}
 		journal.Phase = "credentials"
 		journal.Members = response.Members
@@ -352,6 +375,9 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (Member, error) {
 		if err = update.WriteJSON(journalPath, journal); err != nil {
 			return Member{}, err
 		}
+	}
+	if err := validateMesh(journal.Members, nil, s.cfg.NodeID, s.cfg.WireGuardPublicKey); err != nil {
+		return Member{}, err
 	}
 	if journal.Phase == "credentials" {
 		if err := s.installIdentity([]byte(journal.Bundle.CAPEM), []byte(journal.Bundle.CertificatePEM), []byte(journal.Bundle.PrivateKeyPEM)); err != nil {
@@ -428,13 +454,13 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (Member, error) {
 		return Member{}, err
 	}
 	var member Member
-	for _, m := range s.Snapshot().Members {
+	for _, m := range s.snapshot().Members {
 		if m.NodeID == s.cfg.NodeID {
 			member = m
 		}
 	}
-	if member.NodeID == "" {
-		return Member{}, errors.New("local node missing from joined membership")
+	if member.NodeID == "" || (member.Status != "active" && member.Status != "enrolling") {
+		return Member{}, errors.New("local node missing or revoked in joined membership")
 	}
 	member.Status = "active"
 	if err := s.putMember(ctx, member); err != nil {
@@ -461,7 +487,11 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (Member, error) {
 func enrollmentRetryDigest(req enrollmentRequest) [sha256.Size]byte {
 	tokenHash := sha256.Sum256([]byte(req.Token))
 	csrHash := sha256.Sum256([]byte(req.CSR))
-	return sha256.Sum256([]byte(fmt.Sprintf("FloatLab enrollment retry\n%x\n%s\n%x\n%d", tokenHash, req.NodeID, csrHash, req.RetryTimestamp)))
+	message := fmt.Sprintf("FloatLab enrollment retry\n%x\n%s\n%x\n%d", tokenHash, req.NodeID, csrHash, req.RetryTimestamp)
+	if req.WireGuardPublicKey != "" {
+		message += "\n" + req.WireGuardPublicKey
+	}
+	return sha256.Sum256([]byte(message))
 }
 
 func signEnrollmentRetry(req *enrollmentRequest, keyPEM []byte, timestamp int64) error {

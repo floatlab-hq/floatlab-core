@@ -64,7 +64,7 @@ func (s *Service) RotateIdentity(ctx context.Context, req RotationRequest) (Rota
 				return other.Status, errors.New("resume existing credential rotation")
 			}
 		}
-		for _, m := range s.Snapshot().Members {
+		for _, m := range s.snapshot().Members {
 			if m.NodeID == s.cfg.NodeID {
 				journal.OldMember = m
 			}
@@ -84,7 +84,7 @@ func (s *Service) RotateIdentity(ctx context.Context, req RotationRequest) (Rota
 		if err != nil {
 			return journal.Status, err
 		}
-		cert, err := signCSR(ca, caKey, csr, s.Snapshot().LabID, s.cfg.NodeID, s.cfg.PeerURL, s.cfg.RaftAddress, s.cfg.RQLiteAddress)
+		cert, err := signCSR(ca, caKey, csr, s.snapshot().LabID, s.cfg.NodeID, s.cfg.PeerURL, s.cfg.RaftAddress, s.cfg.RQLiteAddress)
 		if err != nil {
 			return journal.Status, err
 		}
@@ -120,7 +120,7 @@ func (s *Service) RotateIdentity(ctx context.Context, req RotationRequest) (Rota
 		if err := s.RefreshTrust(ctx); err != nil {
 			return journal.Status, err
 		}
-		journal.Status.TrustRevision = s.Snapshot().TrustRevision
+		journal.Status.TrustRevision = s.snapshot().TrustRevision
 		journal.Status.Phase = "authorized"
 		if err := update.WriteJSON(path, journal); err != nil {
 			return journal.Status, err
@@ -154,7 +154,7 @@ func (s *Service) RotateIdentity(ctx context.Context, req RotationRequest) (Rota
 		return journal.Status, err
 	}
 	journal.Status.PendingMembers = nil
-	for _, m := range s.Snapshot().Members {
+	for _, m := range s.snapshot().Members {
 		if m.Status == "active" && m.AppliedTrustRevision < journal.Status.TrustRevision {
 			journal.Status.PendingMembers = append(journal.Status.PendingMembers, m.NodeID)
 		}
@@ -162,7 +162,7 @@ func (s *Service) RotateIdentity(ctx context.Context, req RotationRequest) (Rota
 	if len(journal.Status.PendingMembers) > 0 {
 		return journal.Status, update.WriteJSON(path, journal)
 	}
-	for _, m := range s.Snapshot().Members {
+	for _, m := range s.snapshot().Members {
 		if m.NodeID == s.cfg.NodeID {
 			m.PreviousCertificateFingerprint = ""
 			m.PreviousSSHReplicationKey = ""
@@ -174,7 +174,7 @@ func (s *Service) RotateIdentity(ctx context.Context, req RotationRequest) (Rota
 	if err := s.RefreshTrust(ctx); err != nil {
 		return journal.Status, err
 	}
-	journal.Status.TrustRevision = s.Snapshot().TrustRevision
+	journal.Status.TrustRevision = s.snapshot().TrustRevision
 	journal.Status.Phase = "complete"
 	journal.CertificatePEM = ""
 	journal.PrivateKeyPEM = ""

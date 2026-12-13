@@ -22,13 +22,21 @@ import (
 
 func testLab(t *testing.T) (*Service, *rqlite.Client) {
 	t.Helper()
+	return testLabWithKey(t, "")
+}
+func testLabWithKey(t *testing.T, key string) (*Service, *rqlite.Client) {
+	t.Helper()
+	peerURL := "https://127.0.0.1:9443"
+	if key != "" {
+		peerURL = "https://192.0.2.1:9443"
+	}
 	dir := t.TempDir()
 	db, err := rqlite.OpenLocal(filepath.Join(dir, "lab.sqlite"), "owner")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s, err := Open(context.Background(), Config{NodeID: "owner", PeerURL: "https://127.0.0.1:9443", RaftAddress: "127.0.0.1:4002", RQLiteAddress: "127.0.0.1:4001", DataDir: filepath.Join(dir, "identity"), DB: db})
+	s, err := Open(context.Background(), Config{NodeID: "owner", WireGuardPublicKey: key, PeerURL: peerURL, RaftAddress: "127.0.0.1:4002", RQLiteAddress: "127.0.0.1:4001", DataDir: filepath.Join(dir, "identity"), DB: db})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +210,9 @@ func TestTLSBootstrapPinsRootAndChecksHostname(t *testing.T) {
 }
 
 func TestJoinedNodeCanIssueInvitationsWithoutOriginalAuthority(t *testing.T) {
-	source, db := testLab(t)
+	source, db := testLabWithKey(t, meshKey(t))
+	prefix := source.Snapshot().Members[0].MeshPrefix
+	joiningKey := meshKey(t)
 	ctx := context.Background()
 	tlsConfig, err := source.BootstrapTLSConfig()
 	if err != nil {
@@ -231,13 +241,21 @@ func TestJoinedNodeCanIssueInvitationsWithoutOriginalAuthority(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer remover.Close()
-	joining, err = Open(ctx, Config{NodeID: "joining", DB: ownDB, RQLiteURL: remover.URL, DataDir: filepath.Join(dir, "lab"), PeerURL: "https://127.0.0.2:9443", RaftAddress: "127.0.0.2:4002", RQLiteAddress: "127.0.0.2:4001", RequireEmpty: func(context.Context) error { return nil }, ApplyJoin: func(context.Context, JoinBundle) error { joining.cfg.DB = db; return nil }, Promote: func(context.Context, JoinBundle) error { return nil }})
+	joining, err = Open(ctx, Config{NodeID: "joining", WireGuardPublicKey: joiningKey, DB: ownDB, RQLiteURL: remover.URL, DataDir: filepath.Join(dir, "lab"), PeerURL: "https://192.0.2.2:9443", RaftAddress: "127.0.0.2:4002", RQLiteAddress: "127.0.0.2:4001", RequireEmpty: func(context.Context) error { return nil }, ApplyJoin: func(context.Context, JoinBundle) error { joining.cfg.DB = db; return nil }, Promote: func(context.Context, JoinBundle) error { return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := JoinRequest{Invitation: inv, PeerURL: joining.cfg.PeerURL, RaftAddress: joining.cfg.RaftAddress, RQLiteAddress: joining.cfg.RQLiteAddress}
 	if _, err = joining.Join(ctx, request); err != nil {
 		t.Fatal(err)
+	}
+	joining, err = Open(ctx, joining.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := joining.Snapshot().Members
+	if len(members) != 2 || prefix == "" || members[0].MeshPrefix != prefix || members[1].MeshPrefix != prefix || members[0].WireGuardPublicKey != joiningKey || members[1].WireGuardPublicKey != source.cfg.WireGuardPublicKey {
+		t.Fatal("mesh identities lost across join and restart", members)
 	}
 	if _, err = joining.CreateInvitation(ctx); err != nil {
 		t.Fatal("joined node lost enrollment authority", err)

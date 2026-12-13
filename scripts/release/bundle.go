@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/floatlab/floatlab-core/internal/installer"
 	"gopkg.in/yaml.v3"
 )
 
@@ -121,18 +122,55 @@ func verifyBundle(directory string) error {
 	return nil
 }
 
-func (tool releaseTool) verifyISO(path string) error {
+func (tool releaseTool) verifyISO(path, expectedManifest string) error {
 	directory, err := os.MkdirTemp("", "floatlab-verify-iso-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(directory)
 	args := []string{"xorriso", "-osirrox", "on", "-indev", path}
-	for _, name := range []string{"images", "images.json", "docker-compose.yml"} {
+	for _, name := range []string{"floatlab-manifest.json", "floatlab-root.tar.gz", "zfsbootmenu.EFI", "images", "images.json", "docker-compose.yml"} {
 		args = append(args, "-extract", "/"+name, filepath.Join(directory, name))
 	}
 	if _, err := tool.run(args...); err != nil {
 		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(directory, "floatlab-manifest.json"))
+	if err != nil {
+		return err
+	}
+	if expectedManifest != "" {
+		expected, err := os.ReadFile(expectedManifest)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(raw, expected) {
+			return errors.New("embedded ISO manifest differs from the release manifest")
+		}
+	}
+	var payload installer.Payload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return err
+	}
+	if err := payload.Validate(); err != nil {
+		return err
+	}
+	if payload.ISOVersion == "" || payload.ManageVersion == "" || len(payload.Files) != 8 {
+		return errors.New("expected an installer manifest with ISO and management versions and eight payload files")
+	}
+	var total int64
+	for name, expected := range payload.Files {
+		actual, size, err := checksum(filepath.Join(directory, name))
+		if err != nil {
+			return err
+		}
+		if actual != expected {
+			return fmt.Errorf("ISO checksum mismatch for %s", name)
+		}
+		total += size
+	}
+	if total != payload.Bytes {
+		return errors.New("ISO payload size differs from the manifest")
 	}
 	return verifyBundle(directory)
 }

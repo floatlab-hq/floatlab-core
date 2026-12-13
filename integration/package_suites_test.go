@@ -9,7 +9,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 )
 
-var _ = DescribeTableSubtree("Package integration", func(label, pkg, runner, gate string) {
+var _ = DescribeTableSubtree("Package integration", func(label, pkg, runner, gate string, required int) {
 	Describe(label, Ordered, Serial, Label(label), func() {
 		fixture := &applianceFixture{}
 		var client *apiClient
@@ -49,9 +49,10 @@ var _ = DescribeTableSubtree("Package integration", func(label, pkg, runner, gat
 				if strings.TrimSpace(out) != "0" {
 					t.Fatalf("%s exited %s", label, out)
 				}
-				verifyGuestReport(t, client.vm, prefix+".json")
+				verifyGuestReport(t, client.vm, prefix+".json", required)
 				return nil
 			})
 		})
 	})
-}, Entry("Docker", "docker", "./pkg/docker", "TestDockerIntegration", "FLOATLAB_DOCKER_INTEGRATION"), Entry("rqlite", "rqlite", "./cmd/floatlab-control", "TestRQLiteIntegration", "FLOATLAB_RQLITE_INTEGRATION"))
+}, Entry("Docker", "docker", "./pkg/docker", "TestDockerIntegration", "FLOATLAB_DOCKER_INTEGRATION", 2),
+	Entry("rqlite", "rqlite", "./cmd/floatlab-control", "TestRQLiteIntegration", "FLOATLAB_RQLITE_INTEGRATION", 1))

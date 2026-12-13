@@ -18,5 +18,11 @@ const meta: Meta<typeof LabMembership> = {
 }
 export default meta
 export const Members: StoryObj<typeof meta> = {}
+export const WireGuardMesh: StoryObj<typeof meta> = {
+  args: { api: { ...api, listLabMembers: async () => ({ members: [{
+    ...member, peer_url: 'https://192.0.2.2:9443', mesh_address: 'fd12:3456:789a:7c00::2',
+    mesh_prefix: 'fd12:3456:789a:7c00::/56', wireguard_public_key: 'KfdVGMfYZ6QAJxX2IFsJxqL4SZ9FFEMQXvzlJpWh+V4=',
+  }] }) } },
+}
 export const AddHost: StoryObj<typeof meta> = { args: { adding: true } }
 export const NotConfigured: StoryObj<typeof meta> = { args: { api: { ...api, getLabStatus: async () => { throw new Error('Lab enrollment is not configured') } } } }

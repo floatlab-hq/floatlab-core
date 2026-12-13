@@ -190,16 +190,21 @@ func (b *commandBackup) validateToken(ctx context.Context, token, snapshot strin
 	if token == "" || strings.ContainsAny(token, "\r\n\x00") {
 		return ErrInvalidResumeToken
 	}
-	output, err := exec.CommandContext(ctx, "zfs", "send", "-nvt", token).CombinedOutput()
+	output, inspectErr := exec.CommandContext(ctx, "zfs", "send", "-nvt", token).CombinedOutput()
 	out := string(output)
-	if err != nil {
+	if inspectErr != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if strings.Contains(out, "resume token is invalid") || strings.Contains(out, "resume token is corrupt") || strings.Contains(out, "invalid resume token") || strings.Contains(out, "no longer exists") || strings.Contains(out, "does not exist") {
-			return fmt.Errorf("%w: %v", ErrInvalidResumeToken, err)
+		// A missing pool or unavailable dataset does not establish token corruption.
+		if strings.Contains(out, "resume token is invalid") || strings.Contains(out, "resume token is corrupt") || strings.Contains(out, "invalid resume token") {
+			return fmt.Errorf("%w: %v", ErrInvalidResumeToken, inspectErr)
 		}
-		return err
+		// A deleted target can still produce a decoded token. Confirm its
+		// absence against a successful source listing before retiring it.
+		if !strings.Contains(out, "no longer exists") && !strings.Contains(out, "does not exist") {
+			return inspectErr
+		}
 	}
 	// OpenZFS dry-run token output includes the fully qualified original target.
 	name, guid := "", ""
@@ -218,7 +223,10 @@ func (b *commandBackup) validateToken(ctx context.Context, token, snapshot strin
 		}
 	}
 	parts := strings.Split(name, "@")
-	if len(parts) != 2 || parts[0] != b.r.Dataset || !IsAutomatedSnapshot(parts[1]) || guid == "" {
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || guid == "" {
+		return errors.New("cannot verify resume token target and GUID from ZFS output")
+	}
+	if parts[0] != b.r.Dataset || !IsAutomatedSnapshot(parts[1]) {
 		return ErrInvalidResumeToken
 	}
 	if snapshot != "" && parts[1] != snapshot {
@@ -230,7 +238,7 @@ func (b *commandBackup) validateToken(ctx context.Context, token, snapshot strin
 	}
 	for _, s := range snaps {
 		if s.Name == parts[1] && s.GUID == guid {
-			return nil
+			return inspectErr
 		}
 	}
 	return ErrInvalidResumeToken

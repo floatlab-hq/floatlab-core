@@ -17,7 +17,11 @@ func (d *Dispatcher) handle(name string, h ipc.Handler) {
 		d.srv.Handle(name, h)
 		return
 	}
-	d.srv.Handle(name, func(ctx context.Context, b json.RawMessage) (any, error) {
+	d.srv.Handle(name, d.fencedMutation(h))
+}
+
+func (d *Dispatcher) fencedMutation(h ipc.Handler) ipc.Handler {
+	return func(ctx context.Context, b json.RawMessage) (any, error) {
 		d.mutationMu.Lock()
 		_, e := os.Stat("/run/floatlab/activation/blocked")
 		if e == nil || !os.IsNotExist(e) {
@@ -28,7 +32,7 @@ func (d *Dispatcher) handle(name string, h ipc.Handler) {
 		d.mutationMu.Unlock()
 		defer func() { d.mutationMu.Lock(); d.mutations--; d.mutationMu.Unlock() }()
 		return h(ctx, b)
-	})
+	}
 }
 func (d *Dispatcher) drainMutations(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)

@@ -276,6 +276,8 @@
            assert !cfg.system.installer.channel.enable;
            assert cfg.nix.enable;
            assert installed.virtualisation.docker.enable;
+           assert builtins.elem pkgs.wireguard-tools installed.systemd.services.floatlab-hostd.path;
+           assert builtins.elem "wireguard" installed.boot.kernelModules;
            assert builtins.elem floatlab-binaries installed.environment.systemPackages;
            assert !installed.systemd.paths.floatlab-hostd-dev.unitConfig.DefaultDependencies;
            assert cfg.systemd.services.docker.serviceConfig.RootDirectory == "/run/floatlab-installer/root";

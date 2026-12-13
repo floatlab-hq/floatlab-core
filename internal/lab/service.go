@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/floatlab/floatlab-core/internal/hostmesh"
 	"github.com/floatlab/floatlab-core/internal/update"
 	"github.com/floatlab/floatlab-core/pkg/config"
 	"github.com/floatlab/floatlab-core/pkg/rqlite"
@@ -47,6 +48,9 @@ type Member struct {
 	RemovedAt                      string `json:"removed_at,omitempty"`
 	SSHHostKey                     string `json:"ssh_host_key,omitempty"`
 	SSHReplicationKey              string `json:"ssh_replication_key,omitempty"`
+	MeshAddress                    string `json:"mesh_address,omitempty"` // Derived for public snapshots only.
+	MeshPrefix                     string `json:"mesh_prefix,omitempty"`
+	WireGuardPublicKey             string `json:"wireguard_public_key,omitempty"`
 	PreviousSSHReplicationKey      string `json:"previous_ssh_replication_key,omitempty"`
 	PeerAddressReleased            bool   `json:"peer_address_released,omitempty"`
 	AppliedTrustRevision           int64  `json:"applied_trust_revision"`
@@ -95,6 +99,7 @@ type Config struct {
 	ImportSecrets                                                   func(context.Context, map[string]string) error
 	SyncConfig                                                      func(context.Context) error
 	ApplyTrust                                                      func(context.Context, []Member) error
+	WireGuardPublicKey                                              string
 	SSHHostKey                                                      string
 	SSHReplicationKey                                               string
 	HTTPClient                                                      *http.Client
@@ -137,6 +142,9 @@ func Open(ctx context.Context, cfg Config) (*Service, error) {
 		if s.state.NodeID != cfg.NodeID {
 			return nil, errors.New("persisted node identity mismatch")
 		}
+		if err = validateMesh(s.state.Members, nil, cfg.NodeID, cfg.WireGuardPublicKey); err != nil {
+			return nil, err
+		}
 		// Local cached membership keeps workload authentication independent of quorum.
 		if err = s.RefreshTrust(ctx); err != nil {
 			return s, nil
@@ -162,15 +170,21 @@ func Open(ctx context.Context, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	block, _ := pem.Decode(cert)
+	m := Member{WireGuardPublicKey: cfg.WireGuardPublicKey, NodeID: cfg.NodeID, PeerURL: cfg.PeerURL, RaftAddress: cfg.RaftAddress, RQLiteAddress: cfg.RQLiteAddress, CertificateFingerprint: fingerprint(block.Bytes), Status: "active", SSHHostKey: cfg.SSHHostKey, SSHReplicationKey: cfg.SSHReplicationKey}
+	if cfg.WireGuardPublicKey != "" {
+		m.MeshPrefix = newMeshPrefix()
+		if err = validateMesh([]Member{m}, nil, cfg.NodeID, cfg.WireGuardPublicKey); err != nil {
+			return nil, err
+		}
+	}
 	if err = s.installIdentity(ca, cert, nodeKey); err != nil {
 		return nil, err
 	}
 	if err = update.WriteFile(filepath.Join(cfg.DataDir, "ca-key.pem"), key, 0600); err != nil {
 		return nil, err
 	}
-	block, _ := pem.Decode(cert)
-	m := Member{NodeID: cfg.NodeID, PeerURL: cfg.PeerURL, RaftAddress: cfg.RaftAddress, RQLiteAddress: cfg.RQLiteAddress, CertificateFingerprint: fingerprint(block.Bytes), Status: "active", SSHHostKey: cfg.SSHHostKey, SSHReplicationKey: cfg.SSHReplicationKey}
-	if err = s.putMember(ctx, m); err != nil {
+	if err = s.writeMember(ctx, m, true); err != nil {
 		return nil, err
 	}
 	s.state.Members = []Member{m}
@@ -184,6 +198,8 @@ func (s *Service) migrate(ctx context.Context) error {
 	return s.cfg.DB.Execute(ctx, []rqlite.Statement{
 		{SQL: `CREATE TABLE IF NOT EXISTS nodes (id TEXT PRIMARY KEY,cluster_uuid TEXT NOT NULL,name TEXT NOT NULL UNIQUE,addresses TEXT NOT NULL DEFAULT '[]',created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,hostname TEXT NOT NULL DEFAULT '',role TEXT NOT NULL DEFAULT 'secondary',zfs_pool TEXT NOT NULL DEFAULT 'floatlab')`},
 		{SQL: `CREATE TABLE IF NOT EXISTS lab_members (node_id TEXT PRIMARY KEY, body TEXT NOT NULL)`},
+		// Multiple authorities can enroll concurrently. Even tombstones reserve their keys.
+		{SQL: `CREATE UNIQUE INDEX IF NOT EXISTS lab_wireguard_identity ON lab_members(json_extract(body,'$.wireguard_public_key'))`},
 		{SQL: `CREATE TABLE IF NOT EXISTS lab_trust_meta (id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL)`},
 		{SQL: `INSERT OR IGNORE INTO lab_trust_meta(id,revision) VALUES(1,0)`},
 		{SQL: `CREATE TABLE IF NOT EXISTS lab_trust_applied(node_id TEXT PRIMARY KEY,revision INTEGER NOT NULL)`},
@@ -195,6 +211,10 @@ func (s *Service) saveState() error {
 	return update.WriteJSON(filepath.Join(s.cfg.DataDir, "membership.json"), s.state)
 }
 func (s *Service) putMember(ctx context.Context, m Member) error {
+	return s.writeMember(ctx, m, false)
+}
+func (s *Service) writeMember(ctx context.Context, m Member, insertOnly bool) error {
+	m.MeshAddress = ""
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -204,13 +224,30 @@ func (s *Service) putMember(ctx context.Context, m Member) error {
 		return err
 	}
 	addresses, _ := json.Marshal([]map[string]string{{"interface": "peer", "type": "LAN-6", "address": u.Hostname(), "netmask": ""}})
+	sql := `INSERT INTO lab_members(node_id,body) VALUES(?,?)`
+	if !insertOnly {
+		sql += ` ON CONFLICT(node_id) DO UPDATE SET body=excluded.body`
+	}
 	return s.cfg.DB.Execute(ctx, []rqlite.Statement{
-		{SQL: `INSERT INTO lab_members(node_id,body) VALUES(?,?) ON CONFLICT(node_id) DO UPDATE SET body=excluded.body`, Params: []interface{}{m.NodeID, string(b)}},
+		{SQL: sql, Params: []interface{}{m.NodeID, string(b)}},
 		{SQL: `UPDATE lab_trust_meta SET revision=revision+1 WHERE id=1`},
-		{SQL: `INSERT INTO nodes(id,cluster_uuid,name,addresses,hostname,role,zfs_pool,created_at,updated_at) VALUES(?,?,?,?,?,'secondary','floatlab',?,?) ON CONFLICT(id) DO UPDATE SET cluster_uuid=excluded.cluster_uuid,addresses=excluded.addresses,updated_at=excluded.updated_at`, Params: []interface{}{m.NodeID, s.Snapshot().LabID, m.NodeID, string(addresses), m.NodeID, time.Now().UTC().Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano)}},
+		{SQL: `INSERT INTO nodes(id,cluster_uuid,name,addresses,hostname,role,zfs_pool,created_at,updated_at) VALUES(?,?,?,?,?,'secondary','floatlab',?,?) ON CONFLICT(id) DO UPDATE SET cluster_uuid=excluded.cluster_uuid,addresses=excluded.addresses,updated_at=excluded.updated_at`, Params: []interface{}{m.NodeID, s.snapshot().LabID, m.NodeID, string(addresses), m.NodeID, time.Now().UTC().Format(time.RFC3339Nano), time.Now().UTC().Format(time.RFC3339Nano)}},
 	})
 }
+
+// Snapshot adds the derived management addresses only to the public copy.
 func (s *Service) Snapshot() State {
+	state := s.snapshot()
+	for i, m := range state.Members {
+		state.Members[i].MeshAddress = ""
+		if m.MeshPrefix != "" {
+			state.Members[i].MeshAddress, _ = hostmesh.Address(m.MeshPrefix, m.NodeID)
+		}
+	}
+	return state
+}
+
+func (s *Service) snapshot() State {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	copy := s.state
@@ -221,7 +258,7 @@ func (s *Service) Snapshot() State {
 // InitialBundle supplies hostd with the local standalone identity when peer
 // networking is first enabled. It does not rotate or copy a peer private key.
 func (s *Service) InitialBundle() (JoinBundle, error) {
-	state := s.Snapshot()
+	state := s.snapshot()
 	bundle := JoinBundle{LabID: state.LabID, NodeID: state.NodeID, PeerURL: s.cfg.PeerURL, RaftAddress: s.cfg.RaftAddress, RQLiteAddress: s.cfg.RQLiteAddress, CAPath: filepath.Join(s.cfg.DataDir, "ca.pem"), CertificatePath: filepath.Join(s.cfg.DataDir, "node.pem"), PrivateKeyPath: filepath.Join(s.cfg.DataDir, "node-key.pem")}
 	for path, target := range map[string]*string{bundle.CAPath: &bundle.CAPEM, bundle.CertificatePath: &bundle.CertificatePEM, bundle.PrivateKeyPath: &bundle.PrivateKeyPEM} {
 		data, err := os.ReadFile(path)
@@ -279,19 +316,24 @@ func (s *Service) refreshTrust(ctx context.Context, duringJoin bool) error {
 		if m.AppliedTrustRevision, err = strconv.ParseInt(fmt.Sprint(row[2]), 10, 64); err != nil {
 			return err
 		}
-		if (m.Status == "removing" || m.Status == "removed") && s.cfg.LocalDB != nil {
-			if err := config.NewStore(s.cfg.LocalDB).DisableBackupNode(ctx, m.NodeID); err != nil {
-				return fmt.Errorf("persist backup cleanup: %w", err)
-			}
-		}
 		members = append(members, m)
 	}
 	if len(members) == 0 {
 		return errors.New("lab membership is empty")
 	}
-	previous := s.Snapshot()
+	previous := s.snapshot()
 	if revision < previous.AppliedTrustRevision {
 		return errors.New("refusing older cached trust revision")
+	}
+	if err = validateMesh(members, previous.Members, s.cfg.NodeID, s.cfg.WireGuardPublicKey); err != nil {
+		return err
+	}
+	for _, m := range members {
+		if (m.Status == "removing" || m.Status == "removed") && s.cfg.LocalDB != nil {
+			if err := config.NewStore(s.cfg.LocalDB).DisableBackupNode(ctx, m.NodeID); err != nil {
+				return fmt.Errorf("persist backup cleanup: %w", err)
+			}
+		}
 	}
 	if s.cfg.ApplyTrust != nil {
 		if err = s.cfg.ApplyTrust(ctx, members); err != nil {

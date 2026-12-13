@@ -19,7 +19,7 @@ func runStackArchives(t testT, c *apiClient) {
 	c.expect(http.MethodGet, stackPath+"/export", nil, http.StatusConflict)
 	stopped := c.mutate(http.MethodPost, stackPath+"/stop", nil, "application/json")
 	c.waitOperation(stopped.OperationID)
-	c.waitStackState(created.StackID, "Idle")
+	c.waitStackState(created.StackID, "Stopped")
 	for _, codec := range []string{"gzip", "bzip2", "zstd"} {
 		response, archive, err := c.request(http.MethodGet, stackPath+"/export?compression="+codec, c.token, "", "", nil)
 		if err != nil || response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Disposition"), "attachment;") {

@@ -80,7 +80,7 @@ func (c *apiClient) assertRecoveryWorkload() {
 		mutation := c.mutate("POST", stackPath+"/"+action, nil, "application/json")
 		c.waitOperation(mutation.OperationID)
 		if action == "stop" {
-			c.waitStackState(id, "Idle")
+			c.waitStackState(id, "Stopped")
 		} else {
 			c.waitStackState(id, "RunningPrimary")
 			assertData("persistent-marker")
@@ -166,18 +166,31 @@ func (c *apiClient) assertRecoveryWorkload() {
 	t.Log("verify durable metadata and workload data after service restarts")
 	c.assertServiceRestarts(id, assertData)
 	c.expect("GET", "/api/v1/storage/datasets", nil, 200)
+	usage := c.expect("GET", "/api/v1/storage/datasets/"+id+"/usage", nil, 200).([]any)
+	if len(usage) == 0 {
+		t.Fatal("missing primary storage measurement")
+	}
+	primary := usage[0].(map[string]any)
+	data, dataOK := primary["current_bytes"].(float64)
+	snapshotBytes, snapshotsOK := primary["snapshot_bytes"].(float64)
+	if primary["role"] != "primary" || primary["node_id"] != c.nodeID || !dataOK || data <= 0 || !snapshotsOK || snapshotBytes < 0 {
+		t.Fatalf("expected measured ZFS usage on the primary: %+v", primary)
+	}
 	t.Log("verify stopped-dataset rollback and destroy_newer behavior")
 	c.assertDatasetRollback(id)
-	// Retained deletion must leave the managed dataset and its data on disk.
+	// Termination retains the stack identity and its managed data.
 	dataset := c.object("GET", "/api/v1/storage/datasets/"+id, nil, 200)["name"].(string)
-	deleted := c.mutate("DELETE", stackPath, nil, "")
-	c.waitOperation(deleted.OperationID)
-	c.waitStackDeleted(id)
+	terminated := c.mutate("DELETE", stackPath, nil, "")
+	c.waitOperation(terminated.OperationID)
+	c.waitStackState(id, "Terminated")
 	out, err := guestCommand(c.vm, "zfs list -H -o name '"+dataset+"'")
 	if err != nil || strings.TrimSpace(out) != dataset {
 		t.Fatalf("retained dataset missing: %s %v", out, err)
 	}
-	// The disposable VM owns intentionally retained data until fixture teardown.
+	restarted := c.mutate("POST", stackPath+"/start", nil, "application/json")
+	c.waitOperation(restarted.OperationID)
+	c.waitStackState(id, "RunningPrimary")
+	assertData("persistent-marker")
 }
 
 func (c *apiClient) assertPrefixAllocation(name, stackID string) {
@@ -232,7 +245,7 @@ func (c *apiClient) assertDatasetRollback(id string) {
 	mount := dataset["mount_point"].(string)
 	stopped := c.mutate("POST", stackPath+"/stop", nil, "application/json")
 	c.waitOperation(stopped.OperationID)
-	c.waitStackState(id, "Idle")
+	c.waitStackState(id, "Stopped")
 	writeMarker := func(marker string) {
 		t.Helper()
 		// Container mounts expose child datasets; this fixture verifies the stopped parent.

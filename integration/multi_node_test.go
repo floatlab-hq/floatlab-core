@@ -32,6 +32,7 @@ type labGuest struct {
 	address            string
 	client             *apiClient
 	pool               string
+	webImage           string
 	firstIP            netip.Addr
 	lastIP             netip.Addr
 	standaloneUser     string
@@ -40,6 +41,7 @@ type labGuest struct {
 
 func defineLab(fixture *applianceFixture) {
 	var first, second, third *labGuest
+	mesh := make(labMesh)
 	var firstID, secondID, thirdID, web, secondWeb string
 	BeforeAll(func(ctx SpecContext) {
 		t := integrationT()
@@ -53,6 +55,7 @@ func defineLab(fixture *applianceFixture) {
 		t := integrationT()
 		second.join(first)
 		assertLabMembers(t, 2, first, second)
+		mesh.check(t, first, second)
 		if first.nodeID() == second.nodeID() {
 			t.Fatal("enrollment duplicated the source identity")
 		}
@@ -75,7 +78,7 @@ func defineLab(fixture *applianceFixture) {
 		}
 		stopped := first.client.mutate("POST", "/api/v1/stacks/"+secondWeb+"/stop", nil, "application/json")
 		second.client.waitOperation(stopped.OperationID)
-		second.client.waitStackState(secondWeb, "Idle")
+		second.client.waitStackState(secondWeb, "Stopped")
 		started := first.client.mutate("POST", "/api/v1/stacks/"+secondWeb+"/start", nil, "application/json")
 		second.client.waitOperation(started.OperationID)
 		second.client.waitStackState(secondWeb, "RunningPrimary")
@@ -145,6 +148,7 @@ func defineLab(fixture *applianceFixture) {
 		}
 		second.link(true)
 		assertLabMembers(t, 2, first, second)
+		mesh.check(t, first, second)
 		assertLabCaughtUp(t, first, second)
 	})
 	It("three-node-partition-majority-and-minority-recovery", func(ctx SpecContext) {
@@ -152,6 +156,7 @@ func defineLab(fixture *applianceFixture) {
 		third = newLabGuest(t, fixture, 3)
 		third.join(first)
 		assertLabMembers(t, 3, first, second, third)
+		mesh.check(t, first, second, third)
 		thirdID = third.nodeID()
 		third.configurePool(3, thirdID)
 
@@ -192,6 +197,20 @@ func defineLab(fixture *applianceFixture) {
 			return fmt.Errorf("healed minority has not applied shared network %s", network.ID)
 		})
 		assertLabCaughtUp(t, first, second, third)
+		mesh.check(t, first, second, third)
+
+		// A fresh kernel must reconstruct the links from persisted identities.
+		boot := hostBootID(t, third.vm)
+		if out, err := third.guest("systemd-run --on-active=2s systemctl reboot"); err != nil {
+			t.Fatalf("schedule third node reboot: %s %v", out, err)
+		}
+		waitFor(t, 5*time.Minute, func() error {
+			_, err := third.guest(`test "$(cat /proc/sys/kernel/random/boot_id)" != ` + shellQuote(boot) + " && curl -fsS http://127.0.0.1:8080/api/v1/health/ready")
+			return err
+		})
+		third.client.login()
+		assertLabMembers(t, 3, first, second, third)
+		mesh.check(t, first, second, third)
 	})
 	It("remove-unavailable-node-with-quorum", func(ctx SpecContext) {
 		t := integrationT()
@@ -211,6 +230,8 @@ func defineLab(fixture *applianceFixture) {
 		third.link(true)
 		assertLabMembers(t, 2, first, second)
 		assertRemovedPeerRejected(t, third, first)
+		mesh.check(t, first, second)
+		mesh.checkRemoved(t, third, first, second)
 		if out, err := first.guest("test -r " + shellQuote("/floatlab/system/workloads/replicas/"+thirdID+".sqlite")); err != nil {
 			t.Fatalf("removal lost retained workload replica: %s %v", out, err)
 		}
@@ -258,6 +279,8 @@ func defineLab(fixture *applianceFixture) {
 		second.link(true)
 		assertRemovedPeerRejected(t, second, first)
 		assertLabMembers(t, 1, first)
+		mesh.check(t, first)
+		mesh.checkRemoved(t, second, first)
 		// An old populated identity must not turn a fresh invitation into a rejoin.
 		err = second.json("POST", "/api/v1/lab/join", map[string]any{"invitation": invitation, "peer_url": "https://" + second.host() + ":9443", "raft_address": second.host() + ":4002", "rqlite_address": second.host() + ":4001"}, &result)
 		if err == nil {
@@ -334,13 +357,24 @@ func newLabGuest(t testT, fixture *applianceFixture, index int) *labGuest {
 	n.client.token = standaloneToken.AccessToken
 	n.client.waitNodeReady()
 	preloadName := fmt.Sprintf("image-preload-%d", time.Now().UnixNano())
-	compose := n.client.composeFixture(preloadName, preloadName, "caddy:2-alpine", "preload")
-	compose = strings.Replace(compose, "    image: caddy:2-alpine", "    image: caddy:2-alpine\n    entrypoint: []", 1)
-	preloaded := n.client.startNewStack(preloadName, compose)
+	preloadSource := n.client.composeFixture(preloadName, preloadName, "caddy:2-alpine", "preload")
+	preloadSource = strings.Replace(preloadSource, "    image: caddy:2-alpine", "    image: caddy:2-alpine\n    entrypoint: []", 1)
+	preloaded := n.client.startNewStack(preloadName, preloadSource)
 	preloadID := preloaded.StackID
 	t.Cleanup(func() { n.client.cleanupStack(preloadID) })
 	n.client.waitOperation(preloaded.OperationID)
 	n.client.waitStackState(preloadID, "RunningPrimary")
+	// FloatLab resolves the floating tag to a version and digest. When the
+	// NIC is down the registry lookup cannot repeat that resolution, and
+	// the original floating tag may not exist in Docker's local store.
+	image, err := n.guest(`set -eu
+container=$(docker ps -q --filter ` + shellQuote("label=com.docker.compose.project="+preloadID) + `)
+id=$(docker inspect --format '{{.Image}}' "$container")
+docker image inspect --format '{{index .RepoDigests 0}}' "$id"`)
+	n.webImage = strings.TrimSpace(image)
+	if ref, parseErr := compose.ParseImageReference(n.webImage); err != nil || parseErr != nil || ref.Digest == "" {
+		t.Fatalf("preloaded web image has no local digest: %q %v %v", image, err, parseErr)
+	}
 	n.client.cleanupStack(preloadID)
 	n.client.waitStackDeleted(preloadID)
 	preloadID = ""
@@ -484,7 +518,8 @@ func (n *labGuest) configurePool(index int, owner string) {
 
 func (n *labGuest) createWeb(name string) string {
 	n.t.Helper()
-	started := n.client.startNewStack(name, labWebCompose(name, n.client.nodeName, name, n.pool))
+	source := labWebCompose(name, n.client.nodeName, name, n.pool)
+	started := n.client.startNewStack(name, strings.Replace(source, "image: caddy:2-alpine", "image: "+n.webImage, 1))
 	n.client.waitOperation(started.OperationID)
 	n.client.waitStackState(started.StackID, "RunningPrimary")
 	n.assertWeb(started.StackID, name)
@@ -532,7 +567,7 @@ func (n *labGuest) stopStart(id, marker string) {
 	n.t.Helper()
 	stopped := n.client.mutate(http.MethodPost, "/api/v1/stacks/"+id+"/stop", nil, "application/json")
 	n.client.waitOperation(stopped.OperationID)
-	n.client.waitStackState(id, "Idle")
+	n.client.waitStackState(id, "Stopped")
 	started := n.client.mutate(http.MethodPost, "/api/v1/stacks/"+id+"/start", nil, "application/json")
 	n.client.waitOperation(started.OperationID)
 	n.client.waitStackState(id, "RunningPrimary")
@@ -556,8 +591,11 @@ type labMembership struct {
 	LabID   string `json:"lab_id"`
 	NodeID  string `json:"node_id"`
 	Members []struct {
-		NodeID string `json:"node_id"`
-		Status string `json:"status"`
+		NodeID             string `json:"node_id"`
+		Status             string `json:"status"`
+		MeshPrefix         string `json:"mesh_prefix"`
+		MeshAddress        string `json:"mesh_address"`
+		WireGuardPublicKey string `json:"wireguard_public_key"`
 	} `json:"members"`
 }
 
@@ -594,6 +632,22 @@ func (n *labGuest) join(source *labGuest) {
 	}
 	n.client.login()
 	n.assertStandaloneCredentialsRejected()
+	// Enrollment adopts the destination lab's node catalogue. Compose uses
+	// that catalogue's name, which can differ from the standalone hostname.
+	localID := n.nodeID()
+	waitFor(n.t, 30*time.Second, func() error {
+		var nodes []struct{ ID, Name string }
+		if err := n.json("GET", "/api/v1/nodes", nil, &nodes); err != nil {
+			return err
+		}
+		for _, node := range nodes {
+			if node.ID == localID && node.Name != "" && len(nodes) > 1 {
+				n.client.nodeID, n.client.nodeName = node.ID, node.Name
+				return nil
+			}
+		}
+		return fmt.Errorf("waiting for joined host %s in lab catalogue", localID)
+	})
 }
 
 func (n *labGuest) assertStandaloneCredentialsRejected() {

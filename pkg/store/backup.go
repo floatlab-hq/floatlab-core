@@ -530,10 +530,17 @@ func acceptBackupGenerations(ctx context.Context, dataset string, generations ma
 	if err != nil {
 		return err
 	}
+	return advanceBackupGenerations(ctx, dataset, accepted, generations)
+}
+
+func advanceBackupGenerations(ctx context.Context, dataset string, accepted, generations map[string]int64) error {
 	changed := false
 	for node, generation := range generations {
 		if !backupID.MatchString(node) || generation < 0 {
 			return errors.New("invalid backup target generation")
+		}
+		if generation < accepted[node] {
+			return errors.New("refusing stale replication generation")
 		}
 		if old, found := accepted[node]; !found || generation > old {
 			accepted[node] = generation
@@ -542,9 +549,10 @@ func acceptBackupGenerations(ctx context.Context, dataset string, generations ma
 	}
 	if changed {
 		encoded, _ := json.Marshal(accepted)
-		_, err = run(ctx, "zfs", "set", TargetGenerationsProperty+"="+string(encoded), dataset)
+		_, err := run(ctx, "zfs", "set", TargetGenerationsProperty+"="+string(encoded), dataset)
+		return err
 	}
-	return err
+	return nil
 }
 
 // LockSnapshotMutation shares the durable cleanup/replication fence with snapshot creation.
@@ -573,22 +581,26 @@ func FilterSnapshotTargets(ctx context.Context, dataset string, properties map[s
 	if err != nil {
 		return err
 	}
-	allowed := []string{}
-	accepted := map[string]int64{}
-	for _, node := range nodes {
-		if cutoff, found := removed[node]; !found || generations[node] > cutoff {
-			allowed = append(allowed, node)
-			accepted[node] = generations[node]
-		} else {
-			delete(generations, node)
-		}
+	accepted, err := backupTargetGenerations(ctx, dataset, TargetGenerationsProperty)
+	if err != nil {
+		return err
 	}
-	if err = acceptBackupGenerations(ctx, dataset, accepted); err != nil {
+	allowed := []string{}
+	next := map[string]int64{}
+	for _, node := range nodes {
+		cutoff, removedTarget := removed[node]
+		if (removedTarget && generations[node] <= cutoff) || generations[node] < accepted[node] {
+			continue
+		}
+		allowed = append(allowed, node)
+		next[node] = generations[node]
+	}
+	if err = advanceBackupGenerations(ctx, dataset, accepted, next); err != nil {
 		return err
 	}
 	encoded, _ := json.Marshal(allowed)
 	properties[TransferTargetsProperty] = string(encoded)
-	encoded, _ = json.Marshal(generations)
+	encoded, _ = json.Marshal(next)
 	properties["floatlab:transfer-generations"] = string(encoded)
 	return nil
 }

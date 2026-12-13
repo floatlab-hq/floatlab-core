@@ -51,12 +51,12 @@ func TestCheckHost(t *testing.T) {
 		reply hostReply
 		want  string
 	}{
-		{hostReply{raw: `{"host_version":"0.1.0","git_commit":"abc"}`}, "compatible"},
-		{hostReply{raw: `{"host_version":"0.2.0"}`}, "compatible"},
-		{hostReply{raw: `{"host_version":"0.3.0"}`}, "compatible"},
-		{hostReply{raw: `{"host_version":"0.4.0"}`}, "compatible"},
-		{hostReply{raw: `{"host_version":"0.5.0"}`}, "compatible"},
-		{hostReply{raw: `{"host_version":"0.6.0"}`}, "incompatible"},
+		// Older daemons lack compose.stop, required for stop and teardown.
+		{hostReply{raw: `{"host_version":"0.5.0"}`}, "incompatible"},
+		{hostReply{raw: `{"host_version":"0.5.99"}`}, "incompatible"},
+		{hostReply{raw: `{"host_version":"0.6.0","git_commit":"abc"}`}, "compatible"},
+		{hostReply{raw: `{"host_version":"0.6.1"}`}, "compatible"},
+		{hostReply{raw: `{"host_version":"0.7.0"}`}, "incompatible"},
 		{hostReply{raw: `{}`}, "unknown"},
 		{hostReply{raw: `invalid`}, "unknown"},
 		{hostReply{err: errors.New("unknown command")}, "unknown"},

@@ -55,7 +55,7 @@ func (c *apiClient) assertManagementUpdateAppliance() {
 				t.Fatalf("guest test %s exited %q, want %d", name, out, wantExit)
 			}
 			if wantExit == 0 {
-				verifyGuestReport(t, c.vm, prefix+".json")
+				verifyGuestReport(t, c.vm, prefix+".json", 1)
 			}
 			return nil
 		})

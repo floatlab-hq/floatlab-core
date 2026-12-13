@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -387,32 +388,25 @@ func (w *Worker) restoreDatasets(ctx context.Context, nodeID, root, snapshot, op
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return err
 	}
-	var current []ipc.DatasetInfoResult
-	hasRoot, hasTemporary, hasRecovery := false, false, false
-	for _, dataset := range result.Datasets {
-		switch {
-		case dataset.Name == root || strings.HasPrefix(dataset.Name, root+"/"):
-			hasRoot = true
-			current = append(current, dataset)
-		case dataset.Name == temporary || strings.HasPrefix(dataset.Name, temporary+"/"):
-			hasTemporary = true
-		case dataset.Name == recovery || strings.HasPrefix(dataset.Name, recovery+"/"):
-			hasRecovery = true
-		}
+	current := restoreTree(result.Datasets, root)
+	staged := restoreTree(result.Datasets, temporary)
+	original := restoreTree(result.Datasets, recovery)
+	if err := validateRestoreTrees(current, staged, original); err != nil {
+		return err
 	}
 	// The swap completed before the worker stopped. Promoting again is harmless,
 	// but cloning and renaming again would create a second recovery tree.
-	if hasRoot && hasRecovery {
+	if len(current) > 0 && len(original) > 0 {
 		if err := w.restoreMountpoints(ctx, nodeID, recovery, recovery, result.Datasets); err != nil {
 			return err
 		}
 		if err := w.restoreMountpoints(ctx, nodeID, root, root, result.Datasets); err != nil {
 			return err
 		}
-		return w.promoteTree(ctx, nodeID, root, result.Datasets)
+		return w.promoteTree(ctx, nodeID, root, current)
 	}
 	// The old tree was renamed but the temporary clone was not activated yet.
-	if !hasRoot && hasRecovery && hasTemporary {
+	if len(current) == 0 {
 		if err := w.restoreMountpoints(ctx, nodeID, recovery, recovery, result.Datasets); err != nil {
 			return err
 		}
@@ -422,27 +416,23 @@ func (w *Worker) restoreDatasets(ctx context.Context, nodeID, root, snapshot, op
 		if err := w.restoreMountpoints(ctx, nodeID, temporary, root, result.Datasets); err != nil {
 			return err
 		}
-		return w.promoteTree(ctx, nodeID, root, result.Datasets)
+		return w.promoteTree(ctx, nodeID, root, staged)
 	}
-	if !hasRoot {
-		return fmt.Errorf("restore: source dataset %s is missing", root)
-	}
-	for _, dataset := range current {
-		suffix := strings.TrimPrefix(dataset.Name, root)
-		if _, err := w.pool.Execute(ctx, nodeID, "fs.dataset.clone", ipc.DatasetClonePayload{Snapshot: dataset.Name + "@" + snapshot, Target: temporary + suffix}); err != nil {
+	for _, suffix := range current {
+		if _, err := w.pool.Execute(ctx, nodeID, "fs.dataset.clone", ipc.DatasetClonePayload{Snapshot: root + suffix + "@" + snapshot, Target: temporary + suffix}); err != nil {
 			return err
 		}
 	}
 	if _, err := w.pool.Execute(ctx, nodeID, "fs.dataset.rename", ipc.DatasetRenamePayload{Source: root, Target: recovery}); err != nil {
 		return err
 	}
-	if err := w.restoreMountpoints(ctx, nodeID, root, recovery, current); err != nil {
+	if err := w.restoreMountpoints(ctx, nodeID, root, recovery, result.Datasets); err != nil {
 		return err
 	}
 	if _, err := w.pool.Execute(ctx, nodeID, "fs.dataset.rename", ipc.DatasetRenamePayload{Source: temporary, Target: root}); err != nil {
 		return err
 	}
-	if err := w.restoreMountpoints(ctx, nodeID, root, root, current); err != nil {
+	if err := w.restoreMountpoints(ctx, nodeID, root, root, result.Datasets); err != nil {
 		return err
 	}
 	return w.promoteTree(ctx, nodeID, root, current)
@@ -479,21 +469,45 @@ func (w *Worker) restoreMountpoints(ctx context.Context, nodeID, source, target 
 	return nil
 }
 
-func (w *Worker) promoteTree(ctx context.Context, nodeID, root string, datasets []ipc.DatasetInfoResult) error {
+func restoreTree(datasets []ipc.DatasetInfoResult, root string) []string {
+	var suffixes []string
 	for _, dataset := range datasets {
-		name := dataset.Name
-		temporaryPrefix := root + "-restore-"
-		if name != root && strings.HasPrefix(name, temporaryPrefix) {
-			if slash := strings.Index(name[len(temporaryPrefix):], "/"); slash >= 0 {
-				name = root + name[len(temporaryPrefix)+slash:]
-			} else {
-				name = root
+		if dataset.Name == root || strings.HasPrefix(dataset.Name, root+"/") {
+			suffixes = append(suffixes, strings.TrimPrefix(dataset.Name, root))
+		}
+	}
+	sort.Strings(suffixes)
+	return suffixes
+}
+
+func validateRestoreTrees(current, staged, original []string) error {
+	for _, tree := range [][]string{current, staged, original} {
+		if len(tree) > 0 && tree[0] != "" {
+			return errors.New("restore: dataset tree is missing its root")
+		}
+	}
+	if len(original) == 0 {
+		// Clone creation may have stopped partway through the source tree.
+		if len(current) == 0 {
+			return errors.New("restore: source dataset is missing")
+		}
+		for _, suffix := range staged {
+			if _, ok := slices.BinarySearch(current, suffix); !ok {
+				return fmt.Errorf("restore: unexpected staged dataset %s", suffix)
 			}
 		}
-		if name != root && !strings.HasPrefix(name, root+"/") {
-			continue
-		}
-		if _, err := w.pool.Execute(ctx, nodeID, "fs.dataset.promote", ipc.DatasetPromotePayload{Dataset: name}); err != nil {
+		return nil
+	}
+	// Once the source has been renamed, exactly one complete clone tree must exist.
+	if (len(current) == 0 && slices.Equal(original, staged)) || (len(staged) == 0 && slices.Equal(original, current)) {
+		return nil
+	}
+	return errors.New("restore: inconsistent dataset trees during activation")
+}
+
+func (w *Worker) promoteTree(ctx context.Context, nodeID, root string, suffixes []string) error {
+	for _, suffix := range suffixes {
+		if _, err := w.pool.Execute(ctx, nodeID, "fs.dataset.promote", ipc.DatasetPromotePayload{Dataset: root + suffix}); err != nil {
 			return err
 		}
 	}
@@ -695,13 +709,13 @@ func (w *Worker) poll(ctx context.Context) error {
 			}
 		}
 		if fenced || errors.Is(execErr, errScheduledReplicationRetired) || errors.Is(execErr, errScheduledReplicationSnapshotFailed) || int(attempts)+1 >= maxAttempts {
-		if taskType == TaskStackApply && !fenced && int(attempts)+1 >= maxAttempts {
-			// Keep the recovery checkpoint until Apply can finish or roll back.
-			result, err := w.db.Request(ctx, rqlite.Statement{SQL: `UPDATE tasks SET state='pending',attempts=1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=? AND json_extract(payload, '$.phase') <> ''`, Params: []any{execErr.Error(), taskID}})
-			if err != nil || result.RowsAffected != 0 {
-				return err
+			if taskType == TaskStackApply && !fenced && int(attempts)+1 >= maxAttempts {
+				// Keep the recovery checkpoint until Apply can finish or roll back.
+				result, err := w.db.Request(ctx, rqlite.Statement{SQL: `UPDATE tasks SET state='pending',attempts=1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=? AND json_extract(payload, '$.phase') <> ''`, Params: []any{execErr.Error(), taskID}})
+				if err != nil || result.RowsAffected != 0 {
+					return err
+				}
 			}
-		}
 			terminal := []rqlite.Statement{{SQL: `UPDATE tasks SET state='failed',attempts=attempts+1,error=?,updated_at=datetime('now'),locked_by=NULL WHERE id=?`, Params: []interface{}{execErr.Error(), taskID}}}
 			if taskType == TaskStackUpgrade {
 				var upgrade StackUpgradePayload

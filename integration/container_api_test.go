@@ -75,7 +75,7 @@ func runContainerManagementAPI(t testT, c *apiClient) {
 
 	stopped := c.mutate(http.MethodPost, "/api/v1/stacks/"+stackID+"/stop", nil, "application/json")
 	c.waitOperation(stopped.OperationID)
-	c.waitStackState(stackID, "Idle")
+	c.waitStackState(stackID, "Stopped")
 
 	startedAgain := c.mutate(http.MethodPost, "/api/v1/stacks/"+stackID+"/start", nil, "application/json")
 	c.waitOperation(startedAgain.OperationID)
@@ -90,6 +90,9 @@ func runContainerManagementAPI(t testT, c *apiClient) {
 	deleted := c.mutate(http.MethodDelete, "/api/v1/stacks/"+stackID+"?purge=true", nil, "")
 	c.waitOperation(deleted.OperationID)
 	c.waitStackDeleted(stackID)
+	if state := c.object("GET", "/api/v1/stacks/"+stackID+"/state", nil, 200)["state"]; state != "Purged" {
+		t.Fatalf("expected purge tombstone, got %v", state)
+	}
 	stackID = ""
 }
 

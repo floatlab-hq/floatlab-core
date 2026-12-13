@@ -52,6 +52,8 @@ async function run() {
     if (active && version === generation) error.value = cause instanceof Error ? cause.message : 'Update action failed'
   } finally { if (active && version === generation) busy.value = false }
 }
+// A poll or release selection must never redirect an open confirmation.
+watch([release, () => status.value?.operation_id, () => status.value?.state], () => { pending.value = undefined })
 watch(component, () => { generation++; busy.value = false; release.value = ''; releases.value = []; status.value = null; pending.value = undefined; retry = undefined; void refresh(true) })
 onMounted(() => { void refresh(true); timer = setInterval(() => { void refresh() }, 5000) })
 onBeforeUnmount(() => { active = false; generation++; clearInterval(timer) })
@@ -74,7 +76,9 @@ onBeforeUnmount(() => { active = false; generation++; clearInterval(timer) })
     <div v-if="pending" role="group" aria-label="Confirm update action">
       <p>Confirm {{ pending }}: {{ component }} {{ pending === 'start' || pending === 'prepare' ? release : status?.operation_id }}.</p>
       <p v-if="pending === 'activate'">This reboots the appliance and interrupts its workloads. Commit the trial explicitly after checking it.</p>
-      <p v-if="pending === 'rollback'">Rollback discards management changes since the update checkpoint. Changes to workloads are not undone.</p>
+      <p v-if="pending === 'rollback' && component === 'host' && (status?.state === 'staged' || status?.state === 'failed')">This clears the pending boot selection without rebooting the appliance.</p>
+      <p v-else-if="pending === 'rollback' && component === 'host'">Rolling back a trial returns to the committed OS. A reboot interrupts workloads. Management changes since the checkpoint are lost. Workload data and Docker state are not restored.</p>
+      <p v-else-if="pending === 'rollback'">Rollback discards management changes since the update checkpoint. Changes to workloads are not undone.</p>
       <UiButton :disabled="busy" @click="run">Confirm {{ pending }}</UiButton>
       <UiButton :disabled="busy" @click="pending = undefined">Cancel</UiButton>
     </div>

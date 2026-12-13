@@ -6,7 +6,7 @@
     RebootWatchdogSec = "2min";
   };
   # SSH's restricted sudo receiver also needs hostd outside the service PATH.
-  environment.systemPackages = [ floatlab-binaries (pkgs.writeShellApplication {
+  environment.systemPackages = [ floatlab-binaries pkgs.wireguard-tools pkgs.nftables (pkgs.writeShellApplication {
     name = "floatlab-installer-hostd";
     runtimeInputs = config.systemd.services.floatlab-hostd.path;
     text = ''exec ${floatlab-binaries}/bin/floatlab-hostd "$@"'';
@@ -14,7 +14,7 @@
   systemd.services.floatlab-hostd = {
     description = "FloatLab host daemon";
     environment = lib.optionalAttrs integrationCoverage { GOCOVERDIR = "/floatlab/system/integration-coverage"; };
-    path = with pkgs; [ coreutils docker inetutils iproute2 iputils ndisc6 openssh zfs systemd ethtool util-linux gnutar gzip nix efibootmgr floatlab-zbm-kcl nftables docker-compose sqlite ];
+    path = with pkgs; [ coreutils docker inetutils iproute2 iputils ndisc6 openssh zfs systemd ethtool util-linux gnutar gzip nix efibootmgr floatlab-zbm-kcl nftables wireguard-tools docker-compose sqlite ];
     wantedBy = [ "multi-user.target" ];
     requires = [ "floatlab-network-config.service" "floatlab-datasets.service" "floatlab-lab-quarantine.service" ] ++ lib.optional integrationCoverage "floatlab-integration-coverage.service";
     after = [ "floatlab-network-config.service" "floatlab-datasets.service" ] ++ lib.optional integrationCoverage "floatlab-integration-coverage.service";

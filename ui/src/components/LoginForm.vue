@@ -3,11 +3,21 @@ import { ref } from 'vue'
 import type { LoginRequest } from '@floatlab/client'
 import UiInput from './UiInput.vue'
 import UiButton from './UiButton.vue'
+import UiCheckbox from './UiCheckbox.vue'
 defineProps<{ busy?: boolean; error?: string }>()
 const emit = defineEmits<{ submit: [credentials: LoginRequest] }>()
 const username = ref('')
 const password = ref('')
-function submit() { emit('submit', { username: username.value, password: password.value }); password.value = '' }
+const recovery = ref(false)
+const code = ref('')
+function submit() {
+  const credentials: LoginRequest = { username: username.value, password: password.value }
+  if (recovery.value) credentials.recovery_code = code.value
+  else if (code.value) credentials.totp_code = code.value
+  emit('submit', credentials)
+  password.value = ''
+  code.value = ''
+}
 </script>
 <template>
   <main class="login-screen">
@@ -17,6 +27,13 @@ function submit() { emit('submit', { username: username.value, password: passwor
       <UiInput id="username" v-model="username" variant="field" autocomplete="username" required :disabled="busy" />
       <label for="password">Password</label>
       <UiInput id="password" v-model="password" variant="field" type="password" autocomplete="current-password" required :disabled="busy" />
+      <label for="code">{{ recovery ? 'Single-use recovery code' : 'Authenticator code (if enabled)' }}</label>
+      <UiInput
+        id="code" v-model="code" variant="field" :type="recovery ? 'password' : 'text'"
+        :inputmode="recovery ? 'text' : 'numeric'" :pattern="recovery ? undefined : '[0-9]{6}'"
+        autocomplete="one-time-code" :required="recovery" :disabled="busy"
+      />
+      <label><UiCheckbox v-model="recovery" :disabled="busy" @update:model-value="code = ''" /> Use a recovery code</label>
       <p v-if="error" role="alert">{{ error }}</p>
       <UiButton type="submit" :disabled="busy">{{ busy ? 'Signing in…' : 'Sign in' }}</UiButton>
     </form>

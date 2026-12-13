@@ -140,15 +140,33 @@ func TestBundleAssemblyAndVerification(t *testing.T) {
 		}
 		return "", nil
 	}
-	if err := tool.verifyISO("/finished.iso"); err != nil {
+	for _, name := range []string{"floatlab-root.tar.gz", "zfsbootmenu.EFI"} {
+		put(t, filepath.Join(directory, name), []byte("host"))
+	}
+	if err := finishBundle(directory, fixtureLock(t).Host.Manifest, "iso-test", "manage-test"); err != nil {
 		t.Fatal(err)
+	}
+	expected := filepath.Join(directory, "floatlab-manifest.json")
+	if err := tool.command([]string{"verify-iso", "/finished.iso", "--manifest", expected}); err != nil {
+		t.Fatal(err)
+	}
+	checkError(t, tool.verifyISO("/finished.iso", path), "differs from")
+	for _, name := range []string{"floatlab-root.tar.gz", "zfsbootmenu.EFI", "images/rqlite.tar"} {
+		file := filepath.Join(directory, name)
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		put(t, file, append(content, 1))
+		checkError(t, tool.verifyISO("/finished.iso", ""), "checksum mismatch for "+name)
+		put(t, file, content)
 	}
 	original := images[0].ID
 	images[0].ID = storeID
 	if err := writeJSON(path, images); err != nil {
 		t.Fatal(err)
 	}
-	checkError(t, tool.verifyISO("/finished.iso"), "ID mismatch for floatlab-control.tar")
+	checkError(t, verifyBundle(directory), "ID mismatch for floatlab-control.tar")
 	images[0].ID = original
 	if err := writeJSON(path, images[:3]); err != nil {
 		t.Fatal(err)
@@ -161,12 +179,6 @@ func TestBundleAssemblyAndVerification(t *testing.T) {
 	checkError(t, verifyBundle(directory), "Compose does not reference")
 	put(t, composePath, compose)
 
-	for _, name := range []string{"floatlab-root.tar.gz", "zfsbootmenu.EFI"} {
-		put(t, filepath.Join(directory, name), []byte("host"))
-	}
-	if err := finishBundle(directory, fixtureLock(t).Host.Manifest, "iso-test", "manage-test"); err != nil {
-		t.Fatal(err)
-	}
 	manifest, err := readJSON[struct {
 		hostManifest
 		ISO    string `json:"iso_version"`
@@ -190,6 +202,21 @@ func TestBundleAssemblyAndVerification(t *testing.T) {
 	if manifest.Bytes != total {
 		t.Fatalf("size = %d, want %d", manifest.Bytes, total)
 	}
+	payload, err := readJSON[map[string]any](expected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload["bytes"] = total + 1
+	if err := writeJSON(expected, payload); err != nil {
+		t.Fatal(err)
+	}
+	checkError(t, tool.verifyISO("/finished.iso", ""), "payload size differs")
+	delete(manifest.Files, "images/rqlite.tar")
+	payload["files"] = manifest.Files
+	if err := writeJSON(expected, payload); err != nil {
+		t.Fatal(err)
+	}
+	checkError(t, tool.verifyISO("/finished.iso", ""), "manifest missing images/rqlite.tar")
 }
 
 func TestLockValidation(t *testing.T) {
@@ -215,6 +242,62 @@ func TestLockValidation(t *testing.T) {
 			t.Fatal("accepted invalid lock")
 		}
 	}
+}
+
+func TestLockRequiresPublishedImageSet(t *testing.T) {
+	tool := newTool("../..")
+	for name, change := range map[string]func(*manageManifest){
+		"control": func(m *manageManifest) {
+			m.Images["floatlab-control"] = "ghcr.io/other@sha256:" + strings.Repeat("a", 64)
+		},
+		"sidecar":        func(m *manageManifest) { m.Images["victoria-logs"] = "other@sha256:" + strings.Repeat("a", 64) },
+		"image ID":       func(m *manageManifest) { m.ImageID = "" },
+		"rqlite sources": func(m *manageManifest) { m.Sources = nil },
+		"rqlite target":  func(m *manageManifest) { m.rqliteCompatibility.Version = "999.0.0" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			lock := fixtureLock(t)
+			var m manageManifest
+			if err := json.Unmarshal(lock.Manage.Manifest, &m); err != nil {
+				t.Fatal(err)
+			}
+			change(&m)
+			lock.Manage.Manifest, _ = json.Marshal(m)
+			if _, _, err := tool.validateLock(lock); err == nil {
+				t.Fatal("accepted inconsistent management release")
+			}
+		})
+	}
+}
+
+func TestCandidateSidecarsResolveNewRQLiteBeforeISORelock(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "releases"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock := fixtureLock(t)
+	const next = "rqlite/rqlite:9.0.1"
+	lock.Sidecars["rqlite"] = next
+	if err := writeJSON(filepath.Join(root, lockPath), lock); err != nil {
+		t.Fatal(err)
+	}
+	policy := filepath.Join(root, "releases/rqlite-compatibility.json")
+	put(t, policy, []byte(`{"rqlite_version":"9.0.1","rqlite_sources":["9.0.1"]}`))
+	digest := "sha256:" + strings.Repeat("d", 64)
+	tool := newTool(root)
+	tool.run = func(args ...string) (string, error) {
+		if args[4] != next {
+			t.Fatalf("unexpected lookup: %v", args)
+		}
+		return digest, nil
+	}
+	sidecars, _, err := tool.candidateSidecars()
+	if err != nil || sidecars["rqlite"] != next+"@"+digest {
+		t.Fatalf("candidate = %v, err = %v", sidecars, err)
+	}
+	put(t, policy, []byte(`{"rqlite_version":"8.26.0","rqlite_sources":["8.26.0"]}`))
+	_, _, err = tool.candidateSidecars()
+	checkError(t, err, "does not match target")
 }
 
 func TestManagementRegistryMetadata(t *testing.T) {
@@ -252,7 +335,9 @@ func TestManagementRegistryMetadata(t *testing.T) {
 		}
 		return "", nil
 	}
-	if err := tool.manageManifest("0.1.0", "commit", ghcr, hub, path); err != nil {
+	tested := fixtureLock(t).Sidecars["rqlite"]
+	checkError(t, tool.manageManifest("0.1.0", "commit", ghcr, hub, path, "other"), "smoke-tested")
+	if err := tool.manageManifest("0.1.0", "commit", ghcr, hub, path, tested); err != nil {
 		t.Fatal(err)
 	}
 	manifest, err := readJSON[manageManifest](filepath.Join(path, "manage-manifest.json"))
@@ -265,7 +350,7 @@ func TestManagementRegistryMetadata(t *testing.T) {
 		t.Fatalf("unexpected management metadata: %+v", manifest)
 	}
 	differentImages = true
-	checkError(t, tool.manageManifest("0.1.0", "commit", ghcr, hub, t.TempDir()), "different management images")
+	checkError(t, tool.manageManifest("0.1.0", "commit", ghcr, hub, t.TempDir(), tested), "different management images")
 }
 
 func TestNotesAndWorkflowChecksums(t *testing.T) {

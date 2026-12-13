@@ -40,12 +40,26 @@ func TestRequiredStageCountsIgnorePassedHooksAndSkippedSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateGuestReport(raw); err != nil {
+	if err := validateGuestReport(raw, 1); err != nil {
 		t.Fatal(err)
+	}
+	if err := validateGuestReport(raw, 2); err == nil {
+		t.Fatal("a partial selection satisfied the two-stage Docker suite")
+	}
+	report.PreRunStats.SpecsThatWillRun = 2
+	for _, state := range []types.SpecState{types.SpecStateSkipped, types.SpecStateFailed, types.SpecStatePassed} {
+		report.SpecReports[2].State = state
+		raw, err := json.Marshal([]Report{report})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateGuestReport(raw, 2); (err == nil) != (state == types.SpecStatePassed) {
+			t.Fatalf("second stage %v: %v", state, err)
+		}
 	}
 }
 
-func verifyGuestReport(t testT, vm *integrationvm.Guest, source string) {
+func verifyGuestReport(t testT, vm *integrationvm.Guest, source string, required int) {
 	t.Helper()
 	target := filepath.Join(t.TempDir(), "guest-report.json")
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
@@ -57,12 +71,12 @@ func verifyGuestReport(t testT, vm *integrationvm.Guest, source string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateGuestReport(raw); err != nil {
+	if err := validateGuestReport(raw, required); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func validateGuestReport(raw []byte) error {
+func validateGuestReport(raw []byte, required int) error {
 	var reports []Report
 	if err := json.Unmarshal(raw, &reports); err != nil {
 		return err
@@ -71,8 +85,8 @@ func validateGuestReport(raw []byte) error {
 		return fmt.Errorf("guest report contains %d suites, want 1", len(reports))
 	}
 	report := reports[0]
-	if !report.SuiteSucceeded || report.PreRunStats.SpecsThatWillRun != 1 || passedStages(report) != 1 {
-		return fmt.Errorf("guest suite did not execute its required stage: succeeded=%v selected=%d passed=%d", report.SuiteSucceeded, report.PreRunStats.SpecsThatWillRun, passedStages(report))
+	if required < 1 || !report.SuiteSucceeded || report.PreRunStats.SpecsThatWillRun != required || passedStages(report) != required {
+		return fmt.Errorf("guest suite requires %d passing stages: succeeded=%v selected=%d passed=%d", required, report.SuiteSucceeded, report.PreRunStats.SpecsThatWillRun, passedStages(report))
 	}
 	return nil
 }

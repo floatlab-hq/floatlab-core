@@ -63,7 +63,7 @@ func TestRecoveryQuarantineCannotBeOverwrittenByMembershipRefresh(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"delete table inet floatlab_lab_recovery", "hook prerouting priority -120", `iifname "enp1s0" tcp dport { 4001, 4002, 9443 } drop`} {
+	for _, want := range []string{"delete table inet floatlab_lab_recovery", "hook prerouting priority -120", `iifname "enp1s0" tcp dport { 4001, 4002, 9443 } drop`, `iifname "flwg*" drop`, `oifname "flwg*" drop`} {
 		if !strings.Contains(rules, want) {
 			t.Fatal("missing quarantine rule", want, rules)
 		}

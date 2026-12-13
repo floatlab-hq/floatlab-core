@@ -19,6 +19,34 @@ import (
 	"go.uber.org/zap"
 )
 
+func TestRestoreTreeMembership(t *testing.T) {
+	full := restoreTree([]ipc.DatasetInfoResult{
+		{Name: "tank/app/data"}, {Name: "tank/app-restore-other/foreign"}, {Name: "tank/app"},
+	}, "tank/app")
+	root := []string{""}
+	if len(full) != 2 || full[0] != "" || full[1] != "/data" {
+		t.Fatalf("incorrect restore membership: %v", full)
+	}
+	for _, tc := range []struct {
+		current, staged, original []string
+		valid                     bool
+	}{
+		{full, root, nil, true},
+		{nil, full, full, true},
+		{full, nil, full, true},
+		{root, full, nil, false},
+		{nil, root, full, false},
+		{root, nil, full, false},
+		{full, full, full, false},
+		{nil, nil, nil, false},
+		{full, []string{"/data"}, nil, false},
+	} {
+		if err := validateRestoreTrees(tc.current, tc.staged, tc.original); (err == nil) != tc.valid {
+			t.Fatalf("restore trees %+v: %v", tc, err)
+		}
+	}
+}
+
 func TestRestoreDatasetsActivatesSnapshotMountsAcrossRetries(t *testing.T) {
 	for _, failAt := range []string{"", "floatlab/app-recovery-op", "floatlab/app-recovery-op/data", "floatlab/app", "floatlab/app/data", "starting", "phase-activating-snapshot", "phase-starting"} {
 		t.Run("mount-failure-"+failAt, func(t *testing.T) {

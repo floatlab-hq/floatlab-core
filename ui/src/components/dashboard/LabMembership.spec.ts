@@ -30,6 +30,21 @@ async function setup(adding = false) {
 }
 
 describe('Lab membership', () => {
+  it('shows enrolled WireGuard identities only for active mesh members', async () => {
+    const { wrapper, api, click } = await setup()
+    expect(wrapper.text()).not.toContain('WireGuard')
+    const peer = { ...member, mesh_address: 'fd12:3456:789a:7c00::2', mesh_prefix: 'fd12:3456:789a:7c00::/56', wireguard_public_key: 'public-key' }
+    api.listLabMembers.mockResolvedValue({ members: [peer] })
+    await click('Refresh members')
+    expect(wrapper.text()).toContain('WireGuard IPv6')
+    expect(wrapper.text()).toContain(peer.mesh_address)
+    expect(wrapper.text()).toContain(peer.mesh_prefix)
+    expect(wrapper.text()).toContain(peer.wireguard_public_key)
+    api.listLabMembers.mockResolvedValue({ members: [{ ...peer, status: 'removed' }] })
+    await click('Refresh members')
+    expect(wrapper.text()).not.toContain(peer.mesh_address)
+    expect(wrapper.text()).not.toContain('WireGuard')
+  })
   it('creates invitations only on request and submits a structured join from the receiving appliance', async () => {
     const { wrapper, api, click } = await setup(true)
     expect(api.createLabInvitation).not.toHaveBeenCalled()

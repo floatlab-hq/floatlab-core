@@ -34,6 +34,57 @@ requires lab certificates except for invitation-authenticated enrollment.
 The SSH replication identity has a forced receiver command and cannot open a shell
 or forward connections. Do not expose these ports through public NAT.
 
+## WireGuard host mesh
+
+New labs initialized by the 0.6.0 pair create a direct mesh as part of the
+normal enrollment below. Each host needs its own stable, reachable unicast
+IP in the HTTPS peer URL. Use a literal IPv4 or bracketed IPv6 address. Allow
+UDP 51820–52075 between the advertised host addresses on the private network.
+Hostd admits the specific peer address and port pairs for current links. Ports
+can change when membership changes. No public UDP forwarding is required.
+
+Each lab persists a random ULA `/56`. The first `/64` contains host identities.
+Hostd assigns the node's stable `/128` to `flwg0`, a local dummy device.
+Each active remote host gets one WireGuard interface, one allowed source
+`/128` and one explicit IPv6 route. Each route selects the local host address
+as its source. Links use MTU 1280 and a 25-second keepalive. The port
+allocator has 256 slots, including the local slot. This is an allocation
+limit, not a tested lab size.
+
+Find the lab prefix, public key and address in **Lab membership → Members**
+or the `mesh_prefix`, `wireguard_public_key` and `mesh_address` fields in
+`GET /api/v1/lab/members`. Membership records describe the assigned identities.
+To verify actual connectivity, use a root shell on the appliance and set
+`PEER` to another active host's `mesh_address`.
+
+```sh
+ip -6 address show dev flwg0
+ip -6 route get "$PEER"
+ping -6 -c 3 "$PEER"
+wg show all latest-handshakes
+wg show all transfer
+```
+
+The route should use the peer's `flwg…` interface and the local mesh address.
+If the ping fails, check the physical network, UDP access in both directions,
+membership status and trust revisions. Inspect the management service log for
+failed reconciliation and `nft list table inet floatlab_hostmesh` for the applied
+policy. A successful trust refresh repairs link drift roughly every 30 seconds.
+An unavailable membership store leaves installed links in place. Removal
+withdraws the peer's link and routes on surviving nodes as trust converges.
+Continue to fence an isolated or removed appliance before recovery.
+
+Keep `/floatlab/system/etc/hostmesh/wireguard.key` private, mode 0600. Preserve
+it with the same appliance identity during recovery. A replacement key cannot
+take over an enrolled identity. Normal lab certificate rotation leaves this
+key unchanged. Existing labs without mesh metadata keep their existing
+transport. Joining one of those labs does not enable the mesh.
+
+This implements the direct host links in [RFD-0012](../rfd/rfd-0012.md).
+Existing API, consensus, SSH and replication endpoints retain their current
+addresses and authentication. Workload prefixes, transit forwarding, NAT
+traversal, relays and public ingress are outside this host-only implementation.
+
 ## Join an empty appliance
 
 Sign in to the source lab's CLI or browser command palette and run `lab invite`.
@@ -117,6 +168,24 @@ CA or host SSH key.
 
 ## Automated verification
 
+For a quick Linux check, install `ip`, `ping`, `wg`, `nft` and `unshare`.
+Build the test binaries before entering the isolated namespaces. Run from
+the repository root on a kernel with WireGuard and unprivileged user
+namespace support.
+
+```sh
+testdir=$(mktemp -d)
+go test -c -o "$testdir/mesh" ./internal/hostmesh
+go test -c -o "$testdir/hostd" ./internal/hostd
+unshare -Urn "$testdir/mesh" -test.run '^TestMeshNamespace$' -test.v
+unshare -Urn "$testdir/hostd" -test.run '^TestMeshAcrossNamespaces$' -test.v
+```
+
+Check that both tests passed. Missing tools or network namespace support can
+cause skips. The first test covers kernel link reconciliation. The second
+uses a pair of network namespaces to verify encrypted reachability over IPv4
+and IPv6, quarantine and revocation.
+
 The Go integration suite builds appliances, creates owned libvirt fixtures,
 partitions guest interfaces, runs local API requests through the guest agent,
 checks actual published HTTP service access and compares local/replica SQLite
@@ -124,7 +193,9 @@ state after healing. It includes joining a populated source, two- and three-node
 partitions, controller restart, normal removal and fenced lost-quorum recovery.
 It cleans up its VMs, private network and storage pool automatically.
 
-Run inside the development shell on a host with KVM and libvirt access:
+Use `-ginkgo.label-filter=Lab` for the membership and mesh scenarios alone.
+For all multi-node workflows, run inside the development shell on a host
+with KVM and libvirt access.
 
 ```sh
 FLOATLAB_INTEGRATION=1 go test -count=1 -timeout 12h -v ./integration \

@@ -18,6 +18,7 @@ import (
 const lockPath = "releases/iso.lock.json"
 
 var (
+	pinnedPattern     = regexp.MustCompile(`^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$`)
 	digestPattern     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	checksumPattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	revisionPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -194,14 +195,50 @@ func (tool releaseTool) pinSidecars(sidecars map[string]string) error {
 			}
 			sidecars[name] = reference + "@" + digest
 		}
-		if _, digest, _ := strings.Cut(sidecars[name], "@"); !digestPattern.MatchString(digest) {
+		if !pinnedPattern.MatchString(sidecars[name]) {
 			return fmt.Errorf("unpinned sidecar: %s", reference)
 		}
 	}
 	return nil
 }
 
-func (tool releaseTool) manageManifest(version, commit, ghcr, dockerhub, directory string) error {
+func (compatibility rqliteCompatibility) validate(image string) error {
+	if len(compatibility.Sources) == 0 {
+		return errors.New("explicit tested rqlite versions required")
+	}
+	for _, version := range append([]string{compatibility.Version}, compatibility.Sources...) {
+		if _, err := release.Parse(version); err != nil {
+			return err
+		}
+	}
+	rqliteRef, _, _ := strings.Cut(image, "@")
+	if !strings.HasSuffix(rqliteRef, ":"+compatibility.Version) {
+		return errors.New("rqlite compatibility policy does not match target image tag")
+	}
+
+	return nil
+}
+
+// Use the candidate pins. The embedded manifest may still describe the previous ISO.
+func (tool releaseTool) candidateSidecars() (map[string]string, rqliteCompatibility, error) {
+	compatibility, err := readJSON[rqliteCompatibility](filepath.Join(tool.root, "releases/rqlite-compatibility.json"))
+	if err != nil {
+		return nil, compatibility, err
+	}
+	lock, err := readJSON[isoLock](filepath.Join(tool.root, lockPath))
+	if err != nil {
+		return nil, compatibility, err
+	}
+	if len(lock.Sidecars) != len(sidecarNames) {
+		return nil, compatibility, errors.New("expected rqlite, metrics and logs sidecars")
+	}
+	if err := tool.pinSidecars(lock.Sidecars); err != nil {
+		return nil, compatibility, err
+	}
+	return lock.Sidecars, compatibility, compatibility.validate(lock.Sidecars["rqlite"])
+}
+
+func (tool releaseTool) manageManifest(version, commit, ghcr, dockerhub, directory, testedRQLite string) error {
 	if _, err := release.Parse(version); err != nil {
 		return err
 	}
@@ -230,31 +267,15 @@ func (tool releaseTool) manageManifest(version, commit, ghcr, dockerhub, directo
 		value.ImageID = id
 		value.Registries[image.name] = entry
 	}
-	compatibility, err := readJSON[rqliteCompatibility](filepath.Join(tool.root, "releases/rqlite-compatibility.json"))
+	sidecars, compatibility, err := tool.candidateSidecars()
 	if err != nil {
 		return err
 	}
-	if len(compatibility.Sources) == 0 {
-		return errors.New("explicit tested rqlite versions required")
-	}
-	for _, version := range append([]string{compatibility.Version}, compatibility.Sources...) {
-		if _, err := release.Parse(version); err != nil {
-			return err
-		}
-	}
-	lock, err := readJSON[isoLock](filepath.Join(tool.root, lockPath))
-	if err != nil {
-		return err
-	}
-	if err := tool.pinSidecars(lock.Sidecars); err != nil {
-		return err
-	}
-	rqliteRef, _, _ := strings.Cut(lock.Sidecars["rqlite"], "@")
-	if !strings.HasSuffix(rqliteRef, ":"+compatibility.Version) {
-		return errors.New("rqlite compatibility policy does not match target image tag")
+	if sidecars["rqlite"] != testedRQLite {
+		return errors.New("candidate rqlite image differs from smoke-tested image")
 	}
 	value.rqliteCompatibility = compatibility
-	value.Images = lock.Sidecars
+	value.Images = sidecars
 	value.Images["floatlab-control"] = pinned(value.Registries["ghcr"])
 	return writeJSON(filepath.Join(directory, "manage-manifest.json"), value)
 }
@@ -307,12 +328,23 @@ func (tool releaseTool) validateLock(lock isoLock) (hostManifest, manageManifest
 		if !strings.HasPrefix(ghcr.Reference, "ghcr.io/") || !digestPattern.MatchString(ghcr.Digest) {
 			return errors.New("management must pin a GHCR image digest")
 		}
+		if err := manage.rqliteCompatibility.validate(manage.Images["rqlite"]); err != nil {
+			return err
+		}
+		if !digestPattern.MatchString(manage.ImageID) {
+			return errors.New("missing or invalid management image ID")
+		}
+		if len(manage.Images) != 4 || manage.Images["floatlab-control"] != pinned(ghcr) || !pinnedPattern.MatchString(manage.Images["floatlab-control"]) {
+			return errors.New("management image set must pin the selected GHCR image and three sidecars")
+		}
 		if len(lock.Sidecars) != len(sidecarNames) {
 			return errors.New("expected rqlite, metrics and logs sidecars")
 		}
 		for _, name := range sidecarNames {
-			ref, digest, _ := strings.Cut(lock.Sidecars[name], "@")
-			if ref == "" || !digestPattern.MatchString(digest) {
+			if lock.Sidecars[name] != manage.Images[name] {
+				return fmt.Errorf("ISO sidecar %s differs from %s", name, lock.Manage.Tag)
+			}
+			if !pinnedPattern.MatchString(lock.Sidecars[name]) {
 				return fmt.Errorf("unpinned sidecar: %s", name)
 			}
 		}
@@ -375,7 +407,7 @@ func (tool releaseTool) updateLock(lock isoLock, hostTag, manageTag string) erro
 }
 
 func (tool releaseTool) command(args []string) error {
-	const usage = "usage: release {notes|lock|manage-manifest|prepare-iso|bundle-revision|validate-lock|verify-iso} [arguments]"
+	const usage = "usage: release {notes|lock|manage-rqlite|manage-manifest|prepare-iso|bundle-revision|validate-lock|verify-iso} [arguments]"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -407,9 +439,18 @@ func (tool releaseTool) command(args []string) error {
 		if flags.NArg() == 0 && *host != "" && *manage != "" {
 			return tool.updateLock(lock, *host, *manage)
 		}
+	case "manage-rqlite":
+		if len(args) == 1 {
+			sidecars, _, err := tool.candidateSidecars()
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Println(sidecars["rqlite"])
+			return err
+		}
 	case "manage-manifest":
-		if len(args) == 6 {
-			return tool.manageManifest(args[1], args[2], args[3], args[4], args[5])
+		if len(args) == 7 {
+			return tool.manageManifest(args[1], args[2], args[3], args[4], args[5], args[6])
 		}
 	case "prepare-iso":
 		flags := pflag.NewFlagSet("prepare-iso", pflag.ContinueOnError)
@@ -447,12 +488,17 @@ func (tool releaseTool) command(args []string) error {
 			return err
 		}
 	case "verify-iso":
-		if len(args) == 2 {
-			path, err := filepath.Abs(args[1])
+		flags := pflag.NewFlagSet("verify-iso", pflag.ContinueOnError)
+		manifest := flags.String("manifest", "", "expected release manifest")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() == 1 {
+			path, err := filepath.Abs(flags.Arg(0))
 			if err != nil {
 				return err
 			}
-			return tool.verifyISO(path)
+			return tool.verifyISO(path, *manifest)
 		}
 	}
 	return fmt.Errorf("invalid arguments for release %s", args[0])

@@ -338,6 +338,13 @@ esac
 	if err := FilterSnapshotTargets(ctx, "tank/data", properties); err != nil {
 		t.Fatal(err)
 	}
+	stale := map[string]string{TransferTargetsProperty: `["backup","other"]`, "floatlab:transfer-generations": `{"backup":2,"other":1}`}
+	if err := FilterSnapshotTargets(ctx, "tank/data", stale); err != nil {
+		t.Fatal(err)
+	}
+	if stale[TransferTargetsProperty] != `["other"]` || stale["floatlab:transfer-generations"] != `{"other":1}` {
+		t.Fatalf("stale snapshot protection was not filtered independently: %v", stale)
+	}
 	active, finish := registerBackup(ctx, "tank/data@backup", 3)
 	defer finish()
 	cancelBackups("tank/data@backup", 2)
@@ -362,11 +369,63 @@ esac
 	if err != nil || removed["backup"] != 4 {
 		t.Fatalf("removal fence regressed: %v %v", removed, err)
 	}
-	if err := acceptBackupGenerations(ctx, "tank/data", map[string]int64{"backup": 1}); err != nil {
-		t.Fatal(err)
+	if err := acceptBackupGenerations(ctx, "tank/data", map[string]int64{"backup": 1}); err == nil {
+		t.Fatal("authorized a transfer older than the accepted generation")
 	}
 	accepted, err = backupTargetGenerations(ctx, "tank/data", TargetGenerationsProperty)
 	if err != nil || accepted["backup"] != 3 {
 		t.Fatalf("accepted generation regressed: %v %v", accepted, err)
+	}
+}
+
+func TestTokenInspectionFailurePreservesSavedReceive(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "zfs"), []byte(`#!/bin/sh
+echo "$INSPECTION"
+exit "$STATUS"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	b := commandBackup{request()}
+	for _, tc := range []struct{ output, status string }{
+		{"cannot open 'tank': pool does not exist", "1"},
+		{"toname = tank/workload@fl-000000", "0"},
+		{"toname = tank/workload@fl-000000\ntoguid = unknown", "0"},
+	} {
+		t.Setenv("INSPECTION", tc.output)
+		t.Setenv("STATUS", tc.status)
+		err := b.ValidateToken(context.Background(), "saved")
+		if err == nil || errors.Is(err, ErrInvalidResumeToken) {
+			t.Fatalf("ambiguous inspection %q should preserve receive state, got %v", tc.output, err)
+		}
+	}
+}
+
+func TestMissingResumeTargetRequiresSourceConfirmation(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+case "$1" in
+send)
+  printf 'toname = tank/workload@fl-000000\ntoguid = 0x7b\n' >&2
+  echo 'cannot resume send: snapshot no longer exists' >&2
+  exit 1 ;;
+list)
+  test "$LIST" != unavailable || exit 1
+  printf 'tank/workload@%s\t123\t100\n' "$LIST" ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "zfs"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	b := commandBackup{request()}
+	for _, listing := range []string{"unavailable", "fl-000000", "fl-000001"} {
+		t.Setenv("LIST", listing)
+		err := b.ValidateToken(t.Context(), "saved")
+		if err == nil || errors.Is(err, ErrInvalidResumeToken) != (listing == "fl-000001") {
+			t.Fatalf("source listing %q: %v", listing, err)
+		}
 	}
 }

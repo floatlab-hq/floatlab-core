@@ -14,9 +14,18 @@ import (
 
 func recoveryFixture(t *testing.T) (*Service, *rqlite.Client, RecoveryConfig, RecoveryRequest) {
 	t.Helper()
-	s, db := testLab(t)
+	return recoveryFixtureWithKey(t, "")
+}
+func recoveryFixtureWithKey(t *testing.T, key string) (*Service, *rqlite.Client, RecoveryConfig, RecoveryRequest) {
+	t.Helper()
+	s, db := testLabWithKey(t, key)
 	ctx := context.Background()
-	if err := s.putMember(ctx, Member{NodeID: "second", Status: "active", PeerURL: "https://127.0.0.2:9443", RaftAddress: "127.0.0.2:4002"}); err != nil {
+	peer := Member{NodeID: "second", Status: "active", PeerURL: "https://192.0.2.2:9443", RaftAddress: "127.0.0.2:4002"}
+	if key != "" {
+		peer.MeshPrefix = s.Snapshot().Members[0].MeshPrefix
+		peer.WireGuardPublicKey = meshKey(t)
+	}
+	if err := s.putMember(ctx, peer); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RefreshTrust(ctx); err != nil {

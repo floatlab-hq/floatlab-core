@@ -129,6 +129,11 @@ function rotate() {
         <dl>
           <dt>Node ID</dt><dd>{{ member.node_id }}</dd>
           <dt>Peer</dt><dd>{{ member.peer_url }}</dd>
+          <template v-if="member.status === 'active' && member.mesh_address">
+            <dt>WireGuard IPv6</dt><dd>{{ member.mesh_address }}</dd>
+            <dt>Lab prefix</dt><dd>{{ member.mesh_prefix }}</dd>
+            <dt>WireGuard public key</dt><dd>{{ member.wireguard_public_key }}</dd>
+          </template>
           <dt>Raft / rqlite</dt><dd>{{ member.raft_address }} / {{ member.rqlite_address }}</dd>
           <template v-if="member.certificate_fingerprint"><dt>Fingerprint</dt><dd>{{ member.certificate_fingerprint }}</dd></template>
           <template v-if="member.applied_trust_revision !== undefined"><dt>Trust applied</dt><dd>{{ member.applied_trust_revision }}</dd></template>

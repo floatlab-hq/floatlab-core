@@ -91,7 +91,20 @@ func get(client *http.Client, url, media string) (io.ReadCloser, error) {
 	return response.Body, nil
 }
 
-func check(image, version string) (err error) {
+func verifyRQLiteBuild(image, status string) error {
+	var info struct{ Build struct{ Version string } }
+	if err := json.Unmarshal([]byte(status), &info); err != nil {
+		return err
+	}
+	ref, _, pinned := strings.Cut(image, "@sha256:")
+	version := strings.TrimPrefix(info.Build.Version, "v")
+	if !pinned || version == "" || !strings.HasSuffix(ref, ":"+version) {
+		return fmt.Errorf("running rqlite version %q does not match %s", info.Build.Version, image)
+	}
+	return nil
+}
+
+func check(image, version, rqlite string) (err error) {
 	name := "floatlab-image-check-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	database, management := name+"-db", name+"-manage"
 	if _, err := docker("network", "create", name); err != nil {
@@ -108,13 +121,20 @@ func check(image, version string) (err error) {
 		err = errors.Join(err, cleanup)
 	}()
 	if _, err := docker("run", "--detach", "--name", database, "--network", name, "--network-alias", "rqlite",
-		"rqlite/rqlite:8.26.0", "-http-addr=0.0.0.0:4001", "-raft-addr=0.0.0.0:4002"); err != nil {
+		rqlite, "-http-addr=0.0.0.0:4001", "-raft-addr=0.0.0.0:4002"); err != nil {
 		return err
 	}
 	if err := retry(func() error {
 		return exec.Command("docker", "exec", database, "wget", "-qO-", "http://127.0.0.1:4001/readyz").Run()
 	}); err != nil {
 		return fmt.Errorf("smoke-test rqlite did not become ready: %w", err)
+	}
+	status, err := docker("exec", database, "wget", "-qO-", "http://127.0.0.1:4001/status")
+	if err != nil {
+		return err
+	}
+	if err := verifyRQLiteBuild(rqlite, status); err != nil {
+		return err
 	}
 	if _, err := docker("run", "--detach", "--name", management, "--network", name, "--publish", "127.0.0.1::8080",
 		image, "--rqlite-url=http://rqlite:4001", "--raft-data=/tmp/raft", "--workload-db=/tmp/workloads/local.sqlite",
@@ -167,11 +187,11 @@ func check(image, version string) (err error) {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: check-manage-image IMAGE VERSION")
+	if len(os.Args) != 4 {
+		fmt.Fprintln(os.Stderr, "usage: check-manage-image IMAGE VERSION PINNED_RQLITE")
 		os.Exit(2)
 	}
-	if err := check(os.Args[1], os.Args[2]); err != nil {
+	if err := check(os.Args[1], os.Args[2], os.Args[3]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

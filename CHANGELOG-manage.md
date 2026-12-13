@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- New labs enroll WireGuard public keys and allocate stable host IPv6 addresses. Inspect them in Lab membership or through the lab API. Existing labs keep their current transport.
+- Requires a 0.6.x host. Host 0.5.0 lacks the stop operation used during stack teardown. Use a matched installation. There is no qualified in-place upgrade from 0.5.0.
+- Stop a stack without removing its Docker resources. `lab delete` terminates it and retains its project and ZFS data for re-provisioning. `lab delete --purge` removes the stack and its owned data. API clients should expect `Stopped` after a stop and `Terminated` after a non-purging delete.
+- Manage lab membership, networking, backups, restores, activity and alerts from the dashboard. Open a container console and inspect app data and snapshot sizes across hosts.
+- Sign in with an authenticator or single-use recovery code. Review the impact of a host rollback before confirming. A changed transaction cancels the open confirmation.
+- Queue manual backup jobs together after validating every selected destination. Replication history reports the original source and the worker's first start time. Recovery rejects inconsistent staged dataset trees.
+
 ## 0.5.0
 
 - Redesign the dashboard around nodes and their apps, with workload metrics, multi-select actions, and drag-to-move.

@@ -90,7 +90,10 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg GIT_COMMIT="$GIT_COMMIT" \
             --tag "$GHCR" --tag "$DOCKERHUB" --file docker/floatlab-control.Dockerfile .
       - name: Verify management UI and API over HTTP
-        run: '"$RUNNER_TEMP/check-manage-image" "$GHCR" "$VERSION"'
+        run: |
+          rqlite=$("$RUNNER_TEMP/release" manage-rqlite)
+          "$RUNNER_TEMP/check-manage-image" "$GHCR" "$VERSION" "$rqlite"
+          echo "TESTED_RQLITE=$rqlite" >> "$GITHUB_ENV"
       - name: Publish verified image to both registries
         run: |
           docker push "$GHCR"
@@ -98,7 +101,7 @@ jobs:
       - name: Verify registry images and publish metadata
         run: |
           mkdir -p release-dist
-          "$RUNNER_TEMP/release" manage-manifest "$VERSION" "$GIT_COMMIT" "$GHCR" "$DOCKERHUB" release-dist
+          "$RUNNER_TEMP/release" manage-manifest "$VERSION" "$GIT_COMMIT" "$GHCR" "$DOCKERHUB" release-dist "$TESTED_RQLITE"
           cd release-dist
           sha256sum lab-* manage-manifest.json > SHA256SUMS
       - uses: softprops/action-gh-release@v2

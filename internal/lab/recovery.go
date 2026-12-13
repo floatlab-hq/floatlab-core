@@ -84,6 +84,9 @@ func RecoverLab(ctx context.Context, cfg RecoveryConfig, req RecoveryRequest) (R
 	if survivor.NodeID == "" || survivor.Status != "active" {
 		return status, errors.New("selected survivor must be an active cached member")
 	}
+	if err = validateMesh(state.Members, nil, state.NodeID, survivor.WireGuardPublicKey); err != nil {
+		return status, err
+	}
 	journalPath := filepath.Join(cfg.JournalDir, req.OperationID+".json")
 	journals, err := filepath.Glob(filepath.Join(cfg.JournalDir, "*.json"))
 	if err != nil {
@@ -251,9 +254,13 @@ func RecoverLab(ctx context.Context, cfg RecoveryConfig, req RecoveryRequest) (R
 			}
 			return status, fmt.Errorf("recovered members require explicit fencing confirmation; resume this operation with expanded exclusions: %s", strings.Join(status.PendingNodeIDs, ", "))
 		}
+		previous := state.Members
 		state.Members = nil
 		for _, m := range members {
 			state.Members = append(state.Members, m)
+		}
+		if err = validateMesh(state.Members, previous, state.NodeID, survivor.WireGuardPublicKey); err != nil {
+			return status, err
 		}
 		stmts := make([]rqlite.Statement, 0, len(excluded))
 		for i := range state.Members {

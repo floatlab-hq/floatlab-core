@@ -2244,6 +2244,15 @@ export interface components {
             operation_id?: string;
             removed_at?: string;
             ssh_host_key?: string;
+            /** @description Base64 WireGuard public key bound to this member at enrollment. */
+            wireguard_public_key?: string;
+            /** @description Persistent lab IPv6 ULA /56. Absent in labs created without a mesh. */
+            mesh_prefix?: string;
+            /**
+             * Format: ipv6
+             * @description Stable host IPv6 identity. Only active members have mesh routes.
+             */
+            mesh_address?: string;
             ssh_replication_key?: string;
             previous_ssh_replication_key?: string;
         };

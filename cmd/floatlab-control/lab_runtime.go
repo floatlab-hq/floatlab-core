@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -96,10 +97,21 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 	if err = json.Unmarshal(keyRaw, &hostKey); err != nil {
 		return err
 	}
+	var meshKey struct {
+		PublicKey string `json:"public_key"`
+	}
+	meshRaw, err := hosts.Execute(ctx, hostNodeID, "lab.mesh.public-key", nil)
+	if err != nil {
+		return fmt.Errorf("read WireGuard host identity: %w", err)
+	}
+	if err = json.Unmarshal(meshRaw, &meshKey); err != nil || meshKey.PublicKey == "" {
+		return errors.New("missing WireGuard host identity")
+	}
 	var service *lab.Service
 	var trustMu sync.Mutex
 	var configMu sync.Mutex
 	var lastTrust string
+	var lastMesh time.Time
 	replicator := &rqlite.Replicator{DB: local, StateDir: filepath.Join(filepath.Dir(workloadDBPath), "replication"), Transfer: (rqlite.SQLiteRsync{Executable: "/usr/local/bin/sqlite3_rsync", Version: sqliteRsyncVersion}).Transfer}
 	replicator.Export = func(ctx context.Context) (string, func(), error) {
 		return local.ExportReplica(ctx, replicator.StateDir, projectReplicaStatements)
@@ -118,6 +130,7 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 		}
 	}
 	cfg := lab.Config{NodeID: hostNodeID, PeerURL: labPeerURL, RaftAddress: labRaftAddress, RQLiteAddress: labRQLiteAddress, DataDir: labDataDir, RQLiteURL: "https://rqlite:4001", DB: labDB, HTTPClient: client, SSHHostKey: hostKey.PublicKey, SSHReplicationKey: pub,
+		WireGuardPublicKey: meshKey.PublicKey,
 		RequireEmpty: func(ctx context.Context) error {
 			stacks, err := stackStore.ListStackCatalog(ctx)
 			if err != nil {
@@ -182,15 +195,26 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 			trustMu.Lock()
 			defer trustMu.Unlock()
 			body, _ := json.Marshal(members)
-			if string(body) == lastTrust {
+			changed := string(body) != lastTrust
+			if !changed && time.Since(lastMesh) < 30*time.Second {
 				return nil
 			}
-			_, err := hosts.Execute(ctx, hostNodeID, "lab.ssh.configure", map[string]any{"members": members, "node_id": hostNodeID, "lab_dir": labDataDir})
-			if err != nil {
+			var sshErr error
+			if changed {
+				_, sshErr = hosts.Execute(ctx, hostNodeID, "lab.ssh.configure", map[string]any{"members": members, "node_id": hostNodeID, "lab_dir": labDataDir})
+			}
+			// Periodically repair missing interfaces or routes even when the
+			// trust revision is unchanged. Never acknowledge a partial update.
+			_, meshErr := hosts.Execute(ctx, hostNodeID, "lab.mesh.configure", map[string]any{"members": members, "node_id": hostNodeID})
+			if err := errors.Join(sshErr, meshErr); err != nil {
+				log.Warn("lab host trust reconciliation failed", zap.Error(err))
 				return err
 			}
+			lastMesh = time.Now()
 			lastTrust = string(body)
-			replicator.Wake()
+			if changed {
+				replicator.Wake()
+			}
 			return nil
 		},
 	}

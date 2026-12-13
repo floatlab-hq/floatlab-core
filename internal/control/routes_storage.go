@@ -16,6 +16,7 @@ import (
 	"github.com/floatlab/floatlab-core/internal/worker"
 	"github.com/floatlab/floatlab-core/pkg/config"
 	"github.com/floatlab/floatlab-core/pkg/ipc"
+	"github.com/floatlab/floatlab-core/pkg/rqlite"
 	"github.com/floatlab/floatlab-core/pkg/run"
 	"github.com/floatlab/floatlab-core/pkg/store"
 )
@@ -437,14 +438,17 @@ func (s *Server) handleTriggerReplication(w http.ResponseWriter, r *http.Request
 		writeError(w, 500, err.Error())
 		return
 	}
+	dest, dataset := r.URL.Query().Get("dest_node_id"), r.URL.Query().Get("dataset")
 	selected := []config.BackupTarget{}
 	for _, target := range targets {
-		if target.Enabled && (r.URL.Query().Get("dest_node_id") == "" || target.NodeID == r.URL.Query().Get("dest_node_id")) && (r.URL.Query().Get("dataset") == "" || target.Dataset == r.URL.Query().Get("dataset")) {
+		if target.Enabled && (dest == "" || target.NodeID == dest) && (dataset == "" || target.Dataset == dataset) {
 			selected = append(selected, target)
 		}
 	}
-	if len(selected) == 0 && r.URL.Query().Get("dest_node_id") == "" && st.BackupNodeID != "" && st.BackupNodeID != st.PrimaryNodeID {
-		selected = append(selected, config.BackupTarget{Dataset: st.ZFSDataset, NodeID: st.BackupNodeID, SourceNodeID: st.PrimaryNodeID})
+	// Only legacy stacks without target history may infer a whole-stack backup.
+	// Never widen a filtered request or reactivate a removed destination.
+	if len(targets) == 0 && dest == "" && dataset == "" && st.BackupNodeID != "" && st.BackupNodeID != st.PrimaryNodeID {
+		selected = append(selected, config.BackupTarget{StackID: stackID, Dataset: st.ZFSDataset, NodeID: st.BackupNodeID, SourceNodeID: st.PrimaryNodeID})
 	}
 	if len(selected) == 0 {
 		writeError(w, 400, "no matching backup destination configured")
@@ -457,6 +461,7 @@ func (s *Server) handleTriggerReplication(w http.ResponseWriter, r *http.Request
 		return
 	}
 	createdDatasets := map[string]string{}
+	var tasks []rqlite.Statement
 	for _, target := range selected {
 		node, err := s.store.GetNode(r.Context(), target.NodeID)
 		if err != nil {
@@ -475,42 +480,40 @@ func (s *Server) handleTriggerReplication(w http.ResponseWriter, r *http.Request
 			return
 		}
 		taskID := uuid.NewString()
-		// Legacy failover triggers are not governed by backup-target configuration.
-		destID := target.NodeID
-		if target.Schedule == "" {
-			target.StackID = stackID
+		if len(targets) == 0 {
 			if err := s.store.PutBackupTarget(r.Context(), target); err != nil {
 				writeError(w, 400, err.Error())
 				return
 			}
-		}
-		if createdDatasets[target.Dataset] == "" {
-			create := worker.SnapshotCreatePayload{Dataset: target.Dataset, NodeID: st.PrimaryNodeID, StackID: stackID, SnapType: "replication", Policy: target.LocalPolicy, Name: snapshotName, OperationID: taskID}
-			if err := worker.EnqueueTask(r.Context(), s.db, taskID+"-snapshot", worker.TaskSnapshotCreate, stackID, create); err != nil {
+			saved, err := s.store.BackupTargets(r.Context(), stackID)
+			if err != nil {
 				writeError(w, 500, err.Error())
 				return
 			}
+			if len(saved) != 1 || !saved[0].Enabled || saved[0].Dataset != target.Dataset || saved[0].NodeID != target.NodeID {
+				writeError(w, 409, "backup configuration changed")
+				return
+			}
+			target = saved[0]
+		}
+		if target.SourceNodeID != st.PrimaryNodeID {
+			writeError(w, 409, "backup source does not match the current primary")
+			return
+		}
+		if createdDatasets[target.Dataset] == "" {
+			create := worker.SnapshotCreatePayload{Dataset: target.Dataset, NodeID: st.PrimaryNodeID, StackID: stackID, SnapType: "replication", Policy: target.LocalPolicy, Name: snapshotName, OperationID: taskID}
+			tasks = append(tasks, worker.TaskInsert(taskID+"-snapshot", worker.TaskSnapshotCreate, stackID, create))
 			createdDatasets[target.Dataset] = taskID + "-snapshot"
 		}
-		configured, err := s.store.BackupTargets(r.Context(), stackID)
-		if err != nil {
-			writeError(w, 500, err.Error())
-			return
-		}
-		for _, saved := range configured {
-			if saved.Dataset == target.Dataset && saved.NodeID == target.NodeID {
-				target = saved
-				break
-			}
-		}
-		payload := worker.ReplTriggerPayload{SnapshotTaskID: createdDatasets[target.Dataset], Generation: target.Generation, TargetRevision: target.Revision, Snapshot: snapshotName, StackID: stackID, Dataset: target.Dataset, NodeID: st.PrimaryNodeID, DestNodeID: destID, DestHost: host, DestPort: 22, Policy: target.Schedule}
-		if err := worker.EnqueueTask(r.Context(), s.db, taskID, worker.TaskReplTrigger, stackID, payload); err != nil {
-			writeError(w, 500, err.Error())
-			return
-		}
+		payload := worker.ReplTriggerPayload{SnapshotTaskID: createdDatasets[target.Dataset], Generation: target.Generation, TargetRevision: target.Revision, Snapshot: snapshotName, StackID: stackID, Dataset: target.Dataset, NodeID: st.PrimaryNodeID, DestNodeID: target.NodeID, DestHost: host, DestPort: 22, Policy: target.Schedule}
+		tasks = append(tasks, worker.TaskInsert(taskID, worker.TaskReplTrigger, stackID, payload))
 		taskIDs = append(taskIDs, taskID)
 	}
-	writeJSON(w, http.StatusAccepted, map[string]interface{}{"task_id": taskIDs[0], "task_ids": taskIDs, "stack_id": stackID, "state": "pending", "started_at": time.Now().UTC().Format(time.RFC3339)})
+	if err := s.db.Execute(r.Context(), tasks); err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]interface{}{"task_id": taskIDs[0], "task_ids": taskIDs, "stack_id": stackID, "state": "pending"})
 }
 
 func (s *Server) handleListReplication(w http.ResponseWriter, r *http.Request) {
@@ -519,7 +522,13 @@ func (s *Server) handleListReplication(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, err.Error())
 		return
 	}
-	query := `SELECT t.id,t.stack_id,coalesce(s.primary_node_id,'') AS source_node_id,coalesce(nullif(json_extract(t.payload,'$.dest_node_id'),''),s.backup_node_id,'') AS dest_node_id,json_extract(t.payload,'$.dataset') AS dataset,CASE t.state WHEN 'pending' THEN 'idle' WHEN 'done' THEN 'complete' ELSE t.state END AS state,t.created_at,t.created_at AS started_at,CASE WHEN t.state IN ('done','failed') THEN t.updated_at END AS completed_at,nullif(t.error,'') AS error FROM tasks t LEFT JOIN stacks s ON s.id=t.stack_id WHERE t.type='repl.trigger'`
+	query := `SELECT t.id,t.stack_id,
+		coalesce(nullif(json_extract(t.payload,'$.node_id'),''),s.primary_node_id,'') AS source_node_id,
+		coalesce(nullif(json_extract(t.payload,'$.dest_node_id'),''),s.backup_node_id,'') AS dest_node_id,
+		json_extract(t.payload,'$.dataset') AS dataset,
+		CASE t.state WHEN 'pending' THEN 'idle' WHEN 'done' THEN 'complete' ELSE t.state END AS state,
+		t.created_at,t.started_at,CASE WHEN t.state IN ('done','failed') THEN t.updated_at END AS completed_at,
+		nullif(t.error,'') AS error FROM tasks t LEFT JOIN stacks s ON s.id=t.stack_id WHERE t.type='repl.trigger'`
 	args := []interface{}{}
 	if id := r.URL.Query().Get("stack_id"); id != "" {
 		query += " AND t.stack_id=?"

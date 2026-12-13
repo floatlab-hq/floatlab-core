@@ -247,6 +247,8 @@ partial updates; omitted settings are preserved and the server validates changes
 
 ## Appliance updates
 
+See [release readiness](plans/RELEASE_READINESS.md) for the proposed component pairing, upgrade limits and outstanding appliance checks.
+
 Management and host updates are coordinated by the local host daemon. From the
 CLI or web command palette, select a node and an immutable release:
 
@@ -465,8 +467,9 @@ floatlab-catalog-sanitize --catalog generated-catalog /path/to/CasaOS-AppStore /
 
 ### FloatLab Net - Networking Management
 
-FloatLab needs to manage the host network interface, the ip reservations pool, private internal network, and 
-an overlay network
+FloatLab manages host interfaces and IP reservations. New 0.6.0 labs also
+create a [direct WireGuard host mesh](plans/MULTI_NODE_LAB_OPERATIONS.md#wireguard-host-mesh)
+with a persistent IPv6 address for each enrolled host.
 
 ### FloatLab Watch - Monitoring and Alerting
 
@@ -583,6 +586,11 @@ Enrollment is part of the main `lab` CLI and [management API specification](api/
    ```
 
 3. Check `lab lab members` and `lab lab status` (`GET /api/v1/lab/members` and `GET /api/v1/lab/status`).
+
+On a new 0.6.0 lab, active members automatically get a WireGuard link to each
+other. Check **Lab membership → Members** for their IPv6 addresses. The
+[mesh operations guide](plans/MULTI_NODE_LAB_OPERATIONS.md#wireguard-host-mesh)
+covers UDP access, verification and the limits of host-only routing.
 
 Select the target appliance with `FLOATLAB_URL` and authenticate with that appliance's administrator session or `FLOATLAB_TOKEN`. The first `lab` in these shell commands is the executable; in its interactive prompt or the web command palette, enter `lab invite`, `lab join …`, `lab members`, or `lab status`. The dashboard's Add host action opens `lab invite` in the same palette.
 

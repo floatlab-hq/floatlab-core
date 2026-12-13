@@ -290,6 +290,16 @@ components:
         operation_id: {type: string}
         removed_at: {type: string}
         ssh_host_key: {type: string}
+        wireguard_public_key:
+          type: string
+          description: Base64 WireGuard public key bound to this member at enrollment.
+        mesh_prefix:
+          type: string
+          description: Persistent lab IPv6 ULA /56. Absent in labs created without a mesh.
+        mesh_address:
+          type: string
+          format: ipv6
+          description: Stable host IPv6 identity. Only active members have mesh routes.
         ssh_replication_key: {type: string}
         previous_ssh_replication_key: {type: string}
     RemovalPreview:

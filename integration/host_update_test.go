@@ -9,11 +9,28 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/floatlab/floatlab-core/internal/integrationvm"
+	"github.com/floatlab/floatlab-core/pkg/release"
 	. "github.com/onsi/ginkgo/v2"
 )
+
+// These synthetic versions exercise the real management compatibility check.
+// They are not qualified transitions for published hosts.
+const (
+	fixtureHostSource = "0.6.1-dev"
+	fixtureHostTarget = "0.6.2-dev"
+)
+
+func TestApplianceHostVersionsMatchManagement(t *testing.T) {
+	for _, version := range []string{fixtureHostSource, fixtureHostTarget} {
+		if ok, err := release.RequiredHost.Contains(version); err != nil || !ok {
+			t.Fatalf("host fixture %s outside management range %+v: %v", version, release.RequiredHost, err)
+		}
+	}
+}
 
 // This suite owns an installed UEFI VM. The development ISO's bare ZFS pool is insufficient.
 func runHostUpdate(t testT, fixture *applianceFixture) {
@@ -34,10 +51,11 @@ func runHostUpdate(t testT, fixture *applianceFixture) {
 		}
 		candidate = reuse
 	} else {
-		run(t, root, []string{"FLOATLAB_INTEGRATION_COVERAGE=1", "FLOATLAB_HOST_VERSION=0.1.0-dev"}, "nix", "build", flake+"#host-image", "--impure", "--print-build-logs", "--out-link", source)
+		buildEnv := []string{"FLOATLAB_INTEGRATION_COVERAGE=1", "FLOATLAB_HOST_VERSION=" + fixtureHostSource}
+		run(t, root, buildEnv, "nix", "build", flake+"#host-image", "--impure", "--print-build-logs", "--out-link", source)
 		run(t, root, []string{"FLOATLAB_INTEGRATION_COVERAGE=1"}, "go", "run", "./scripts/release", "prepare-iso", bundle, "--version", "upgrade-acceptance", "--local-host", source)
-		run(t, root, []string{"FLOATLAB_INTEGRATION_COVERAGE=1", "FLOATLAB_HOST_VERSION=0.1.0-dev", "FLOATLAB_ISO_BUNDLE=" + bundle}, "nix", "build", flake+"#iso", "--impure", "--print-build-logs", "--out-link", isoResult)
-		run(t, root, []string{"FLOATLAB_INTEGRATION_COVERAGE=1", "FLOATLAB_HOST_VERSION=0.1.1-dev"}, "nix", "build", flake+"#host-image", "--impure", "--print-build-logs", "--out-link", candidate)
+		run(t, root, append(buildEnv, "FLOATLAB_ISO_BUNDLE="+bundle), "nix", "build", flake+"#iso", "--impure", "--print-build-logs", "--out-link", isoResult)
+		run(t, root, []string{"FLOATLAB_INTEGRATION_COVERAGE=1", "FLOATLAB_HOST_VERSION=" + fixtureHostTarget}, "nix", "build", flake+"#host-image", "--impure", "--print-build-logs", "--out-link", candidate)
 		images, err := filepath.Glob(filepath.Join(isoResult, "iso", "*.iso"))
 		if err != nil || len(images) != 1 {
 			t.Fatalf("expected one installer ISO: %v %v", images, err)
@@ -230,7 +248,7 @@ func hostGuestPhase(t testT, vm *integrationvm.Guest, binary, phase, operation s
 		if strings.TrimSpace(out) != "0" {
 			t.Fatalf("%s failed with exit %s", phase, out)
 		}
-		verifyGuestReport(t, vm, prefix+".json")
+		verifyGuestReport(t, vm, prefix+".json", 1)
 		return nil
 	})
 }

@@ -4,6 +4,12 @@
   networking.useDHCP = lib.mkForce false;
   networking.networkmanager.enable = lib.mkForce false;
   networking.firewall.allowedTCPPorts = [ 8080 8443 ];
+  # The hostmesh nft input chain marks only the active peer IP/port pairs.
+  # A port with no matching membership rule stays closed.
+  networking.firewall.extraCommands = ''
+    ip46tables -A nixos-fw -p udp --dport 51820:52075 -m mark --mark 0x464c5747 -j nixos-fw-accept
+  '';
+  boot.kernelModules = [ "wireguard" ];
   systemd.network.enable = true;
   systemd.network.wait-online.extraArgs = [ "--interface=floatlab-lan:routable" "--ipv4" ];
   services.resolved.enable = true;

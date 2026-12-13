@@ -560,7 +560,8 @@ func RecoverLabOnHost(ctx context.Context, req lab.RecoveryRequest) (lab.Recover
 		}
 		return labCompose(ctx, "up", "-d", "--no-deps", "rqlite")
 	}, Ready: func(ctx context.Context) error { return waitLabRQLite(ctx, bundle) }, ApplyTrust: func(ctx context.Context, members []lab.Member) error {
-		return configureLabSSH(ctx, LabSSHRequest{Members: members, NodeID: bundle.NodeID, LabDir: labDirectory})
+		return errors.Join(configureLabSSH(ctx, LabSSHRequest{Members: members, NodeID: bundle.NodeID, LabDir: labDirectory}),
+			configureHostMesh(ctx, bundle.NodeID, members))
 	}}, req)
 }
 
@@ -574,7 +575,16 @@ func labRecoveryFirewallRules(iface string, existing bool) (string, error) {
 	}
 	// Physical ingress runs before Docker DNAT; loopback and container traffic
 	// do not enter this interface, so local administration stays available.
-	fmt.Fprintf(&rules, "table inet floatlab_lab_recovery {\n chain ingress { type filter hook prerouting priority -120; policy accept;\n iifname \"%s\" tcp dport { 4001, 4002, 9443 } drop\n }\n}\n", iface)
+	fmt.Fprintf(&rules, `table inet floatlab_lab_recovery {
+ chain ingress { type filter hook prerouting priority -120; policy accept;
+  iifname "%s" tcp dport { 4001, 4002, 9443 } drop
+  iifname "flwg*" drop
+ }
+ chain output { type filter hook output priority -120; policy accept;
+  oifname "flwg*" drop
+ }
+}
+`, iface)
 	return rules.String(), nil
 }
 

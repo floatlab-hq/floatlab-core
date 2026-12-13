@@ -39,12 +39,12 @@ jobs:
           cp /tmp/floatlab-iso-bundle/floatlab-manifest.json release-dist/
           cd release-dist
           sha256sum ./*.iso floatlab-manifest.json > SHA256SUMS
-      - name: Verify saved image identities inside finished ISO
+      - name: Verify finished ISO against the release manifest and saved image identities
         run: |
           sudo apt-get update
           sudo apt-get install -y xorriso
           for iso in release-dist/*.iso; do
-            go run ./scripts/release verify-iso "$iso"
+            go run ./scripts/release verify-iso "$iso" --manifest release-dist/floatlab-manifest.json
           done
       - uses: softprops/action-gh-release@v2
         with:

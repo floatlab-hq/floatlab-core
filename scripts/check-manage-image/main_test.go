@@ -15,3 +15,15 @@ func TestReadAssets(t *testing.T) {
 		t.Fatal("accepted UI without assets")
 	}
 }
+
+func TestVerifyRQLiteBuild(t *testing.T) {
+	image := "rqlite/rqlite:8.26.0@sha256:" + strings.Repeat("a", 64)
+	if err := verifyRQLiteBuild(image, `{"build":{"version":"v8.26.0"}}`); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{`{}`, `{"build":{"version":"8.26.1"}}`, `malformed`} {
+		if err := verifyRQLiteBuild(image, status); err == nil {
+			t.Fatalf("accepted status %s", status)
+		}
+	}
+}
