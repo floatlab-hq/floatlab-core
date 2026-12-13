@@ -14,6 +14,12 @@ info:
     conflicting destination-only changes may be rolled back automatically.
 
 components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 255}
   schemas:
     StackStorageLocation:
       type: object
@@ -747,7 +753,12 @@ paths:
       summary: Trigger an ad-hoc replication run for a stack
       operationId: triggerReplication
       tags: [storage]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - name: dest_node_id
           in: query
           description: Restrict the run to this configured destination node.
@@ -810,6 +821,8 @@ paths:
     put:
       summary: Configure a backup destination for a managed workload mount
       operationId: putBackupTarget
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       tags: [storage]
       description: Configured destination datasets are dedicated replicas; conflicting destination-only changes can be rolled back.
       requestBody:
@@ -893,6 +906,8 @@ paths:
     post:
       summary: Restore received backups into a new stack and start it
       operationId: restoreBackup
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       tags: [storage]
       description: Requires every writable mount. Clones locally or resumes a verified transfer to operation-owned remote staging. Retains backups and never overwrites an existing destination. File-backed project assets not included in backups are rejected. Old failover and backup assignments are removed from the restored stack.
       requestBody:

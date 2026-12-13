@@ -1366,6 +1366,15 @@
                   ]
                 },
                 {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
                   "name": "--body",
                   "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
                   "arguments": [
@@ -1417,6 +1426,17 @@
                           "required": true,
                           "schema": {
                             "type": "string"
+                          }
+                        },
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
                           }
                         }
                       ],
@@ -1476,6 +1496,7 @@
                         "operationId": "putBackupTarget",
                         "inputs": {
                           "path/stack_id": "option:--path-stack-id",
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
                           "body": "option:--body"
                         }
                       }
@@ -1488,6 +1509,15 @@
               "name": "restoreBackup",
               "description": "Restore received backups into a new stack and start it",
               "options": [
+                {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
                 {
                   "name": "--body",
                   "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
@@ -1532,7 +1562,19 @@
                     "http": {
                       "method": "POST",
                       "path": "/storage/backups/restore",
-                      "parameters": [],
+                      "parameters": [
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                          }
+                        }
+                      ],
                       "requestBody": {
                         "required": true,
                         "content": {
@@ -1597,6 +1639,7 @@
                       {
                         "operationId": "restoreBackup",
                         "inputs": {
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
                           "body": "option:--body"
                         }
                       }
@@ -1741,6 +1784,15 @@
                   ]
                 },
                 {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
                   "name": "--query-dest-node-id",
                   "arguments": [
                     {
@@ -1755,6 +1807,42 @@
                     {
                       "name": "dataset",
                       "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body",
+                  "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
+                  "arguments": [
+                    {
+                      "name": "body",
+                      "required": true
+                    }
+                  ]
+                },
+                {
+                  "name": "--body-file",
+                  "description": "Read the request body from a file as raw bytes (CLI only); mutually exclusive with --body",
+                  "arguments": [
+                    {
+                      "name": "path",
+                      "required": true,
+                      "metadata": [
+                        {
+                          "name": "floatlab",
+                          "value": {
+                            "provider": "files"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "metadata": [
+                    {
+                      "name": "floatlab",
+                      "value": {
+                        "capability": "files"
+                      }
                     }
                   ]
                 }
@@ -1778,6 +1866,17 @@
                           }
                         },
                         {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                          }
+                        },
+                        {
                           "name": "dest_node_id",
                           "in": "query",
                           "option": "--query-dest-node-id",
@@ -1794,6 +1893,17 @@
                           }
                         }
                       ],
+                      "requestBody": {
+                        "required": false,
+                        "content": {
+                          "application/json": {
+                            "schema": {
+                              "type": "object",
+                              "additionalProperties": false
+                            }
+                          }
+                        }
+                      },
                       "accept": "application/json"
                     },
                     "api": [
@@ -1801,8 +1911,10 @@
                         "operationId": "triggerReplication",
                         "inputs": {
                           "path/stack_id": "option:--path-stack-id",
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
                           "query/dest_node_id": "option:--query-dest-node-id",
-                          "query/dataset": "option:--query-dataset"
+                          "query/dataset": "option:--query-dataset",
+                          "body": "option:--body"
                         }
                       }
                     ]

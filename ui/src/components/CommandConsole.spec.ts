@@ -43,6 +43,26 @@ afterEach(() => {
 });
 
 describe("CommandPalette", () => {
+  it.each([
+    ['api stacks listCatalogApps', '/app-catalog'],
+    ['api stacks installCatalogApp --path-app silo --path-id node-3 --body \'{"name":"silo"}\'', '/app-catalog/silo/node-3/start'],
+    ['api network createNetworkPool --body \'{"name":"lan","cidr":"10.0.0.0/24","start_ip":"10.0.0.10","end_ip":"10.0.0.20","node_ids":["node-3"]}\'', '/settings/network-pools'],
+    ['api store triggerReplication --path-stack-id example', '/storage/replication/example/trigger'],
+  ])('sends %s with the required headers', async (command, path) => {
+    const fetch = vi.fn<typeof window.fetch>().mockResolvedValue(Response.json({}))
+    const wrapper = mountPalette(createApiClient({ baseUrl: 'https://lab.invalid', token: 'test', fetch }), true)
+    wrapper.vm.show()
+    await settle()
+    await wrapper.get('#palette-input').setValue(command)
+    await wrapper.get('#palette-input').trigger('keydown', { key: 'Enter' })
+    await settle()
+    document.querySelector<HTMLButtonElement>('[role="alertdialog"] .danger')?.click()
+    await settle()
+    expect(fetch.mock.calls[0]?.[0], wrapper.find('output').text()).toBe('https://lab.invalid/api/v1' + path)
+    const init = fetch.mock.calls[0]![1]!
+    if (init.method !== 'GET') expect(new Headers(init.headers).get('Idempotency-Key')).toBeTruthy()
+  })
+
   it('lets Tab leave the inline field when there is nothing to complete', async () => {
     const wrapper = mountPalette(api(), true);
     wrapper.vm.show();

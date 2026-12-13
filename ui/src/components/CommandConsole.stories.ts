@@ -31,6 +31,24 @@ export const ApiModules: StoryObj<typeof meta> = {
     await userEvent.type(command, 'api ')
   },
 }
+export const LabApi: StoryObj<typeof meta> = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open command palette' }))
+    await userEvent.click(await page.findByRole('button', { name: 'Lab API' }))
+    await userEvent.selectOptions(await page.findByRole('combobox', { name: 'Lab operation' }), 'joinLab')
+  },
+}
+export const LabApiConfirmation: StoryObj<typeof meta> = {
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open command palette' }))
+    await userEvent.click(await page.findByRole('button', { name: 'Lab API' }))
+    await userEvent.selectOptions(await page.findByRole('combobox', { name: 'Lab operation' }), 'createLabInvitation')
+    await userEvent.click(await page.findByRole('button', { name: 'Send request' }))
+    await page.findByRole('alertdialog')
+  },
+}
 export const EditCompose: StoryObj<typeof meta> = {
   args: { api: {
     ...fixtureApi(),

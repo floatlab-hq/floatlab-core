@@ -109,7 +109,11 @@ export async function runHttpCommand(operation: HttpOperation, flags: Record<str
   }
   const accept = typeof flags.accept === "string" ? flags.accept : operation.accept ?? "application/json";
   headers.set("accept", accept);
-  if (!["GET", "HEAD", "OPTIONS"].includes(operation.method.toUpperCase()) && runtime.interactive && !await runtime.confirm(`${operation.method.toUpperCase()} ${path}?`)) return {kind: "text", text: "Request cancelled."};
+  const method = operation.method.toUpperCase();
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && runtime.interactive) {
+    const warning = method === "DELETE" && query.get("purge") === "true" ? " This will permanently delete workload data." : "";
+    if (!await runtime.confirm(`${method} ${path}?${warning}`)) return {kind: "text", text: "Request cancelled."};
+  }
   const suffix = query.toString();
   let streamed = "";
   const result = await api.request(path + (suffix ? `?${suffix}` : ""), {

@@ -57,6 +57,12 @@ The live command input opens in the navigation box, with suggestions and results
 directly below it. Escape or clicking outside closes it; prompts and Compose
 editing use their own dialogs.
 
+Open **Command Palette → Lab API** for the [three-node lab operations and their inputs](THREE_NODE_API.md).
+Select a method and path, fill in the fields, then choose **Send request**.
+The form uses the current appliance and session. It asks for confirmation before
+writes. Paste Compose directly into the multiline field. For structured values
+such as invitations, network configuration and snapshot lists, paste JSON.
+
 ## Where to find management features
 
 The [API coverage map](docs/api-coverage.md) lists every management operation

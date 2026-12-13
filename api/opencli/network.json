@@ -108,6 +108,15 @@
               "description": "Create a managed IPv4 pool",
               "options": [
                 {
+                  "name": "--header-idempotency-key",
+                  "arguments": [
+                    {
+                      "name": "Idempotency-Key",
+                      "required": true
+                    }
+                  ]
+                },
+                {
                   "name": "--body",
                   "description": "Request body: JSON for JSON media, literal text otherwise; mutually exclusive with --body-file",
                   "arguments": [
@@ -151,7 +160,19 @@
                     "http": {
                       "method": "POST",
                       "path": "/settings/network-pools",
-                      "parameters": [],
+                      "parameters": [
+                        {
+                          "name": "Idempotency-Key",
+                          "in": "header",
+                          "option": "--header-idempotency-key",
+                          "required": true,
+                          "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 255
+                          }
+                        }
+                      ],
                       "requestBody": {
                         "required": true,
                         "content": {
@@ -196,6 +217,7 @@
                       {
                         "operationId": "createNetworkPool",
                         "inputs": {
+                          "header/Idempotency-Key": "option:--header-idempotency-key",
                           "body": "option:--body"
                         }
                       }

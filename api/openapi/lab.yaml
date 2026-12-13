@@ -99,6 +99,10 @@ paths:
       operationId: createLabInvitation
       summary: Issue a single-use 15-minute enrollment invitation
       tags: [lab]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false}
       responses:
         '200':
           description: Sensitive invitation; never log or share with untrusted parties

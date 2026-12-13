@@ -553,6 +553,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
+                /** @description Existing stack ID or a new stack name when supplying Compose. */
                 id: string;
             };
             cookie?: never;
@@ -3798,6 +3799,7 @@ export interface components {
     parameters: {
         /** @description Unique key used to safely retry this mutation. */
         IdempotencyKey: string;
+        "parameters-IdempotencyKey": string;
     };
     requestBodies: never;
     headers: never;
@@ -3983,7 +3985,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
         responses: {
             /** @description Sensitive invitation; never log or share with untrusted parties */
             200: {
@@ -5271,6 +5277,7 @@ export interface operations {
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path: {
+                /** @description Existing stack ID or a new stack name when supplying Compose. */
                 id: string;
             };
             cookie?: never;
@@ -6808,7 +6815,9 @@ export interface operations {
     createNetworkPool: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8675,7 +8684,9 @@ export interface operations {
     restoreBackup: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["parameters-IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8730,13 +8741,19 @@ export interface operations {
                 /** @description Restrict the run to this configured source dataset. */
                 dataset?: string;
             };
-            header?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["parameters-IdempotencyKey"];
+            };
             path: {
                 stack_id: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
         responses: {
             /** @description Replication job queued. */
             202: {
@@ -8790,7 +8807,9 @@ export interface operations {
     putBackupTarget: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["parameters-IdempotencyKey"];
+            };
             path: {
                 stack_id: string;
             };

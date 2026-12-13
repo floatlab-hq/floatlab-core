@@ -602,9 +602,9 @@ paths:
       - name: id
         in: path
         required: true
+        description: Existing stack ID or a new stack name when supplying Compose.
         schema:
           type: string
-          format: uuid
     post:
       summary: Create or update and start a stack
       operationId: startStack

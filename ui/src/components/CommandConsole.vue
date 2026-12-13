@@ -4,9 +4,11 @@ import UiInput from "./UiInput.vue";
 import UiButton from "./UiButton.vue";
 import ComposeEditor from "./ComposeEditor.vue";
 import UiSelect from "./UiSelect.vue";
+import ApiForm from "./ApiForm.vue";
+import { labOperations } from "../forms/lab-api";
 import { IconSparklesFilled } from '@tabler/icons-vue';
 import '../command-console.css';
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 
 const props = defineProps<{ api: FloatLabApi; inline?: boolean }>();
 const emit = defineEmits<{ completed: []; mutation: [path: string] }>();
@@ -17,6 +19,11 @@ const completions = ref<Completion[]>([]);
 const active = ref(0);
 const result = ref<CommandResult>();
 const running = ref(false);
+const labOpen = ref(false);
+const operationId = ref("");
+const operation = computed(() => labOperations.find(item => item.value === operationId.value));
+const labPanel = ref<HTMLElement>();
+const cancelButton = ref<InstanceType<typeof UiButton>>();
 const downloadUrl = ref<string>();
 let controller: InstanceType<typeof window.AbortController> | undefined;
 function clearDownload() {
@@ -45,6 +52,7 @@ const runtime: CommandRuntime = {
   confirm: (message) => new Promise((resolve) => {
     confirmMessage.value = message;
     confirmResolve.value = resolve;
+    if (labOpen.value) void nextTick(() => cancelButton.value?.$el.focus());
   }),
   ask: (message) => prompt(message),
   choose: (message, choices) => prompt(message, choices),
@@ -109,6 +117,12 @@ function show() {
 
 function close(restoreFocus = true) {
   if (confirmMessage.value || composeOpen.value || promptMessage.value) return;
+  if (labOpen.value) {
+    if (running.value) return;
+    labOpen.value = false;
+    operationId.value = "";
+    result.value = undefined;
+  }
   open.value = false;
   completions.value = [];
   if (restoreFocus) void nextTick(() => {
@@ -118,11 +132,28 @@ function close(restoreFocus = true) {
 }
 
 function outside(event: { target: unknown }) {
-  if (props.inline && open.value && event.target instanceof HTMLElement && !root.value?.contains(event.target)) close(false);
+  if (!labOpen.value && props.inline && open.value && event.target instanceof HTMLElement && !root.value?.contains(event.target)) close(false);
 }
 
 function focusout(event: { relatedTarget: unknown }) {
-  if (props.inline && event.relatedTarget instanceof HTMLElement && !root.value?.contains(event.relatedTarget)) close(false);
+  if (!labOpen.value && props.inline && event.relatedTarget instanceof HTMLElement && !root.value?.contains(event.relatedTarget)) close(false);
+}
+
+function openLab() {
+  labOpen.value = true;
+  result.value = undefined;
+  clearDownload();
+  void nextTick(() => labPanel.value?.querySelector("select")?.focus());
+}
+
+function submitLab(values: Record<string, unknown>) {
+  if (!operation.value) return;
+  try {
+    void execute(operation.value.args(values));
+  } catch (error) {
+    result.value = { kind: "error", message: error instanceof Error ? error.message : "Invalid request" };
+    void nextTick(() => labPanel.value?.querySelector("output")?.focus());
+  }
 }
 
 function acceptCompletion() {
@@ -135,27 +166,28 @@ function acceptCompletion() {
   void nextTick(() => input.value?.$el.focus());
 }
 
-async function execute() {
-  if (!query.value.trim() || running.value || confirmMessage.value || composeOpen.value || promptMessage.value) return;
+async function execute(args?: string[]) {
+  if ((!args && !query.value.trim()) || running.value || confirmMessage.value || composeOpen.value || promptMessage.value) return;
   running.value = true;
   controller = new window.AbortController();
   runtime.signal = controller.signal;
   clearDownload();
   result.value = undefined;
   try {
-    await engine.dispatch(query.value);
+    await engine.dispatch(args ?? query.value);
     emit('completed');
-    await updateCompletions();
+    if (!args) await updateCompletions();
   } catch (error) {
     result.value = { kind: "error", message: error instanceof Error ? error.message : "Command failed" };
   } finally {
     running.value = false;
     controller = undefined;
+    if (args) void nextTick(() => labPanel.value?.querySelector("output")?.focus());
   }
 }
 
 function launch(args: string[], run = true) {
-  if (running.value || confirmMessage.value || composeOpen.value || promptMessage.value) return;
+  if (labOpen.value || running.value || confirmMessage.value || composeOpen.value || promptMessage.value) return;
   show();
   query.value = args.map(value => JSON.stringify(value)).join(' ') + (run ? '' : ' ');
   result.value = undefined;
@@ -169,6 +201,12 @@ function onInput() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (labOpen.value) {
+    if (event.key === "Escape") close();
+    else trapModalFocus(event);
+    return;
+  }
+  if (event.target instanceof HTMLElement && event.target.closest("button") && event.key !== "Escape") return;
   if (event.key === "Escape") {
     event.preventDefault();
     close();
@@ -178,6 +216,9 @@ function onKeydown(event: KeyboardEvent) {
   } else if (event.key === "ArrowUp" && completions.value.length) {
     event.preventDefault();
     active.value = (active.value - 1 + completions.value.length) % completions.value.length;
+  } else if (event.key === "Tab" && event.shiftKey && engineApi.request) {
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(".palette-lab-trigger")?.focus();
   } else if (event.key === "Tab" && completions.value.length) {
     event.preventDefault();
     acceptCompletion();
@@ -242,7 +283,7 @@ function answerPrompt(value?: string) {
 function trapModalFocus(event: KeyboardEvent) {
   if (event.key !== "Tab") return;
   const root = event.currentTarget as HTMLElement;
-  const elements = [...root.querySelectorAll<HTMLElement>("button, textarea, input, [tabindex]")]
+  const elements = [...root.querySelectorAll<HTMLElement>("button, textarea, input, select, [tabindex]")]
     .filter(element => element.tabIndex >= 0 && !element.matches(":disabled") && !element.closest("[hidden], [aria-hidden='true']"));
   const current = elements.indexOf(document.activeElement as HTMLElement);
   event.preventDefault();
@@ -324,77 +365,121 @@ onBeforeUnmount(() => {
       <template v-else>⌘K <span>/</span></template>
     </UiButton>
 
-    <Teleport to="body" :disabled="inline">
+    <Teleport to="body" :disabled="inline && !labOpen">
       <div
         v-if="open"
-        :class="inline ? 'palette-inline-popover' : 'palette-backdrop'"
+        :class="inline && !labOpen ? 'palette-inline-popover' : 'palette-backdrop'"
         @mousedown.self="close()"
       >
         <section
+          ref="labPanel"
           class="palette"
-          :role="inline ? 'region' : 'dialog'"
-          :aria-modal="inline ? undefined : true"
+          :class="{ 'palette-lab': labOpen }"
+          :role="inline && !labOpen ? 'region' : 'dialog'"
+          :aria-modal="inline && !labOpen ? undefined : true"
+          :inert="labOpen && confirmMessage ? true : undefined"
           aria-labelledby="palette-title"
           @keydown="onKeydown"
         >
-          <h2
-            id="palette-title"
-            class="sr-only"
-          >
-            FloatLab command palette
-          </h2>
-          <label
-            class="sr-only"
-            for="palette-input"
-          >Command</label>
-          <UiInput
-            id="palette-input"
-            ref="input"
-            v-model="query"
-            class="palette-input"
-            role="combobox"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="Type a FloatLab command…"
-            aria-autocomplete="list"
-            aria-controls="palette-options"
-            :aria-expanded="completions.length > 0"
-            :aria-activedescendant="completions.length ? `palette-option-${active}` : undefined"
-            @input="onInput"
-          />
-          <ul
-            v-if="completions.length"
-            id="palette-options"
-            class="palette-options"
-            role="listbox"
-            aria-label="Command suggestions"
-          >
-            <li
-              v-for="(completion, index) in completions"
-              :id="`palette-option-${index}`"
-              :key="completion.value"
-              role="option"
-              :aria-selected="index === active"
-              :class="{ active: index === active }"
-              @mousedown.prevent="active = index; acceptCompletion()"
+          <template v-if="labOpen">
+            <div class="palette-lab-heading">
+              <h2 id="palette-title">Lab API</h2>
+              <UiButton variant="outline" :disabled="running" @click="close()">Close</UiButton>
+            </div>
+            <UiSelect
+              aria-label="Lab operation"
+              :options="labOperations"
+              :model-value="operationId"
+              :disabled="running"
+              @update:model-value="operationId = String($event); result = undefined"
+            />
+            <template v-if="operation">
+              <p>{{ operation.description }}</p>
+              <fieldset :disabled="running">
+                <ApiForm
+                  :key="operationId"
+                  :schema="operation.schema"
+                  submit-label="Send request"
+                  @submit="submitLab"
+                />
+              </fieldset>
+            </template>
+          </template>
+          <template v-else>
+            <h2
+              id="palette-title"
+              class="sr-only"
             >
-              <code>{{ completion.value }}</code><small v-if="completion.description">{{ completion.description }}</small>
-            </li>
-          </ul>
-          <p
-            v-else
-            class="palette-hint"
-          >
-            Tab completes · Enter runs · Esc closes
-          </p>
+              FloatLab command palette
+            </h2>
+            <div class="palette-command">
+              <UiButton
+                v-if="engineApi.request"
+                class="palette-lab-trigger"
+                variant="outline"
+                size="small"
+                aria-label="Lab API"
+                aria-haspopup="dialog"
+                :disabled="running"
+                @click="openLab"
+              >
+                Lab API
+              </UiButton>
+              <label
+                class="sr-only"
+                for="palette-input"
+              >Command</label>
+              <UiInput
+                id="palette-input"
+                ref="input"
+                v-model="query"
+                class="palette-input"
+                role="combobox"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Type a FloatLab command…"
+                aria-autocomplete="list"
+                aria-controls="palette-options"
+                :aria-expanded="completions.length > 0"
+                :aria-activedescendant="completions.length ? `palette-option-${active}` : undefined"
+                @input="onInput"
+              />
+            </div>
+            <ul
+              v-if="completions.length"
+              id="palette-options"
+              class="palette-options"
+              role="listbox"
+              aria-label="Command suggestions"
+            >
+              <li
+                v-for="(completion, index) in completions"
+                :id="`palette-option-${index}`"
+                :key="completion.value"
+                role="option"
+                :aria-selected="index === active"
+                :class="{ active: index === active }"
+                @mousedown.prevent="active = index; acceptCompletion()"
+              >
+                <code>{{ completion.value }}</code><small v-if="completion.description">{{ completion.description }}</small>
+              </li>
+            </ul>
+            <p
+              v-else
+              class="palette-hint"
+            >
+              Tab completes · Enter runs · Esc closes
+            </p>
+          </template>
 
           <output
             v-if="result"
             class="palette-result"
             :class="`palette-result-${result.kind}`"
+            :tabindex="labOpen ? -1 : undefined"
             aria-live="polite"
           >
-            <p v-if="result.kind === 'text'">{{ result.text }}</p>
+            <pre v-if="result.kind === 'text'">{{ result.text || 'Request completed.' }}</pre>
             <a v-else-if="result.kind === 'binary'" :href="downloadUrl" download="floatlab-response">Download response ({{ result.data.byteLength }} bytes)</a>
             <table v-else-if="result.kind === 'table'">
               <thead><tr><th
@@ -454,6 +539,7 @@ onBeforeUnmount(() => {
         <p>{{ confirmMessage }}</p>
         <div class="palette-actions">
           <UiButton
+            ref="cancelButton"
             type="button"
             @click="answerConfirmation(false)"
           >
