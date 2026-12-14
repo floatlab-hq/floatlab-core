@@ -100,8 +100,12 @@ export function attachComposeLanguage(model: editor.ITextModel, options: Options
         if (target !== model || token.isCancellationRequested) return
         const result = await request<CompletionList | null>('textDocument/completion', position)
         if (!result || token.isCancellationRequested) return
-        const word = model.getWordUntilPosition(position)
-        const fallback = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn }
+        // Monaco splits words at hyphens, including those inside Compose extension keys.
+        const { lineNumber, column } = position
+        const beforeCursor = model.getLineContent(lineNumber).slice(0, column - 1)
+        const extension = beforeCursor.match(/(?:^|[\s{,])(x-[\w-]*)$/)?.[1]
+        const startColumn = extension ? column - extension.length : model.getWordUntilPosition(position).startColumn
+        const fallback = { startLineNumber: lineNumber, endLineNumber: lineNumber, startColumn, endColumn: column }
         return { suggestions: result.items.map(item => monacoCompletion(item, fallback)), incomplete: result.isIncomplete }
       },
     }),

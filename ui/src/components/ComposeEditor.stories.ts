@@ -17,4 +17,8 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 export const Empty: Story = { args: { modelValue: '' } }
+export const ExtensionCompletion: Story = {
+  args: { modelValue: '\nservices:\n  app:\n    image: alpine\n', autofocus: true },
+  parameters: { docs: { description: { story: 'Type `x-fl-` on the first line and select `x-fl-stack` to insert the complete key above services.' } } },
+}
 export const ValidationError: Story = { args: { modelValue: 'services:\n  app:\n    image: alpine\n    network_mode: host\n' } }

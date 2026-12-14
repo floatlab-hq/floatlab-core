@@ -39,7 +39,8 @@ function fixture() {
   const model = {
     uri: { scheme: 'file', path: '/draft/compose.yaml', toString: () => uri },
     getValue: vi.fn(() => source), getVersionId: vi.fn(() => 2),
-    getWordUntilPosition: () => ({ startColumn: 5, endColumn: 10 }), getPositionAt: () => ({ lineNumber: 2, column: 3 }),
+    getLineContent: vi.fn(() => '    image: alpine'),
+    getWordUntilPosition: vi.fn(() => ({ startColumn: 5, endColumn: 5 })), getPositionAt: () => ({ lineNumber: 2, column: 3 }),
     onDidChangeContent: vi.fn<(listener: () => void) => { dispose(): void }>().mockReturnValue({ dispose: mocks.dispose }),
     onWillDispose: vi.fn<(listener: () => void) => { dispose(): void }>().mockReturnValue({ dispose: mocks.dispose }),
   }
@@ -89,6 +90,21 @@ describe('Monaco Compose plugin', () => {
     expect(lenses.provideCodeLenses(model)).toBeUndefined()
     command(undefined, action)
     expect(options.onAction).toHaveBeenCalledOnce()
+    plugin.dispose()
+  })
+
+  it.each(['x-fl', 'x-fl-', 'x-fl-auto-u'])('replaces the entire %s key prefix when the server omits the edit range', async prefix => {
+    const { model, plugin } = fixture()
+    await flushPromises()
+    const line = `    ${prefix}`
+    const column = line.length + 1
+    model.getLineContent.mockReturnValue(line)
+    model.getWordUntilPosition.mockReturnValue({ startColumn: line.lastIndexOf('-') + 2, endColumn: column })
+    mocks.request.mockResolvedValueOnce({ items: [{ label: 'x-fl-auto-upgrade', kind: 10, insertText: 'x-fl-auto-upgrade: ' }] })
+    const [, completions] = mocks.completion.mock.lastCall!
+    const { suggestions } = await completions.provideCompletionItems(model, { lineNumber: 3, column }, {}, { isCancellationRequested: false })
+    const { range, insertText } = suggestions[0]
+    expect(line.slice(0, range.startColumn - 1) + insertText + line.slice(range.endColumn - 1)).toBe('    x-fl-auto-upgrade: ')
     plugin.dispose()
   })
 
