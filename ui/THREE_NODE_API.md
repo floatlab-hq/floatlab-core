@@ -60,7 +60,8 @@ Verify connectivity before confirming the change.
 | Method and path | Inputs beyond the path |
 | --- | --- |
 | `GET /app-catalog` | None |
-| `POST /app-catalog/{app}/{id}/start` | `name`. The path takes the catalogue app ID and destination node ID |
+| `GET /app-catalog/{app}/{id}/network` | App and destination node IDs for a preview of eligible pools |
+| `POST /app-catalog/{app}/{id}/start` | `name` and optional `network_pool`. The path takes the catalogue app ID and destination node ID |
 | `GET /stacks` | None |
 | `POST /stacks` | `name`, `compose_file` |
 | `POST /stacks/{id}/start` | New stack name with raw `application/yaml` Compose, or existing stack ID with no body |

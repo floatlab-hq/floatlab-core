@@ -1,0 +1,1 @@
+{"apps":[{"id":"mariadb","title":"MariaDB","compose":"apps/mariadb/docker-compose.yml"}]}

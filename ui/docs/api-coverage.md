@@ -90,6 +90,7 @@ Independent allocation requires a range assigned exclusively to the local host. 
 | Screen or action | Vue component | Operation | Route |
 | --- | --- | --- | --- |
 | Browse the catalog | `AppCatalog` | `listCatalogApps` | `GET /app-catalog` |
+| Check available external IP pools | `AppCatalog` | `previewCatalogNetwork` | `GET /app-catalog/{app}/{id}/network` |
 | Install and start an app | `AppCatalog` | `installCatalogApp` | `POST /app-catalog/{app}/{id}/start` |
 | Restore an archive | `StackArchive` | `importStackArchive` | `POST /stacks/import` |
 | Export an archive | `StackArchive` | `exportStackArchive` | `GET /stacks/{id}/export` |

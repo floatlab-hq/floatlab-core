@@ -7689,6 +7689,10 @@
                                   "name": {
                                     "type": "string",
                                     "description": "Workload name to assign to the installed app."
+                                  },
+                                  "network_pool": {
+                                    "type": "string",
+                                    "description": "Name of the destination IPv4 pool for published ports. Omit to use the host default."
                                   }
                                 }
                               }
@@ -8191,6 +8195,73 @@
                             "query/rows": "option:--query-rows",
                             "query/cols": "option:--query-cols",
                             "query/command": "option:--query-command"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "previewCatalogNetwork",
+                "description": "Check published port requirements and available pools on the installation node",
+                "options": [
+                  {
+                    "name": "--path-app",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "app",
+                        "required": true
+                      }
+                    ]
+                  },
+                  {
+                    "name": "--path-id",
+                    "required": true,
+                    "arguments": [
+                      {
+                        "name": "id",
+                        "required": true
+                      }
+                    ]
+                  }
+                ],
+                "metadata": [
+                  {
+                    "name": "floatlab",
+                    "value": {
+                      "http": {
+                        "method": "GET",
+                        "path": "/app-catalog/{app}/{id}/network",
+                        "parameters": [
+                          {
+                            "name": "app",
+                            "in": "path",
+                            "option": "--path-app",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "name": "id",
+                            "in": "path",
+                            "option": "--path-id",
+                            "required": true,
+                            "schema": {
+                              "type": "string"
+                            }
+                          }
+                        ],
+                        "accept": "application/json"
+                      },
+                      "api": [
+                        {
+                          "operationId": "previewCatalogNetwork",
+                          "inputs": {
+                            "path/app": "option:--path-app",
+                            "path/id": "option:--path-id"
                           }
                         }
                       ]

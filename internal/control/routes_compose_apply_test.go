@@ -20,6 +20,12 @@ import (
 )
 
 func TestComposeApplyQueuesValidatedSourceAgainstPublishedVersion(t *testing.T) {
+	for _, state := range []run.State{run.StateIdle, run.StateFailed} {
+		t.Run(string(state), func(t *testing.T) { testComposeApply(t, state) })
+	}
+}
+
+func testComposeApply(t *testing.T, state run.State) {
 	ctx := t.Context()
 	db, err := rqlite.OpenLocal(filepath.Join(t.TempDir(), "main.sqlite"), "node")
 	if err != nil {
@@ -54,7 +60,7 @@ func TestComposeApplyQueuesValidatedSourceAgainstPublishedVersion(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lifecycle.Apply(run.StackStateChanged{StackID: stack.ID, NodeID: "node", To: run.StateIdle, Timestamp: time.Now().UTC()}, time.Second); err != nil {
+	if err := lifecycle.Apply(run.StackStateChanged{StackID: stack.ID, NodeID: "node", To: state, Timestamp: time.Now().UTC()}, time.Second); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{db: db, store: cfg, raft: lifecycle}
@@ -89,7 +95,7 @@ func TestComposeApplyQueuesValidatedSourceAgainstPublishedVersion(t *testing.T) 
 	if err := json.Unmarshal([]byte(rows.Values[0][0].(string)), &task); err != nil {
 		t.Fatal(err)
 	}
-	if task.Previous != published || !strings.Contains(task.Candidate, "changed") || task.ExpectedState != run.StateIdle {
+	if task.Previous != published || !strings.Contains(task.Candidate, "changed") || task.ExpectedState != state {
 		t.Fatalf("unexpected task: %+v", task)
 	}
 }

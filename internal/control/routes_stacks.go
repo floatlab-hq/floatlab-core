@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -245,7 +246,17 @@ func (s *Server) checkComposeNetwork(ctx context.Context, id, node string, spec 
 	if err != nil {
 		return err
 	}
-	return ipam.Eligible(ctx, s.hosts, *pool, node)
+	if err := ipam.EligibleOnHost(*pool, node, status); err != nil {
+		return err
+	}
+	available, err := ipam.HasCapacity(ctx, s.db, *pool)
+	if err != nil {
+		return err
+	}
+	if !available {
+		return fmt.Errorf("ipam: network pool %s is exhausted", pool.Name)
+	}
+	return nil
 }
 
 func (s *Server) composePlacement(ctx context.Context, extension compose.StackExtension) (primary, secondary string, err error) {

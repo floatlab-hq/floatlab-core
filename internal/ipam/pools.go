@@ -190,6 +190,20 @@ func DeletePool(ctx context.Context, db *rqlite.Client, id string) error {
 		{SQL: `DELETE FROM network_pool_scope WHERE pool_id=? AND NOT EXISTS(SELECT 1 FROM network_pools WHERE id=?)`, Params: []interface{}{id, id}}})
 }
 
+// HasCapacity is a preflight check. AllocateIPv4 still arbitrates concurrent reservations.
+func HasCapacity(ctx context.Context, db *rqlite.Client, pool Pool) (bool, error) {
+	if err := ValidatePool(pool); err != nil {
+		return false, err
+	}
+	rows, err := db.QueryStrong(ctx, rqlite.Statement{SQL: "SELECT count(*) FROM network_allocations WHERE pool_id=?", Params: []any{pool.ID}})
+	if err != nil {
+		return false, err
+	}
+	start, _ := netip.ParseAddr(pool.StartIP)
+	end, _ := netip.ParseAddr(pool.EndIP)
+	return uint32(number(rows.Values[0][0])) <= binary.BigEndian.Uint32(end.AsSlice())-binary.BigEndian.Uint32(start.AsSlice()), nil
+}
+
 func AllocateIPv4(ctx context.Context, db *rqlite.Client, pool Pool, stackID string) (string, error) {
 	if !pool.MembershipResolved || len(pool.NodeIDs) == 0 {
 		return "", fmt.Errorf("ipam: pool membership requires administrator correction")

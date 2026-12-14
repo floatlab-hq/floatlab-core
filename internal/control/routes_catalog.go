@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/floatlab/floatlab-core/internal/ipam"
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/go-chi/chi/v5"
 )
@@ -47,6 +48,7 @@ func registerCatalogRoutes(r chi.Router, s *Server, catalog appCatalog) {
 	r.Group(func(r chi.Router) {
 		r.Use(s.requireAdminJWT)
 		r.Get("/app-catalog", catalog.handleList)
+		r.With(s.routeNodeOwner).Get("/app-catalog/{app}/{id}/network", catalog.network(s))
 		r.With(s.routeNodeOwner, func(next http.Handler) http.Handler {
 			return http.MaxBytesHandler(next, 4096)
 		}, s.idempotency).Post("/app-catalog/{app}/{id}/start", catalog.install(s))
@@ -108,10 +110,88 @@ func (c appCatalog) handleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, apps)
 }
 
+func (c appCatalog) template(w http.ResponseWriter, r *http.Request, name string) []byte {
+	apps, err := c.list(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "FloatLab app catalog is unavailable")
+		return nil
+	}
+	for _, app := range apps {
+		if app.ID != chi.URLParam(r, "app") {
+			continue
+		}
+		source, err := c.read(r.Context(), app.Compose)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "could not download the catalog app template")
+			return nil
+		}
+		clean, err := compose.SanitizeCatalogCompose(name, source)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "catalog app template is incompatible with this FloatLab version")
+			return nil
+		}
+		return clean
+	}
+	writeError(w, http.StatusNotFound, "app is no longer in the FloatLab catalog")
+	return nil
+}
+
+func (c appCatalog) network(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := chi.URLParam(r, "app")
+		clean := c.template(w, r, name)
+		if clean == nil {
+			return
+		}
+		spec, err := compose.ParseLifecycle(string(clean), name)
+		if err != nil {
+			writeComposeValidationError(w, err)
+			return
+		}
+		result := struct {
+			RequiresNetwork bool        `json:"requires_network"`
+			Pools           []ipam.Pool `json:"pools"`
+			DefaultPool     string      `json:"default_pool,omitempty"`
+		}{RequiresNetwork: spec.HasPorts, Pools: []ipam.Pool{}}
+		if spec.HasPorts {
+			ctx, node := r.Context(), chi.URLParam(r, "id")
+			status, err := ipam.HostStatus(ctx, s.hosts, node)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "cannot read the selected node's network settings")
+				return
+			}
+			pools, err := ipam.ListPools(ctx, s.db)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, err.Error())
+				return
+			}
+			for _, pool := range pools {
+				if ipam.EligibleOnHost(pool, node, status) != nil {
+					continue
+				}
+				available, err := ipam.HasCapacity(ctx, s.db, pool)
+				if err != nil {
+					writeError(w, http.StatusServiceUnavailable, err.Error())
+					return
+				}
+				if !available {
+					continue
+				}
+				result.Pools = append(result.Pools, pool)
+				if pool.ID == status.Config.DefaultPoolID {
+					result.DefaultPool = pool.Name
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
 func (c appCatalog) install(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			Name string `json:"name"`
+			Name        string `json:"name"`
+			NetworkPool string `json:"network_pool"`
 		}
 		data, err := io.ReadAll(io.LimitReader(r.Body, 4097))
 		if err != nil || len(data) > 4096 || json.Unmarshal(data, &input) != nil {
@@ -123,36 +203,30 @@ func (c appCatalog) install(s *Server) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "choose a valid app name")
 			return
 		}
-		apps, err := c.list(r.Context())
+		clean := c.template(w, r, name)
+		if clean == nil {
+			return
+		}
+		node, err := s.store.GetNode(r.Context(), chi.URLParam(r, "id"))
 		if err != nil {
-			writeError(w, http.StatusBadGateway, "FloatLab app catalog is unavailable")
+			writeError(w, http.StatusServiceUnavailable, "selected execution node is unavailable")
 			return
 		}
-		for _, app := range apps {
-			if app.ID != chi.URLParam(r, "app") {
-				continue
-			}
-			source, err := c.read(r.Context(), app.Compose)
-			if err != nil {
-				writeError(w, http.StatusBadGateway, "could not download the catalog app template")
-				return
-			}
-			clean, err := compose.SanitizeCatalogCompose(name, source)
-			if err != nil {
-				writeError(w, http.StatusBadGateway, "catalog app template is incompatible with this FloatLab version")
-				return
-			}
-			node, err := s.store.GetNode(r.Context(), chi.URLParam(r, "id"))
-			if err != nil {
-				writeError(w, http.StatusServiceUnavailable, "selected execution node is unavailable")
-				return
-			}
-			clean = fmt.Appendf(clean, "x-fl-stack:\n  nodes:\n    %s: {type: primary}\n  storage: {pool: floatlab}\n", strconv.Quote(node.Name))
-			r.Body = io.NopCloser(bytes.NewReader(clean))
-			r.Header.Set("Content-Type", "application/yaml")
-			s.handleCreateAndStartStack(w, r, name, node.ID)
+		clean = fmt.Appendf(clean, "x-fl-stack:\n  nodes:\n    %s: {type: primary}\n  storage: {pool: floatlab}\n", strconv.Quote(node.Name))
+
+		if input.NetworkPool != "" {
+			clean = fmt.Appendf(clean, "x-fl-network-pool: %s\n", strconv.Quote(strings.ReplaceAll(input.NetworkPool, "$", "$$")))
+		}
+		_, spec, err := validateComposeDeployment(string(clean), name)
+		if err == nil {
+			err = s.checkComposeNetwork(r.Context(), "", node.ID, spec)
+		}
+		if err != nil {
+			writeComposeValidationError(w, err)
 			return
 		}
-		writeError(w, http.StatusNotFound, "app is no longer in the FloatLab catalog")
+		r.Body = io.NopCloser(bytes.NewReader(clean))
+		r.Header.Set("Content-Type", "application/yaml")
+		s.handleCreateAndStartStack(w, r, name, node.ID)
 	}
 }

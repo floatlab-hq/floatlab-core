@@ -171,6 +171,28 @@ describe('Workload detail', () => {
       expect(wrapper.get('[role="tabpanel"]').text()).toContain(text)
     }
   })
+  it('repairs an unassigned published database on its primary without starting it automatically', async () => {
+    const source = "name: mysql\nservices: {db: {image: mysql, ports: ['3306:3306']}} # keep\nx-fl-stack: {nodes: {lab-alpha: {type: primary}}}\n"
+    const failed = { ...stack, name: 'mysql', state: 'Failed' as const, compose_file: source }
+    const pool = { id: 'db', name: 'database', cidr: '192.0.2.0/24', start_ip: '192.0.2.2', end_ip: '192.0.2.5', node_ids: [node.id], membership_resolved: true }
+    const api = { ...interactiveFixtureApi([failed]), listNetworkPools: async () => [pool, { ...pool, name: 'other', node_ids: ['other'] }, { ...pool, name: 'unknown', membership_resolved: false }] }
+    const apply = vi.spyOn(api, 'applyCompose')
+    const start = vi.spyOn(api, 'startStack')
+    const wrapper = mount(WorkloadDetail, { props: { stack: { ...failed, compose_file: '' }, api, initialTab: 'edit' } })
+    await flushPromises()
+    const picker = wrapper.get('#repair-pool')
+    expect(picker.findAll('option').map(option => option.attributes('value'))).toEqual(['', 'database'])
+    await wrapper.get('textarea').setValue(source.replace('mysql,', 'mysql:8,'))
+    await picker.setValue('database')
+    const edited = source.replace('mysql,', 'mysql:8,') + 'x-fl-network-pool: database\n'
+    expect(wrapper.get('textarea').element).toHaveProperty('value', edited)
+    await wrapper.findAll('button').find(control => control.text() === 'Save & Apply')!.trigger('click')
+    await flushPromises()
+    expect(apply).toHaveBeenCalledWith(stack.id, edited, expect.any(String), source)
+    expect(start).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Start')
+  })
+
   it('retries loading Compose and prevents unchanged or duplicate saves', async () => {
     const api = interactiveFixtureApi([stack])
     vi.spyOn(api, 'getStackConfig').mockRejectedValueOnce(new Error('Config offline'))

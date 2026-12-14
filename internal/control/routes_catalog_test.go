@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/floatlab/floatlab-core/internal/ipam"
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/config"
+	"github.com/floatlab/floatlab-core/pkg/ipc"
 	"github.com/floatlab/floatlab-core/pkg/run"
 	"github.com/go-chi/chi/v5"
 )
@@ -20,7 +23,7 @@ func (f catalogTransport) RoundTrip(r *http.Request) (*http.Response, error) { r
 
 func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	t.Setenv("TZ", "Australia/Melbourne")
-	const source = "services:\n  app:\n    image: nginx:1.28\n    volumes: [/DATA/app:/data]\n    environment: {TZ: $TZ}\nx-casaos: {title: Test App}\n"
+	const source = "services:\n  app:\n    image: mysql:8\n    ports: ['3306:3306']\n    volumes: [/DATA/app:/data]\n    environment: {TZ: $TZ}\nx-casaos: {title: Test App}\n"
 	const index = `{"apps":[
 		{"id":"test-app","compose":"apps/test-app/docker-compose.yml","title":"Test App","description":"Example description","tagline":"Example tagline","category":"Utilities","icon":"https://cdn.jsdelivr.net/gh/example/apps@commit/Apps/Test/icon.svg"},
 		{"id":"unsafe","compose":"apps/unsafe/docker-compose.yml","icon":"https://other.example/icon.svg"},
@@ -36,6 +39,8 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 			body = index
 		case "/apps/test-app/docker-compose.yml":
 			body = source
+		case "/apps/legacy/docker-compose.yml":
+			body = "services: {app: {image: nginx}}"
 		case "/apps/unsafe/docker-compose.yml":
 			body = "services: {app: {image: nginx, privileged: true}}"
 		default:
@@ -73,8 +78,36 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 		t.Fatalf("unexpected catalog metadata: %+v", listed)
 	}
 
+	owner.hosts = moveTestHosts(t, "node-b", map[string]ipc.Handler{
+		"net.settings.get": func(context.Context, json.RawMessage) (any, error) {
+			return json.RawMessage(`{"live":{"primary_addresses":["192.0.2.20/24"]}}`), nil
+		},
+	})
+	pool := ipam.Pool{Name: "database", CIDR: "192.0.2.0/24", StartIP: "192.0.2.200", EndIP: "192.0.2.200", NodeIDs: []string{"node-b"}}
+	if err := ipam.SavePool(t.Context(), owner.db, &pool); err != nil {
+		t.Fatal(err)
+	}
 	path := "/api/v1/app-catalog/test-app/node-b/start"
-	body := `{"name":"My Test App"}`
+	for name, input := range map[string]string{
+		"missing-default": `{"name":"missing-default"}`,
+		"unknown-pool":    `{"name":"unknown-pool","network_pool":"missing"}`,
+	} {
+		res := peerRequest(t, front, http.MethodPost, path+"?case="+name, input)
+		if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "pool") {
+			t.Errorf("expected pool error, got %d %s", res.Code, res.Body.String())
+		}
+	}
+	if stacks, err := owner.store.ListStacks(t.Context()); err != nil || len(stacks) != 0 {
+		t.Fatalf("failed preflight created stacks: %d %v", len(stacks), err)
+	}
+	preview := peerRequest(t, front, http.MethodGet, "/api/v1/app-catalog/test-app/node-b/network", "")
+	if preview.Code != 200 || !strings.Contains(preview.Body.String(), `"requires_network":true`) || !strings.Contains(preview.Body.String(), `"name":"database"`) {
+		t.Fatalf("wrong destination network: %d %s", preview.Code, preview.Body.String())
+	}
+	if res := peerRequest(t, front, http.MethodPost, "/api/v1/app-catalog/legacy/node-b/start", `{"name":"internal"}`); res.Code != 202 {
+		t.Fatalf("portless install: %d %s", res.Code, res.Body.String())
+	}
+	body := `{"name":"My Test App","network_pool":"database"}`
 	response = peerRequest(t, front, http.MethodPost, path, body)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("catalog install: %d %s", response.Code, response.Body.String())
@@ -85,7 +118,7 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	}
 	id := result["stack_id"]
 	stack, err := owner.store.GetStack(t.Context(), id)
-	if err != nil || stack.Name != "my-test-app" || stack.PrimaryNodeID != "node-b" || !strings.Contains(stack.ComposeYAML, "./nginx-data:/data") || strings.Contains(stack.ComposeYAML, "x-casaos") {
+	if err != nil || stack.Name != "my-test-app" || stack.PrimaryNodeID != "node-b" || !strings.Contains(stack.ComposeYAML, "./mysql-data:/data") || strings.Contains(stack.ComposeYAML, "x-casaos") {
 		t.Fatalf("unexpected stack: %+v %v", stack, err)
 	}
 	if !strings.Contains(stack.ComposeYAML, "TZ: Australia/Melbourne") {
@@ -94,6 +127,13 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	parsed, err := compose.ParseAndValidate(t.Context(), stack.ComposeYAML, stack.Name)
 	if err != nil || parsed.Extension.NodeName("primary") != "lab-backend" {
 		t.Fatalf("invalid placement: %+v %v", parsed, err)
+	}
+	spec, err := compose.ParseLifecycle(stack.ComposeYAML, stack.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !spec.HasPorts || spec.NetworkPool != "database" {
+		t.Fatalf("expected published port on database pool, got pool %q", spec.NetworkPool)
 	}
 	op, err := owner.ops.ActiveForStack(t.Context(), id)
 	instance, ok := owner.raft.FSM().State(id)
@@ -105,6 +145,36 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 		t.Fatalf("install retry: %d %s", replay.Code, replay.Body.String())
 	}
 
+	runtime, err := compose.RuntimeYAML(stack.ComposeYAML, stack.Name, pool.StartIP)
+	if err != nil || !strings.Contains(runtime, "host_ip: "+pool.StartIP) || !strings.Contains(runtime, "target: 3306") {
+		t.Fatalf("expected MySQL on the allocated stack IP, error %v", err)
+	}
+	if _, err := ipam.AllocateIPv4(t.Context(), owner.db, pool, id); err != nil {
+		t.Fatal(err)
+	}
+	preview = peerRequest(t, front, http.MethodGet, "/api/v1/app-catalog/test-app/node-b/network", "")
+	if preview.Code != 200 || !strings.Contains(preview.Body.String(), `"pools":[]`) {
+		t.Fatalf("full pool offered: %d %s", preview.Code, preview.Body.String())
+	}
+	if res := peerRequest(t, front, http.MethodPost, path+"?case=full", `{"name":"overflow","network_pool":"database"}`); res.Code != 400 || !strings.Contains(res.Body.String(), "exhausted") {
+		t.Fatalf("exhausted pool: %d %s", res.Code, res.Body.String())
+	}
+	hostDefault := ipam.Pool{ID: "default-id", Name: "lan", CIDR: pool.CIDR, StartIP: "192.0.2.201", EndIP: "192.0.2.204", NodeIDs: pool.NodeIDs}
+	if err := ipam.SavePool(t.Context(), owner.db, &hostDefault); err != nil {
+		t.Fatal(err)
+	}
+	owner.hosts = moveTestHosts(t, "node-b", map[string]ipc.Handler{
+		"net.settings.get": func(context.Context, json.RawMessage) (any, error) {
+			return json.RawMessage(`{"config":{"default_pool_id":"default-id"},"live":{"primary_addresses":["192.0.2.20/24"]}}`), nil
+		},
+	})
+	preview = peerRequest(t, front, http.MethodGet, "/api/v1/app-catalog/test-app/node-b/network", "")
+	if preview.Code != 200 || !strings.Contains(preview.Body.String(), `"default_pool":"lan"`) || strings.Contains(preview.Body.String(), `"name":"database"`) {
+		t.Fatalf("expected eligible default only: %d %s", preview.Code, preview.Body.String())
+	}
+	if res := peerRequest(t, front, http.MethodPost, path+"?case=default", `{"name":"default-db"}`); res.Code != 202 {
+		t.Fatalf("host-default install: %d %s", res.Code, res.Body.String())
+	}
 	for _, test := range []struct {
 		path, name string
 		status     int

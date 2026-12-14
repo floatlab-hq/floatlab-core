@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApiError, idempotencyKey, type operations, type Container, type FloatLabApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
+import { ApiError, idempotencyKey, type operations, type Container, type FloatLabApi, type HostNetworkApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
 import { isMap, parseDocument } from 'yaml'
-import type { Assignment } from '../../compose/placement'
+import { writeNetworkPool, type Assignment } from '../../compose/placement'
 import type { TerminalApi } from '../../api/client'
 import { formatStorage } from '../../dashboard/format-storage'
 import DeploymentRecovery from './DeploymentRecovery.vue'
@@ -21,9 +21,9 @@ import UiSelect from '../UiSelect.vue'
 import UiTabs from '../UiTabs.vue'
 import AppPlateActions from './AppPlateActions.vue'
 import ComposePlacement from './ComposePlacement.vue'
-import { appItem } from '../../dashboard/live'
+import { appItem, composeNetwork } from '../../dashboard/live'
 import type { DirectoryApp } from '../../dashboard/types'
-const props = withDefaults(defineProps<{ stack: Stack; api: FloatLabApi & Partial<HttpApi & TerminalApi>; nodes?: Node[]; app?: DirectoryApp; initialTab?: string }>(), { nodes: () => [], app: undefined, initialTab: 'containers' })
+const props = withDefaults(defineProps<{ stack: Stack; api: FloatLabApi & Partial<HttpApi & TerminalApi & Pick<HostNetworkApi, 'listNetworkPools'>>; nodes?: Node[]; app?: DirectoryApp; initialTab?: string }>(), { nodes: () => [], app: undefined, initialTab: 'containers' })
 const emit = defineEmits<{ close: []; command: [args: string[], run?: boolean]; action: [action: string]; updated: []; unauthorized: []; remove: [stack: Stack, purge: boolean] }>()
 const http = computed(() => props.api.request ? props.api as HttpApi : undefined)
 const tab = ref('containers')
@@ -195,6 +195,23 @@ async function loadTab() {
 }
 watch([tab, range, logContainer], () => { void loadTab() }, { immediate: true })
 
+const repairPools = ref<{ value: string; label: string }[]>([])
+const needsPool = computed(() => tab.value === 'edit' && props.stack.state === 'Failed' && !props.stack.replica &&
+  compose.value && composeNetwork(compose.value).ports.length && !parseDocument(compose.value).has('x-fl-network-pool'))
+watch(() => needsPool.value ? props.stack.primary_node : undefined, async (host, _, onCleanup) => {
+  repairPools.value = []
+  if (!host || !props.api.listNetworkPools) return
+  let cancelled = false
+  onCleanup(() => { cancelled = true })
+  const pools = await props.api.listNetworkPools().catch(() => [])
+  if (!cancelled) repairPools.value = pools.filter(pool => pool.membership_resolved && pool.node_ids.includes(host))
+    .map(pool => ({ value: pool.name, label: pool.name + ' · ' + pool.start_ip + ' – ' + pool.end_ip }))
+}, { immediate: true })
+const repairPool = computed({
+  get: () => String(parseDocument(draft.value).get('x-fl-network-pool') ?? '').replaceAll('$$', () => '$'),
+  set: (value: string) => { draft.value = writeNetworkPool(draft.value, value) },
+})
+
 const validDraft = computed(() => !saving.value && !props.stack.replica && !props.app?.actionPending && compose.value !== undefined && composeValid.value && draft.value.trim() !== '' && !composeConflict.value)
 const canSave = computed(() => validDraft.value && draft.value !== compose.value)
 const canApply = computed(() => canSave.value || (validDraft.value && savedWithoutApply.value))
@@ -219,7 +236,7 @@ async function pollApply(id: string) {
       draft.value = value
       savedWithoutApply.value = false
       policyDraft.value = {}
-      applyProgress.value = 'Compose applied.'
+      applyProgress.value = props.stack.state === 'Failed' ? 'Compose applied. Choose Start to retry the app.' : 'Compose applied.'
       saving.value = false
       emit('updated')
       return
@@ -408,6 +425,11 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
         <p v-else-if="!tabError">{{ tabLoading ? 'Loading inspection…' : 'Select an available container or the app.' }}</p>
       </template>
       <section v-else-if="tab === 'edit' && !stack.replica" class="compose-edit" aria-label="Compose configuration">
+        <template v-if="needsPool">
+          <label v-if="repairPools.length" for="repair-pool">External IP pool</label>
+          <UiSelect v-if="repairPools.length" id="repair-pool" v-model="repairPool" :options="repairPools" :disabled="saving" />
+          <p v-else>For published ports, set x-fl-network-pool to a pool on the primary host or configure its default pool.</p>
+        </template>
         <div class="compose-layout">
           <ComposeEditor id="app-compose-editor" v-model="draft" :disabled="saving || compose === undefined" @validity="composeValid = $event" @keydown.esc.stop />
           <ComposePlacement :model-value="compose ?? ''" :nodes="nodes" :fallback="fallbackPlacement" read-only />

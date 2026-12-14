@@ -8,5 +8,8 @@
     "commands:generate": "bun packages/floatlab-client/scripts/commands.ts generate",
     "commands:check": "bun packages/floatlab-client/scripts/commands.ts check",
     "commands:coverage": "bun packages/floatlab-client/scripts/commands.ts coverage"
+  },
+  "devDependencies": {
+    "playwright": "1.60.0"
   }
 }

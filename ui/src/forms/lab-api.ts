@@ -6,7 +6,7 @@ const operationIds = [
   'getHealth', 'getReadiness', 'listLabMembers', 'getLabStatus', 'createLabInvitation', 'joinLab',
   'listNodes', 'getNodeHealth', 'listPrefixPools', 'listNetworkPools', 'createNetworkPool',
   'getHostNetwork', 'applyHostNetwork', 'getHostNetworkChange', 'confirmHostNetworkChange',
-  'listCatalogApps', 'installCatalogApp', 'listStacks', 'createStack', 'startStack', 'getStack',
+  'listCatalogApps', 'previewCatalogNetwork', 'installCatalogApp', 'listStacks', 'createStack', 'startStack', 'getStack',
   'getStackStatus', 'getStackContainers', 'deleteStack', 'getOperation', 'moveStack',
   'listBackupTargets', 'putBackupTarget', 'triggerReplication', 'listReplicationJobs',
   'getBackupConfig', 'listBackupSnapshots', 'restoreBackup', 'previewStackFailover', 'triggerStackFailover',

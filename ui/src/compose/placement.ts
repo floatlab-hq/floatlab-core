@@ -19,17 +19,25 @@ export function composeHeader(source: string): { editable: boolean; name: string
 }
 
 export function writeComposeName(source: string, name: string): string {
+  return writeHeaderField(source, 'name', name)
+}
+
+export function writeNetworkPool(source: string, pool: string): string {
+  return writeHeaderField(source, 'x-fl-network-pool', pool.replaceAll('$', () => '$$'))
+}
+
+function writeHeaderField(source: string, key: string, value: string): string {
   const document = parseDocument(source)
   const root = document.contents
   if (document.errors.length || (!isBlank(root) && !isMap(root))) return source
-  const previous = document.get('name', true)
+  const previous = document.get(key, true)
   if (isScalar(previous) && previous.range) {
     const [start, end] = previous.range
     const prefix = start === end && source[start - 1] === ':' ? ' ' : ''
     const suffix = source[end - 1] === '\n' ? lineBreak(source) : source[end] === '#' ? ' ' : ''
-    return source.slice(0, start) + prefix + stringify(name).trimEnd() + suffix + source.slice(end)
+    return source.slice(0, start) + prefix + stringify(value).trimEnd() + suffix + source.slice(end)
   }
-  return setMappingField(source, isMap(root) ? root : null, 'name', name, document.range?.[1])
+  return setMappingField(source, isMap(root) ? root : null, key, value, document.range?.[1])
 }
 
 export function readPlacement(source: string): Assignment[] | undefined {

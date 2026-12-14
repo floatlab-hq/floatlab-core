@@ -12,6 +12,8 @@ func TestPeerWorkloadRoutes(t *testing.T) {
 		name, method, path string
 		want               bool
 	}{
+		{"preview destination network", http.MethodGet, "/api/v1/app-catalog/mysql/node-3/network", true},
+		{"wrong preview owner", http.MethodGet, "/api/v1/app-catalog/mysql/node-2/network", false},
 		{"forward install to its owner", http.MethodPost, path, true},
 		{"different owner", http.MethodPost, "/api/v1/app-catalog/silo/node-2/start", false},
 		{"catalog listing", http.MethodGet, "/api/v1/app-catalog", false},

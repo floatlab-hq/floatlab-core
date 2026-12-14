@@ -42,6 +42,7 @@ const calls: [string, string, string, Fields?, (Fields | string)?][] = [
   ['getHostNetworkChange', 'GET', '/nodes/node3/settings/network/changes/change', change],
   ['confirmHostNetworkChange', 'POST', '/nodes/node3/settings/network/changes/change/confirm', change],
   ['listCatalogApps', 'GET', '/app-catalog'],
+  ['previewCatalogNetwork', 'GET', '/app-catalog/silo/node3/network', { ...node, '--path-app': 'silo' }],
   ['installCatalogApp', 'POST', '/app-catalog/silo/node3/start', { ...node, '--path-app': 'silo' }, { name: 'silo' }],
   ['listStacks', 'GET', '/stacks'],
   ['createStack', 'POST', '/stacks', {}, { name: 'webdav', compose_file: compose }],

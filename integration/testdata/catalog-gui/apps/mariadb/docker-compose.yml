@@ -1,0 +1,12 @@
+name: mariadb
+services:
+  mariadb:
+    image: linuxserver/mariadb:11.4.8
+    environment:
+      MYSQL_ROOT_PASSWORD: disposable-integration-db
+    ports:
+      - protocol: tcp
+        published: "3306"
+        target: 3306
+    volumes:
+      - ./mariadb-config:/config

@@ -162,7 +162,7 @@ let protectionTimer: ReturnType<typeof setInterval> | undefined
 let operationTimer: ReturnType<typeof setInterval> | undefined
 let protectionGeneration = 0
 let protectionLoading = false
-let catalogInstall: { name: string; operationId: string } | undefined
+let catalogInstall: { name: string; operationId: string; stackId: string } | undefined
 let pollingCatalog = false
 async function refreshProtection() {
   if (!active || protectionLoading || !backupApi.value) return
@@ -521,11 +521,11 @@ function action(name: string, id?: string) {
   rememberOpener()
   selected.value = ''; selectedApp.value = ''; utility.value = name
 }
-function catalogAccepted(name: string, warnings: string, operationId: string | undefined) {
+function catalogAccepted(name: string, warnings: string, operationId: string, stackId: string) {
   catalogNotice.value = `Install requested for ${name}.`
   catalogWarning.value = warnings
   catalogFailure.value = ''
-  catalogInstall = operationId ? { name, operationId } : undefined
+  catalogInstall = { name, operationId, stackId }
   if (utility.value === 'install-app') void close()
   void refresh()
   void pollCatalogInstall()
@@ -541,7 +541,10 @@ async function pollCatalogInstall() {
       catalogFailure.value = `Could not install and start ${install.name}. ${operation.error || 'See the app details for its current state.'}`
       catalogNotice.value = ''
     } else if (operation.state === 'succeeded') {
-      catalogNotice.value = `${install.name} is running.`
+      const status = await props.api.request?.('/stacks/' + encodeURIComponent(install.stackId) + '/status').catch(() => undefined)
+      if (!active || catalogInstall !== install) return
+      const address = status && typeof status === 'object' && 'stack_ip' in status && typeof status.stack_ip === 'string' ? status.stack_ip : ''
+      catalogNotice.value = install.name + ' is running.' + (address ? ' ' + address : '')
     } else return
     catalogInstall = undefined
     void refresh()

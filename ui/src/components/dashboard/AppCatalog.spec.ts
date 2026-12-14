@@ -9,6 +9,9 @@ describe('App catalog', () => {
     let accept: (value: unknown) => void = () => {}
     const request = vi.fn()
       .mockResolvedValueOnce([{ id: 'pingvin-share' }, { id: 'another-app' }])
+      .mockResolvedValueOnce({ requires_network: false, pools: [] })
+      .mockResolvedValueOnce({ requires_network: false, pools: [] })
+      .mockResolvedValueOnce({ requires_network: false, pools: [] })
       .mockImplementationOnce(() => new Promise(resolve => { accept = resolve }))
     const target = { ...node, id: 'node-2', name: 'lab-beta' }
     const wrapper = mount(AppCatalog, { props: { request, nodes: [node, target, { ...node, id: 'node-offline', status: 'offline' }] } })
@@ -20,25 +23,27 @@ describe('App catalog', () => {
     expect(wrapper.get('#catalog-name').element).toHaveProperty('value', 'another-app')
     await wrapper.get('#catalog-name').setValue(' My app ')
     await wrapper.get('#catalog-node').setValue(target.id)
+    await flushPromises()
+    expect(wrapper.find('#catalog-pool').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     await wrapper.get('form').trigger('submit')
-    expect(request).toHaveBeenCalledTimes(2)
+    expect(request).toHaveBeenCalledTimes(5)
     expect(request).toHaveBeenLastCalledWith('/app-catalog/another-app/node-2/start', {
       method: 'POST', headers: { 'Idempotency-Key': expect.any(String) }, body: '{"name":"My app"}',
     })
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
-    accept({ image_warnings: 'Image warning', operation_id: 'install' })
+    accept({ image_warnings: 'Image warning', operation_id: 'install', stack_id: 'app' })
     await flushPromises()
-    expect(wrapper.emitted('accepted')).toEqual([['My app', 'Image warning', 'install']])
+    expect(wrapper.emitted('accepted')).toEqual([['My app', 'Image warning', 'install', 'app']])
     wrapper.unmount()
   })
 
   it('searches metadata and IDs, shows app icons and descriptions, and retains the edited install name', async () => {
     const icon = 'https://cdn.jsdelivr.net/gh/example/apps@revision/Apps/Example/icon.svg'
-    const request = vi.fn().mockResolvedValue([
+    const request = vi.fn().mockResolvedValueOnce([
       { id: 'pingvin-share', title: 'Pingvin Share', tagline: 'Share files', description: 'Create protected download links.', category: 'Productivity', icon },
       { id: 'no-metadata' },
-    ])
+    ]).mockResolvedValue({ requires_network: false, pools: [] })
     const wrapper = mount(AppCatalog, { props: { request, nodes: [node] } })
     await flushPromises()
     expect(wrapper.get('.catalog-result img').attributes('src')).toBe(icon)
@@ -61,7 +66,7 @@ describe('App catalog', () => {
     await search.setValue('')
     expect(wrapper.findAll('.catalog-result')).toHaveLength(2)
     expect(wrapper.get('#catalog-name').element).toHaveProperty('value', 'my-share')
-    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 
@@ -84,8 +89,39 @@ describe('App catalog', () => {
     second.unmount()
   })
 
+  it('checks the new host, ignores stale responses and retries without losing the draft', async () => {
+    let stale!: (result: unknown) => void
+    const pools = [{ name: 'db', start_ip: '192.0.2.2', end_ip: '192.0.2.4' }]
+    const request = vi.fn().mockResolvedValueOnce([{ id: 'mysql' }])
+      .mockImplementationOnce(() => new Promise(resolve => { stale = resolve }))
+      .mockRejectedValueOnce(new Error('Host offline'))
+      .mockResolvedValueOnce({ requires_network: true, pools: [] })
+      .mockResolvedValueOnce({ requires_network: true, pools, default_pool: 'db' })
+      .mockRejectedValueOnce(new ApiError('Session expired', 401))
+    const wrapper = mount(AppCatalog, { props: { request, nodes: [node, { ...node, id: 'beta', name: 'Beta' }] } })
+    await flushPromises()
+    await wrapper.get('#catalog-name').setValue('my-db')
+    await wrapper.get('#catalog-node').setValue('beta')
+    await flushPromises()
+    stale({ requires_network: false, pools: [] })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Host offline')
+    const retry = async () => { await wrapper.get('form button[type="button"]').trigger('click'); await flushPromises() }
+    await retry()
+    expect(wrapper.get('[role="alert"]').text()).toContain('No addresses')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await retry()
+    expect(wrapper.get('#catalog-name').element).toHaveProperty('value', 'my-db')
+    expect(wrapper.get('#catalog-pool').element).toHaveProperty('value', 'db')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await retry()
+    expect(wrapper.emitted('unauthorized')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('reuses the install key after an ambiguous transport error', async () => {
     const request = vi.fn().mockResolvedValueOnce([{ id: 'pingvin-share' }])
+      .mockResolvedValueOnce({ requires_network: false, pools: [] })
       .mockRejectedValueOnce(new ApiError('Connection lost', 0))
       .mockRejectedValueOnce(new ApiError('Session expired', 401))
     const wrapper = mount(AppCatalog, { props: { request, nodes: [node] } })
@@ -95,7 +131,7 @@ describe('App catalog', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe('Connection lost')
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(request.mock.calls[1]).toEqual(request.mock.calls[2])
+    expect(request.mock.calls[2]).toEqual(request.mock.calls[3])
     expect(wrapper.emitted('unauthorized')).toHaveLength(1)
     wrapper.unmount()
   })

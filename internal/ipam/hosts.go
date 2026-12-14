@@ -46,12 +46,16 @@ func HostStatus(ctx context.Context, hosts *hostclient.Pool, node string) (hostn
 	return status, err
 }
 func Eligible(ctx context.Context, hosts *hostclient.Pool, pool Pool, node string) error {
-	if !Member(pool, node) {
-		return fmt.Errorf("ipam: node %s is not an eligible member of pool %s", node, pool.Name)
-	}
 	status, err := HostStatus(ctx, hosts, node)
 	if err != nil {
 		return err
+	}
+	return EligibleOnHost(pool, node, status)
+}
+
+func EligibleOnHost(pool Pool, node string, status hostnetwork.Status) error {
+	if !Member(pool, node) {
+		return fmt.Errorf("ipam: node %s is not an eligible member of pool %s", node, pool.Name)
 	}
 	if status.Change != nil {
 		return fmt.Errorf("ipam: node has an outstanding network change")

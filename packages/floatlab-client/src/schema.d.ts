@@ -312,6 +312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/app-catalog/{app}/{id}/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check published port requirements and available pools on the installation node */
+        get: operations["previewCatalogNetwork"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/app-catalog/{app}/{id}/start": {
         parameters: {
             query?: never;
@@ -2475,6 +2492,20 @@ export interface components {
             /** @description Returned after correct password verification when a second factor is required. */
             second_factor_required?: boolean;
         };
+        NetworkPool: {
+            id: string;
+            name: string;
+            cidr: string;
+            start_ip: string;
+            end_ip: string;
+            node_ids: string[];
+            readonly membership_resolved: boolean;
+            /**
+             * @deprecated
+             * @description Legacy migration flag. Host defaults are stored in host network settings.
+             */
+            readonly is_default?: boolean;
+        };
         /**
          * @description Current lifecycle state of the stack.
          * @enum {string}
@@ -2999,20 +3030,6 @@ export interface components {
             prefix: string;
             /** Format: uuid */
             stack_id?: string | null;
-        };
-        NetworkPool: {
-            id: string;
-            name: string;
-            cidr: string;
-            start_ip: string;
-            end_ip: string;
-            node_ids: string[];
-            readonly membership_resolved: boolean;
-            /**
-             * @deprecated
-             * @description Legacy migration flag. Host defaults are stored in host network settings.
-             */
-            readonly is_default?: boolean;
         };
         NetworkPoolWrite: {
             name: string;
@@ -4499,6 +4516,55 @@ export interface operations {
             };
         };
     };
+    previewCatalogNetwork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eligible IPv4 pools with available addresses. No address is reserved until provisioning. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requires_network: boolean;
+                        /** @description Name of the host default when eligible. */
+                        default_pool?: string;
+                        pools: components["schemas"]["NetworkPool"][];
+                    };
+                };
+            };
+            /** @description Unknown app. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Catalog or template unavailable. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Destination network unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     installCatalogApp: {
         parameters: {
             query?: never;
@@ -4519,6 +4585,8 @@ export interface operations {
                 "application/json": {
                     /** @description Workload name to assign to the installed app. */
                     name: string;
+                    /** @description Name of the destination IPv4 pool for published ports. Omit to use the host default. */
+                    network_pool?: string;
                 };
             };
         };
@@ -4533,7 +4601,7 @@ export interface operations {
                         /** Format: uuid */
                         operation_id: string;
                         /** Format: uuid */
-                        stack_id?: string;
+                        stack_id: string;
                         status: string;
                         image_warnings?: string;
                     };

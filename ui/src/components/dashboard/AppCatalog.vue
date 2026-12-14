@@ -8,7 +8,7 @@ import UiInput from '../UiInput.vue'
 import UiSelect from '../UiSelect.vue'
 
 const props = defineProps<{ request: HttpApi['request']; nodes: Node[] }>()
-const emit = defineEmits<{ close: []; accepted: [name: string, warnings: string, operationId: string | undefined]; unauthorized: [] }>()
+const emit = defineEmits<{ close: []; accepted: [name: string, warnings: string, operationId: string, stackId: string]; unauthorized: [] }>()
 type CatalogApps = operations['listCatalogApps']['responses'][200]['content']['application/json']
 type CatalogInstall = operations['installCatalogApp']['responses'][202]['content']['application/json']
 const apps = ref<CatalogApps>([])
@@ -36,7 +36,38 @@ const results = computed(() => {
   })
 })
 const selected = computed(() => results.value.find(entry => entry.id === app.value))
-const valid = computed(() => Boolean(selected.value && name.value.trim() && nodeId.value))
+type Network = operations['previewCatalogNetwork']['responses'][200]['content']['application/json']
+const network = ref<Network>()
+const pool = ref('')
+const networkError = ref('')
+const refreshNetwork = ref(0)
+const destination = computed(() => app.value && nodeId.value
+  ? '/app-catalog/' + encodeURIComponent(app.value) + '/' + encodeURIComponent(nodeId.value)
+  : '')
+const poolOptions = computed(() => network.value?.pools.map(item => ({
+  value: item.name,
+  label: item.name + ' · ' + item.start_ip + ' – ' + item.end_ip + (item.name === network.value?.default_pool ? ' (host default)' : ''),
+})) ?? [])
+const valid = computed(() => Boolean(selected.value && name.value.trim() && destination.value && network.value &&
+  (!network.value.requires_network || network.value.pools.some(option => option.name === pool.value))))
+
+watch([destination, refreshNetwork], async ([path], _, onCleanup) => {
+  network.value = undefined
+  pool.value = networkError.value = installError.value = ''
+  if (!path) return
+  const controller = new window.AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const result = await props.request(path + '/network', { signal: controller.signal }) as Network
+    if (controller.signal.aborted) return
+    network.value = result
+    pool.value = result.default_pool ?? ''
+  } catch (error) {
+    if (controller.signal.aborted) return
+    if (error instanceof ApiError && error.status === 401) emit('unauthorized')
+    else networkError.value = error instanceof Error ? error.message : 'Could not check network pools'
+  }
+})
 
 async function load() {
   loading.value = true
@@ -58,12 +89,13 @@ async function install() {
   submitting.value = true
   installError.value = ''
   const appName = name.value.trim()
-  const path = `/app-catalog/${encodeURIComponent(app.value)}/${encodeURIComponent(nodeId.value)}/start`
-  const body = JSON.stringify({ name: appName })
+  const path = destination.value + '/start'
+  const body = JSON.stringify({ name: appName, ...(pool.value ? { network_pool: pool.value } : {}) })
   if (attempt?.path !== path || attempt.body !== body) attempt = { path, body, key: idempotencyKey() }
   try {
     const result = await props.request(path, { method: 'POST', headers: { 'Idempotency-Key': attempt.key }, body }) as CatalogInstall
-    emit('accepted', appName, result?.image_warnings ?? '', result?.operation_id)
+    if (!result?.stack_id || !result.operation_id) throw new Error('Installation response is missing the stack or operation ID')
+    emit('accepted', appName, result.image_warnings ?? '', result.operation_id, result.stack_id)
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) emit('unauthorized')
     else {
@@ -109,6 +141,15 @@ onBeforeUnmount(() => requestScope.abort())
         <label for="catalog-node">Install on</label>
         <UiSelect id="catalog-node" v-model="nodeId" :options="hostOptions" :disabled="submitting" required />
         <p v-if="!hostOptions.length" role="status">An available node is required to install an app.</p>
+        <p v-if="networkError" role="alert">{{ networkError }}</p>
+        <p v-else-if="nodeId && !network" role="status">Checking network pools…</p>
+        <template v-if="network?.requires_network">
+          <label for="catalog-pool">External IP pool</label>
+          <UiSelect id="catalog-pool" v-model="pool" required :disabled="submitting || !network.pools.length" :options="poolOptions" />
+          <p v-if="!network.pools.length" role="alert">No addresses available. Configure a network pool on this host or select another host.</p>
+          <p v-else>This app publishes ports. FloatLab will assign an IPv4 address from the selected pool.</p>
+        </template>
+        <UiButton v-if="networkError || network?.requires_network" variant="plain" type="button" :disabled="submitting" @click="refreshNetwork++">Refresh pools</UiButton>
         <p v-if="installError" role="alert">{{ installError }}</p>
         <UiButton variant="primary" type="submit" :disabled="!valid || submitting">{{ submitting ? 'Requesting install…' : 'Install and start' }}</UiButton>
       </form>

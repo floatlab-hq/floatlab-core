@@ -105,6 +105,8 @@ paths:
   # Stack lifecycle
   /app-catalog:
     $ref: './stacks.yaml#/paths/~1app-catalog'
+  /app-catalog/{app}/{id}/network:
+    $ref: './stacks.yaml#/paths/~1app-catalog~1{app}~1{id}~1network'
   /app-catalog/{app}/{id}/start:
     $ref: './stacks.yaml#/paths/~1app-catalog~1{app}~1{id}~1start'
   /stacks/import:

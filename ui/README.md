@@ -115,6 +115,13 @@ backups in the node sidebar. New secondaries default to `h/24` and new backups
 to `h/24 d/60`. FloatLab validates the file before creation and starts the app
 after provisioning if you select **Start after creation**.
 
+For apps installed through **Add app** → **Install app**, choose an **External IP pool**
+when the app publishes ports. Use **Refresh pools** after configuring a new pool.
+
+To repair an older failed install with no pool, open **Edit Compose** on its primary
+host and select an **External IP pool**. Stop any remaining active containers before
+applying the change. Choose **Start** after the repair completes.
+
 **Edit Compose** uses the same editor and shows the app's saved placement. The
 browser-based language server provides live diagnostics and autocomplete for
 Compose and FloatLab settings. Inline actions edit environment variables, ports,

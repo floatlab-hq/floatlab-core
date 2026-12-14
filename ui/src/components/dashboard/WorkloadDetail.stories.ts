@@ -13,6 +13,12 @@ export const Running: StoryObj<typeof meta> = {}
 export const Stopped: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Idle' }, api: interactiveFixtureApi([{ ...stack, state: 'Idle' }]) } }
 export const Provisioning: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Provisioning' } } }
 export const Failed: StoryObj<typeof meta> = { args: { stack: { ...stack, state: 'Failed' } } }
+const failedDatabase = { ...stack, name: 'mysql', state: 'Failed' as const, compose_file: "name: mysql\nservices: {db: {image: mysql, ports: ['3306:3306']}}\nx-fl-stack: {nodes: {lab-alpha: {type: primary}}}\n" }
+export const RepairDatabase: StoryObj<typeof meta> = {
+  args: { initialTab: 'edit', stack: failedDatabase, api: { ...interactiveFixtureApi([failedDatabase]), listNetworkPools: async () => [
+    { id: 'db', name: 'database', cidr: '192.0.2.0/24', start_ip: '192.0.2.2', end_ip: '192.0.2.5', node_ids: [node.id], membership_resolved: true },
+  ] } },
+}
 export const CachedPeer: StoryObj<typeof meta> = { args: { stack: { ...stack, replica: true } } }
 export const Unavailable: StoryObj<typeof meta> = { args: { api: { ...interactiveFixtureApi(), listContainers: async () => { throw new Error('Containers unavailable') } } } }
 

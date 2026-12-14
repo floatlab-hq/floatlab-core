@@ -139,6 +139,19 @@ func (w *Worker) preflightApply(ctx context.Context, p *StackApplyPayload, name 
 	if source != p.Previous {
 		return errors.New("the saved Compose configuration changed; reload it before applying")
 	}
+	if p.ExpectedState == run.StateFailed {
+		// Failed starts can leave a partially running project. Never apply it as stopped.
+		raw, err := w.pool.Execute(ctx, p.NodeID, "docker.list", ipc.DockerListPayload{StackID: p.StackID})
+		var containers ipc.DockerListResult
+		if err != nil || json.Unmarshal(raw, &containers) != nil || containers.Containers == nil {
+			return errors.New("cannot verify that stack containers are stopped")
+		}
+		for _, container := range containers.Containers {
+			if container.State != "exited" && container.State != "dead" && container.State != "created" {
+				return errors.New("stop all stack containers before repairing Compose")
+			}
+		}
+	}
 	if p.ExpectedState == run.StateRunningPrimary {
 		runtime, err := w.runtimeCompose(ctx, p.StackID, name, p.Previous)
 		if err != nil {

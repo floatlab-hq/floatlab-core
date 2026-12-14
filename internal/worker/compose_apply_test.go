@@ -92,6 +92,9 @@ volumes:
 	}{
 		{name: "invalid on host", state: run.StateRunningPrimary, fail: "compose.validate", wantPhase: "preflight", wantCalls: []string{"baseline", "validate"}},
 		{name: "saved runtime differs", state: run.StateRunningPrimary, fail: "baseline", wantPhase: "preflight", wantCalls: []string{"baseline"}},
+		{name: "failed before address assignment", state: run.StateFailed, wantPhase: applyDone, wantCalls: []string{"verify-stopped", "validate", "network-add", "create-cache", "quota-2G", "publish"}},
+		{name: "failed with live containers", state: run.StateFailed, fail: "active", wantPhase: "preflight", wantCalls: []string{"verify-stopped"}},
+		{name: "failed with missing container status", state: run.StateFailed, fail: "unknown", wantPhase: "preflight", wantCalls: []string{"verify-stopped"}},
 		{name: "stopped", state: run.StateIdle, wantPhase: applyDone, wantCalls: []string{"validate", "network-add", "create-cache", "quota-2G", "publish"}},
 		{name: "running failure", state: run.StateRunningPrimary, fail: "compose.up", wantPhase: "rolled-back", wantCalls: []string{"baseline", "validate", "network-add", "create-cache", "quota-2G", "up-candidate", "quota-1G", "up-previous", "network-del"}},
 		{name: "candidate up exceeds readiness timeout", state: run.StateRunningPrimary, fail: "deadline", wantPhase: "rolled-back", wantCalls: []string{"baseline", "validate", "network-add", "create-cache", "quota-2G", "up-candidate", "quota-1G", "up-previous", "network-del"}},
@@ -101,6 +104,11 @@ volumes:
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			candidate := candidate
+			previous := previous
+			if test.state == run.StateFailed {
+				previous = strings.Replace(previous, "    volumes:", "    ports: ['5432:5432']\n    volumes:", 1)
+				candidate = "x-fl-network-pool: lan\n" + candidate
+			}
 			if test.fail == "deadline" {
 				candidate = "x-fl-health-timeout: " + readinessTimeout.String() + "\n" + candidate
 			}
@@ -166,7 +174,11 @@ volumes:
 				return nil, nil
 			})
 			host.Handle("net.settings.get", func(context.Context, json.RawMessage) (any, error) {
-				return hostnetwork.Status{Config: hostnetwork.Config{DefaultPoolID: pool.ID}, Live: hostnetwork.Live{PrimaryAddresses: []string{"192.0.2.2/24"}}}, nil
+				status := hostnetwork.Status{Live: hostnetwork.Live{PrimaryAddresses: []string{"192.0.2.2/24"}}}
+				if test.state != run.StateFailed {
+					status.Config.DefaultPoolID = pool.ID
+				}
+				return status, nil
 			})
 			for cmd, event := range map[string]string{"net.service.add": "network-add", "net.service.del": "network-del"} {
 				host.Handle(cmd, func(context.Context, json.RawMessage) (any, error) {
@@ -235,6 +247,15 @@ volumes:
 				return nil, nil
 			})
 			host.Handle("docker.list", func(context.Context, json.RawMessage) (any, error) {
+				if test.state == run.StateFailed {
+					calls = append(calls, "verify-stopped")
+					if test.fail == "unknown" {
+						return ipc.DockerListResult{}, nil
+					}
+					if test.fail != "active" {
+						return ipc.DockerListResult{Containers: []ipc.ContainerInfo{}}, nil
+					}
+				}
 				return ipc.DockerListResult{Containers: []ipc.ContainerInfo{{Service: "db", State: "running", Health: "none"}}}, nil
 			})
 			done := make(chan error, 1)

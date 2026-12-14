@@ -388,11 +388,10 @@ func allowsPeerWorkloadRequest(r *http.Request, hostNodeID string) bool {
 			return true
 		}
 	}
-	if r.Method == http.MethodPost {
-		if route, ok := strings.CutPrefix(r.URL.Path, "/api/v1/app-catalog/"); ok {
-			app, ok := strings.CutSuffix(route, "/"+hostNodeID+"/start")
-			return ok && app != "" && !strings.Contains(app, "/")
-		}
+	if route, ok := strings.CutPrefix(r.URL.Path, "/api/v1/app-catalog/"); ok {
+		parts := strings.Split(route, "/")
+		return len(parts) == 3 && parts[0] != "" && parts[1] == hostNodeID &&
+			(r.Method == http.MethodPost && parts[2] == "start" || r.Method == http.MethodGet && parts[2] == "network")
 	}
 	return strings.HasPrefix(r.URL.Path, "/api/v1/storage/backups") ||
 		strings.HasPrefix(r.URL.Path, "/api/v1/storage/replication") ||

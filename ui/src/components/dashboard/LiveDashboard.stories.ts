@@ -71,7 +71,7 @@ export const CreateApp: StoryObj<typeof meta> = {
   },
 }
 export const InstallApp: StoryObj<typeof meta> = {
-  args: { api: { ...interactiveFixtureApi([]), request: async path => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : {} } },
+  args: { api: { ...interactiveFixtureApi([]), request: async path => path === '/app-catalog' ? [{ id: 'pingvin-share' }] : path.endsWith('/network') ? { requires_network: true, pools: [{ name: 'LAN', start_ip: '192.0.2.20', end_ip: '192.0.2.30' }] } : { operation_id: 'install', stack_id: 'share' } } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'Add app' }))

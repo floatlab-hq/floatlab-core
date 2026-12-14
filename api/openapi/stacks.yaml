@@ -301,6 +301,44 @@ paths:
         '502':
           description: The catalog is unavailable or invalid.
 
+  /app-catalog/{app}/{id}/network:
+    get:
+      summary: Check published port requirements and available pools on the installation node
+      operationId: previewCatalogNetwork
+      tags: [stacks]
+      parameters:
+        - name: app
+          in: path
+          required: true
+          schema: { type: string }
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Eligible IPv4 pools with available addresses. No address is reserved until provisioning.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requires_network, pools]
+                properties:
+                  requires_network:
+                    type: boolean
+                  default_pool:
+                    type: string
+                    description: Name of the host default when eligible.
+                  pools:
+                    type: array
+                    items:
+                      $ref: './network.yaml#/components/schemas/NetworkPool'
+        '404':
+          description: Unknown app.
+        '502':
+          description: Catalog or template unavailable.
+        '503':
+          description: Destination network unavailable.
   /app-catalog/{app}/{id}/start:
     post:
       summary: Install and start a catalog app on a node
@@ -331,6 +369,9 @@ paths:
                 name:
                   type: string
                   description: Workload name to assign to the installed app.
+                network_pool:
+                  type: string
+                  description: Name of the destination IPv4 pool for published ports. Omit to use the host default.
       responses:
         '202':
           description: Installation and startup requested.
@@ -338,7 +379,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [operation_id, status]
+                required: [operation_id, stack_id, status]
                 properties:
                   operation_id:
                     type: string
