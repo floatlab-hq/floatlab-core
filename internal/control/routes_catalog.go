@@ -110,7 +110,7 @@ func (c appCatalog) handleList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, apps)
 }
 
-func (c appCatalog) template(w http.ResponseWriter, r *http.Request, name string) []byte {
+func (c appCatalog) template(w http.ResponseWriter, r *http.Request, name string, externalIP bool) []byte {
 	apps, err := c.list(r.Context())
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "FloatLab app catalog is unavailable")
@@ -125,7 +125,11 @@ func (c appCatalog) template(w http.ResponseWriter, r *http.Request, name string
 			writeError(w, http.StatusBadGateway, "could not download the catalog app template")
 			return nil
 		}
-		clean, err := compose.SanitizeCatalogCompose(name, source)
+		sanitize := compose.SanitizeCatalogCompose
+		if !externalIP {
+			sanitize = compose.SanitizeInternalCatalogCompose
+		}
+		clean, err := sanitize(name, source)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "catalog app template is incompatible with this FloatLab version")
 			return nil
@@ -139,7 +143,7 @@ func (c appCatalog) template(w http.ResponseWriter, r *http.Request, name string
 func (c appCatalog) network(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "app")
-		clean := c.template(w, r, name)
+		clean := c.template(w, r, name, true)
 		if clean == nil {
 			return
 		}
@@ -191,6 +195,7 @@ func (c appCatalog) install(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Name        string `json:"name"`
+			ExternalIP  *bool  `json:"external_ip"`
 			NetworkPool string `json:"network_pool"`
 		}
 		data, err := io.ReadAll(io.LimitReader(r.Body, 4097))
@@ -203,7 +208,13 @@ func (c appCatalog) install(s *Server) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "choose a valid app name")
 			return
 		}
-		clean := c.template(w, r, name)
+		// Older clients omit external_ip and expect the template's published ports.
+		externalIP := input.ExternalIP == nil || *input.ExternalIP
+		if !externalIP && input.NetworkPool != "" {
+			writeError(w, http.StatusBadRequest, "network_pool requires external_ip")
+			return
+		}
+		clean := c.template(w, r, name, externalIP)
 		if clean == nil {
 			return
 		}

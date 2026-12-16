@@ -9,6 +9,29 @@ import (
 	"testing"
 )
 
+func TestInternalCatalogPorts(t *testing.T) {
+	const source = `services:
+  web:
+    image: nginx
+    ports: ["8080:80", "8081:80"]
+    expose: ["443"]
+  dns:
+    image: dns
+    ports: [{target: 53, published: "5353", protocol: udp}]
+`
+	clean, err := SanitizeInternalCatalogCompose("local", []byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := ParseLifecycle(string(clean), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.HasPorts || strings.Join(spec.Project.Services["web"].Expose, ",") != "443,80" || strings.Join(spec.Project.Services["dns"].Expose, ",") != "53/udp" {
+		t.Fatalf("unexpected internal service ports:\n%s", clean)
+	}
+}
+
 func TestSanitizeCatalogCompose(t *testing.T) {
 	t.Run("adapts catalog mounts and removes fixed container names", func(t *testing.T) {
 		const source = `

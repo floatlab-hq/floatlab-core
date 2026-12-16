@@ -432,9 +432,11 @@ If a registered node is renamed, update its name in the affected Compose files.
 In **Container Apps**, choose **Add app** → **Install app**, select an app from the
 [FloatLab catalog](https://github.com/floatlab-hq/floatlab-apps), and choose
 the target node. FloatLab provisions and starts the app as a regular workload.
-For published ports, select an **External IP pool** on that node. The host default
-is preselected when it has addresses available. FloatLab saves the pool name
-in Compose and allocates an IPv4 address when provisioning the app.
+**Private IPv6** is always enabled. Leave **External IP** unchecked to keep
+the app’s ports private to lab hosts and authorized callers. To publish
+ports, check **External IP** and select a pool on the target node. An eligible
+host default is preselected. FloatLab saves the pool name in Compose and
+allocates an IPv4 address when provisioning the app.
 Search the catalog by app name, description, or category.
 
 #### Importing catalog templates
@@ -581,7 +583,7 @@ nix develop "path:$PWD?dir=floatlab-appliance-image" -c env FLOATLAB_INTEGRATION
 
 The Ginkgo suite creates disposable UEFI appliances through the pure-Go libvirt RPC client over `/var/run/libvirt/libvirt-sock`. It requires Go, Nix, Docker, Bun, pnpm, xorriso, and image-pull access; neither `virsh`, `virt-install`, libvirt headers, nor C bindings are required by the runner. Docker/rqlite package checks execute inside appliances too. Ordinary `go test` leaves appliance execution disabled.
 
-The `catalog-gui` stage uses Playwright to install MariaDB from the appliance’s test catalogue and change its published port in **Edit Compose**. It checks for a database greeting at the assigned IP on ports 3306 and 3307 before and after the edit. Install Chromium with `pnpm exec playwright install chromium` or set `FLOATLAB_CHROMIUM` to a compatible Chrome or Chromium executable.
+The `catalog-gui` stage uses Playwright to install MariaDB with and without **External IP**. It verifies that the private app has no external IPv4 allocation. For the published app, it checks the database greeting on the assigned IP before and after changing the port from 3306 to 3307 in **Edit Compose**. Install Chromium with `pnpm exec playwright install chromium` or set `FLOATLAB_CHROMIUM` to a compatible Chrome or Chromium executable.
 
 Select scenarios with `-args -ginkgo.label-filter=multi-node` (or `Lab`, `Replication`, `BackupRestore`, `single-node`, `cli-caddy`, `catalog-gui`, `management-update`, `host-update`, `docker`, `rqlite`). The multi-node table gives each entry fresh appliances and ordered narrative stages. Single-node stages retain their shared appliance. Independent scenarios run serially, and a failed stage skips its dependent stages without retrying it.
 

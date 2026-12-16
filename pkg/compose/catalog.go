@@ -26,23 +26,38 @@ var ErrIncompatibleCatalogCompose = errors.New("incompatible catalog Compose")
 // PGID, and PUID use the process environment. The caller supplies the workload
 // name. Incompatible input wraps ErrIncompatibleCatalogCompose and returns no output.
 func SanitizeCatalogCompose(name string, source []byte) ([]byte, error) {
-	return sanitizeCatalogCompose(name, source, false)
+	return sanitizeCatalogCompose(name, source, catalogInstall)
+}
+
+// SanitizeInternalCatalogCompose keeps target ports available to peer services
+// without publishing any of them on the host.
+func SanitizeInternalCatalogCompose(name string, source []byte) ([]byte, error) {
+	return sanitizeCatalogCompose(name, source, catalogInternal)
 }
 
 // SanitizeCatalogTemplate preserves CasaOS metadata and supported environment references.
 func SanitizeCatalogTemplate(name string, source []byte) ([]byte, error) {
-	return sanitizeCatalogCompose(name, source, true)
+	return sanitizeCatalogCompose(name, source, catalogPublish)
 }
 
-func sanitizeCatalogCompose(name string, source []byte, publish bool) ([]byte, error) {
-	result, err := sanitizeCatalogDocument(name, source, publish)
+type catalogMode int
+
+const (
+	catalogInstall catalogMode = iota
+	catalogInternal
+	catalogPublish
+)
+
+func sanitizeCatalogCompose(name string, source []byte, mode catalogMode) ([]byte, error) {
+	result, err := sanitizeCatalogDocument(name, source, mode)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrIncompatibleCatalogCompose, err)
 	}
 	return result, nil
 }
 
-func sanitizeCatalogDocument(name string, source []byte, publish bool) ([]byte, error) {
+func sanitizeCatalogDocument(name string, source []byte, mode catalogMode) ([]byte, error) {
+	publish := mode == catalogPublish
 	if len(source) > MaxCatalogComposeSize {
 		return nil, errors.New("template exceeds 1 MiB")
 	}
@@ -131,6 +146,24 @@ func sanitizeCatalogDocument(name string, source []byte, publish bool) ([]byte, 
 				return nil, fmt.Errorf("services.%s.ports: host IP bindings are unsupported", name)
 			}
 		}
+		if mode == catalogInternal && len(service.Ports) > 0 {
+			fields := services[name].(map[string]any)
+			delete(fields, "ports")
+			expose := service.Expose
+			for _, port := range service.Ports {
+				target := fmt.Sprint(port.Target)
+				if port.Protocol != "" && port.Protocol != "tcp" {
+					target += "/" + port.Protocol
+				}
+				if !slices.Contains(expose, target) {
+					expose = append(expose, target)
+				}
+			}
+			fields["expose"] = expose
+		}
+	}
+	if mode == catalogInternal && spec.HasPorts {
+		return yaml.Marshal(template)
 	}
 	if !publish {
 		return result, nil

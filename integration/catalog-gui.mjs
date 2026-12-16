@@ -18,16 +18,34 @@ try {
   await page.getByLabel('Password').fill('floatlab')
   await button('Sign in').click()
 
-  if (action === 'install') {
+  async function install(appName, publish) {
     await button('Add app').click()
     await button('Install app').click()
     await page.getByLabel('Search apps').fill('mariadb')
     await page.getByRole('list', { name: 'Catalog apps' }).getByRole('button', { name: /^MariaDB/i }).click()
-    await page.getByLabel('App name').fill(name)
+    await page.getByLabel('App name').fill(appName)
     await page.getByLabel('Install on').selectOption(node)
-    await page.getByLabel('External IP pool').selectOption(pool)
+    const privateNetwork = page.getByRole('checkbox', { name: 'Private IPv6', exact: true })
+    await privateNetwork.waitFor()
+    if (!(await privateNetwork.isChecked()) || !(await privateNetwork.isDisabled())) throw new Error('Missing mandatory private network')
+    const external = page.getByRole('checkbox', { name: 'External IP', exact: true })
+    await external.waitFor()
+    if (await external.isChecked()) throw new Error('New installations must opt in to an external IP')
+    const picker = page.getByLabel('External IP pool')
+    if (await picker.isVisible()) throw new Error('Pool selector shown before opting in')
+    await external.check()
+    await picker.selectOption(pool)
+    if (!publish) {
+      await external.uncheck()
+      await picker.waitFor({ state: 'hidden' })
+    }
     await button('Install and start').click()
-    await button('Open ' + name).waitFor({ timeout: 120_000 })
+    await button('Open ' + appName).waitFor({ timeout: 120_000 })
+  }
+
+  if (action === 'install') {
+    await install(name, true)
+    await install(name + '-internal', false)
   } else if (action === 'edit') {
     await button('Open ' + name).click()
     await tab('Compose').click()

@@ -4605,6 +4605,8 @@ export interface operations {
                 "application/json": {
                     /** @description Workload name to assign to the installed app. */
                     name: string;
+                    /** @description Publish the template ports on an external IP. Set to false for internal access only and omit network_pool. Defaults to true for existing clients. */
+                    external_ip?: boolean;
                     /** @description Name of the destination IPv4 pool for published ports. Omit to use the host default. */
                     network_pool?: string;
                 };

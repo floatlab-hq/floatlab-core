@@ -7691,6 +7691,10 @@
                                     "type": "string",
                                     "description": "Workload name to assign to the installed app."
                                   },
+                                  "external_ip": {
+                                    "type": "boolean",
+                                    "description": "Publish the template ports on an external IP. Set to false for internal access only and omit network_pool. Defaults to true for existing clients."
+                                  },
                                   "network_pool": {
                                     "type": "string",
                                     "description": "Name of the destination IPv4 pool for published ports. Omit to use the host default."

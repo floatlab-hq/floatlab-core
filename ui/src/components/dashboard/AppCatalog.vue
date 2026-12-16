@@ -4,10 +4,11 @@ import { ApiError, idempotencyKey, type HttpApi, type Node, type operations } fr
 import { IconBox } from '@tabler/icons-vue'
 import DetailPanel from '../DetailPanel.vue'
 import UiButton from '../UiButton.vue'
+import UiCheckbox from '../UiCheckbox.vue'
 import UiInput from '../UiInput.vue'
 import UiSelect from '../UiSelect.vue'
 
-const props = defineProps<{ request: HttpApi['request']; nodes: Node[] }>()
+const props = defineProps<{ request: (...args: Parameters<HttpApi['request']>) => Promise<unknown>; nodes: Node[] }>()
 const emit = defineEmits<{ close: []; accepted: [name: string, warnings: string, operationId: string, stackId: string]; unauthorized: [] }>()
 type CatalogApps = operations['listCatalogApps']['responses'][200]['content']['application/json']
 type CatalogInstall = operations['installCatalogApp']['responses'][202]['content']['application/json']
@@ -27,7 +28,12 @@ const hostOptions = computed(() => props.nodes.filter(node => node.status !== 'o
 watch(hostOptions, options => {
   if (!options.some(option => option.value === nodeId.value)) nodeId.value = options[0]?.value ?? ''
 }, { immediate: true })
-watch(app, appId => { name.value = appId })
+const externalIP = ref(false)
+watch(app, appId => {
+  name.value = appId
+  externalIP.value = false
+})
+watch(externalIP, () => { installError.value = '' })
 const results = computed(() => {
   const terms = query.value.toLowerCase().trim().split(/\s+/)
   return apps.value.filter(entry => {
@@ -49,7 +55,7 @@ const poolOptions = computed(() => network.value?.pools.map(item => ({
   label: item.name + ' · ' + item.start_ip + ' – ' + item.end_ip + (item.name === network.value?.default_pool ? ' (host default)' : ''),
 })) ?? [])
 const valid = computed(() => Boolean(selected.value && name.value.trim() && destination.value && network.value &&
-  (!network.value.requires_network || network.value.pools.some(option => option.name === pool.value))))
+  (!externalIP.value || network.value.pools.some(option => option.name === pool.value))))
 
 watch([destination, refreshNetwork], async ([path], _, onCleanup) => {
   network.value = undefined
@@ -61,6 +67,7 @@ watch([destination, refreshNetwork], async ([path], _, onCleanup) => {
     const result = await props.request(path + '/network', { signal: controller.signal }) as Network
     if (controller.signal.aborted) return
     network.value = result
+    if (!result.requires_network) externalIP.value = false
     pool.value = result.default_pool ?? ''
   } catch (error) {
     if (controller.signal.aborted) return
@@ -90,7 +97,11 @@ async function install() {
   installError.value = ''
   const appName = name.value.trim()
   const path = destination.value + '/start'
-  const body = JSON.stringify({ name: appName, ...(pool.value ? { network_pool: pool.value } : {}) })
+  const body = JSON.stringify({
+    name: appName,
+    external_ip: externalIP.value,
+    ...(externalIP.value ? { network_pool: pool.value } : {}),
+  })
   if (attempt?.path !== path || attempt.body !== body) attempt = { path, body, key: idempotencyKey() }
   try {
     const result = await props.request(path, { method: 'POST', headers: { 'Idempotency-Key': attempt.key }, body }) as CatalogInstall
@@ -143,13 +154,20 @@ onBeforeUnmount(() => requestScope.abort())
         <p v-if="!hostOptions.length" role="status">An available node is required to install an app.</p>
         <p v-if="networkError" role="alert">{{ networkError }}</p>
         <p v-else-if="nodeId && !network" role="status">Checking network pools…</p>
-        <template v-if="network?.requires_network">
-          <label for="catalog-pool">External IP pool</label>
-          <UiSelect id="catalog-pool" v-model="pool" required :disabled="submitting || !network.pools.length" :options="poolOptions" />
-          <p v-if="!network.pools.length" role="alert">No addresses available. Configure a network pool on this host or select another host.</p>
-          <p v-else>This app publishes ports. FloatLab will assign an IPv4 address from the selected pool.</p>
-        </template>
-        <UiButton v-if="networkError || network?.requires_network" variant="plain" type="button" :disabled="submitting" @click="refreshNetwork++">Refresh pools</UiButton>
+        <fieldset v-if="network" class="network-access" :disabled="submitting">
+          <legend>Network access</legend>
+          <label class="network-type"><UiCheckbox id="catalog-private-ipv6" :model-value="true" disabled /> Private IPv6</label>
+          <p>Included with every app. Lab hosts can reach declared ports.</p>
+          <label v-if="network.requires_network" class="network-type"><UiCheckbox id="catalog-external-ip" v-model="externalIP" /> External IP</label>
+          <p v-if="network.requires_network && !externalIP">Leave unchecked for private access only. No IPv4 pool is needed.</p>
+          <template v-if="network.requires_network && externalIP">
+            <label for="catalog-pool">External IP pool</label>
+            <UiSelect id="catalog-pool" v-model="pool" required :disabled="!network.pools.length" :options="poolOptions" />
+            <p v-if="!network.pools.length" role="alert">No addresses available. Configure a pool, select another host or uncheck External IP.</p>
+            <p v-else>FloatLab will publish the app’s ports on an IPv4 address from this pool.</p>
+          </template>
+        </fieldset>
+        <UiButton v-if="networkError || (network?.requires_network && externalIP)" variant="plain" type="button" :disabled="submitting" @click="refreshNetwork++">Refresh pools</UiButton>
         <p v-if="installError" role="alert">{{ installError }}</p>
         <UiButton variant="primary" type="submit" :disabled="!valid || submitting">{{ submitting ? 'Requesting install…' : 'Install and start' }}</UiButton>
       </form>
@@ -168,6 +186,9 @@ onBeforeUnmount(() => requestScope.abort())
 .catalog-result-text strong { color: var(--text-primary); font-size: var(--text-item); }
 .catalog-result-text small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .catalog-form { margin-top: var(--space-2); max-width: 480px; }
+.network-access { display: grid; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.network-access legend { padding: 0; margin-bottom: var(--space-2); }
+.network-type { display: flex; align-items: center; gap: var(--space-2); }
 .catalog-form h2 { margin: 0; font-size: var(--text-subheading); }
 .catalog p { margin: 0; font-size: var(--text-status); line-height: var(--line-body); overflow-wrap: anywhere; }
 .catalog-form button { justify-self: start; margin-top: var(--space-2); }

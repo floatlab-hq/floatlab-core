@@ -25,11 +25,12 @@ describe('App catalog', () => {
     await wrapper.get('#catalog-node').setValue(target.id)
     await flushPromises()
     expect(wrapper.find('#catalog-pool').exists()).toBe(false)
+    expect(wrapper.find('#catalog-external-ip').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     await wrapper.get('form').trigger('submit')
     expect(request).toHaveBeenCalledTimes(5)
     expect(request).toHaveBeenLastCalledWith('/app-catalog/another-app/node-2/start', {
-      method: 'POST', headers: { 'Idempotency-Key': expect.any(String) }, body: '{"name":"My app"}',
+      method: 'POST', headers: { 'Idempotency-Key': expect.any(String) }, body: '{"name":"My app","external_ip":false}',
     })
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     accept({ image_warnings: 'Image warning', operation_id: 'install', stack_id: 'app' })
@@ -108,6 +109,8 @@ describe('App catalog', () => {
     expect(wrapper.get('[role="alert"]').text()).toBe('Host offline')
     const retry = async () => { await wrapper.get('form button[type="button"]').trigger('click'); await flushPromises() }
     await retry()
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('#catalog-external-ip').setValue(true)
     expect(wrapper.get('[role="alert"]').text()).toContain('No addresses')
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
     await retry()
@@ -116,6 +119,45 @@ describe('App catalog', () => {
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     await retry()
     expect(wrapper.emitted('unauthorized')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('keeps access internal after unchecking External IP even with a host default', async () => {
+    const request = vi.fn().mockResolvedValueOnce([{ id: 'mysql' }])
+      .mockResolvedValueOnce({ requires_network: true, pools: [{ name: 'lan', start_ip: '192.0.2.2', end_ip: '192.0.2.5' }], default_pool: 'lan' })
+      .mockResolvedValueOnce({ operation_id: 'install', stack_id: 'mysql' })
+    const wrapper = mount(AppCatalog, { props: { request, nodes: [node] } })
+    await flushPromises()
+    const privateNetwork = wrapper.get('#catalog-private-ipv6')
+    expect(privateNetwork.element).toMatchObject({ checked: true, disabled: true })
+    const checkbox = wrapper.get('#catalog-external-ip')
+    expect(checkbox.element).toHaveProperty('checked', false)
+    expect(wrapper.find('#catalog-pool').exists()).toBe(false)
+    await checkbox.setValue(true)
+    expect(wrapper.get('#catalog-pool').element).toHaveProperty('value', 'lan')
+    await checkbox.setValue(false)
+    expect(wrapper.find('#catalog-pool').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    expect(request).toHaveBeenLastCalledWith('/app-catalog/mysql/node-1/start', expect.objectContaining({
+      body: JSON.stringify({ name: 'mysql', external_ip: false }),
+    }))
+    wrapper.unmount()
+  })
+
+  it('requires an eligible pool when checked and resets access for a different app', async () => {
+    const request = vi.fn().mockResolvedValueOnce([{ id: 'mysql' }, { id: 'web' }])
+      .mockResolvedValue({ requires_network: true, pools: [{ name: 'db', start_ip: '192.0.2.2', end_ip: '192.0.2.5' }] })
+    const wrapper = mount(AppCatalog, { props: { request, nodes: [node] } })
+    await flushPromises()
+    await wrapper.get('#catalog-external-ip').setValue(true)
+    await wrapper.get('form').trigger('submit')
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('#catalog-pool').setValue('db')
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('.catalog-result[aria-pressed="false"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('#catalog-external-ip').element).toHaveProperty('checked', false)
     wrapper.unmount()
   })
 

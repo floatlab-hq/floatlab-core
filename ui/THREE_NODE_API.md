@@ -61,7 +61,7 @@ Verify connectivity before confirming the change.
 | --- | --- |
 | `GET /app-catalog` | None |
 | `GET /app-catalog/{app}/{id}/network` | App and destination node IDs for a preview of eligible pools |
-| `POST /app-catalog/{app}/{id}/start` | `name` and optional `network_pool`. The path takes the catalogue app ID and destination node ID |
+| `POST /app-catalog/{app}/{id}/start` | `name` and optional `external_ip` and `network_pool`. Set `external_ip` to false for internal access and omit the pool. The path takes the catalogue app ID and destination node ID |
 | `GET /stacks` | None |
 | `POST /stacks` | `name`, `compose_file` |
 | `POST /stacks/{id}/start` | New stack name with raw `application/yaml` Compose, or existing stack ID with no body |

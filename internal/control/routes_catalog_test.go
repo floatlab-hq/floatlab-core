@@ -89,8 +89,9 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	}
 	path := "/api/v1/app-catalog/test-app/node-b/start"
 	for name, input := range map[string]string{
-		"missing-default": `{"name":"missing-default"}`,
-		"unknown-pool":    `{"name":"unknown-pool","network_pool":"missing"}`,
+		"missing-default":  `{"name":"missing-default"}`,
+		"conflicting-pool": `{"name":"conflict","external_ip":false,"network_pool":"database"}`,
+		"unknown-pool":     `{"name":"unknown-pool","network_pool":"missing"}`,
 	} {
 		res := peerRequest(t, front, http.MethodPost, path+"?case="+name, input)
 		if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "pool") {
@@ -107,7 +108,7 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	if res := peerRequest(t, front, http.MethodPost, "/api/v1/app-catalog/legacy/node-b/start", `{"name":"internal"}`); res.Code != 202 {
 		t.Fatalf("portless install: %d %s", res.Code, res.Body.String())
 	}
-	body := `{"name":"My Test App","network_pool":"database"}`
+	body := `{"name":"My Test App","external_ip":true,"network_pool":"database"}`
 	response = peerRequest(t, front, http.MethodPost, path, body)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("catalog install: %d %s", response.Code, response.Body.String())
@@ -174,6 +175,25 @@ func TestCatalogInstallStartsOnSelectedOwner(t *testing.T) {
 	}
 	if res := peerRequest(t, front, http.MethodPost, path+"?case=default", `{"name":"default-db"}`); res.Code != 202 {
 		t.Fatalf("host-default install: %d %s", res.Code, res.Body.String())
+	}
+	// Opting out must also suppress the host default and the original port mappings.
+	private := peerRequest(t, front, http.MethodPost, path+"?case=internal", `{"name":"private-db","external_ip":false}`)
+	var installed struct {
+		ID string `json:"stack_id"`
+	}
+	if private.Code != 202 || json.Unmarshal(private.Body.Bytes(), &installed) != nil {
+		t.Fatalf("internal install: %d %s", private.Code, private.Body.String())
+	}
+	hidden, err := owner.store.GetStack(t.Context(), installed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := compose.ParseLifecycle(hidden.ComposeYAML, hidden.Name)
+	if err != nil || local.HasPorts || local.NetworkPool != "" {
+		t.Fatalf("internal install retained an external binding: %v", err)
+	}
+	if _, err := compose.RuntimeYAML(hidden.ComposeYAML, hidden.Name, ""); err != nil {
+		t.Fatalf("internal install still requires an IP: %v", err)
 	}
 	for _, test := range []struct {
 		path, name string

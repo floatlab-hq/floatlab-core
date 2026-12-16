@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import { userEvent, within } from 'storybook/test'
 import AppCatalog from './AppCatalog.vue'
 import { node } from '../../dashboard/live-fixtures'
 
@@ -18,7 +19,16 @@ const meta: Meta<typeof AppCatalog> = {
 export default meta
 
 export const Ready: StoryObj<typeof meta> = {}
+export const PrivateOnly: StoryObj<typeof meta> = {
+  args: { request: async path => path === '/app-catalog' ? [{ id: 'worker', title: 'Worker' }] : { requires_network: false, pools: [] } },
+}
+export const ExternalIP: StoryObj<typeof meta> = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('checkbox', { name: 'External IP' }))
+  },
+}
 export const NoAvailableAddresses: StoryObj<typeof meta> = {
+  play: ExternalIP.play,
   args: { request: async path => path === '/app-catalog' ? [{ id: 'mysql', title: 'MySQL' }] : { requires_network: true, pools: [] } },
 }
 export const Unavailable: StoryObj<typeof meta> = {

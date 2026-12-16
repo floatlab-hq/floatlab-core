@@ -16,7 +16,7 @@ import (
 )
 
 // Only the disposable network fixture, independent observations and teardown use
-// the API. Both workload mutations must go through the installed dashboard.
+// the API. All workload mutations must go through the installed dashboard.
 func runCatalogGUI(t testT, c *apiClient) {
 	// The instrumented controller reads its catalog from the guest filesystem.
 	const remote = "/run/floatlab/integration-catalog/"
@@ -46,19 +46,21 @@ func runCatalogGUI(t testT, c *apiClient) {
 			t.Errorf("remove GUI pool: %v", err)
 		}
 	})
-	findStack := func() string {
+	findStack := func(appName string) string {
 		var stacks []struct{ ID, Name string }
 		if err := c.doJSON("GET", "/api/v1/stacks", c.token, "", nil, &stacks); err != nil {
 			t.Fatal(err)
 		}
 		for _, stack := range stacks {
-			if stack.Name == name {
+			if stack.Name == appName {
 				return stack.ID
 			}
 		}
 		return ""
 	}
-	t.Cleanup(func() { c.cleanupStack(findStack()) })
+	internalName := name + "-internal"
+	t.Cleanup(func() { c.cleanupStack(findStack(name)) })
+	t.Cleanup(func() { c.cleanupStack(findStack(internalName)) })
 	browser := func(action string) {
 		evidence := filepath.Join(t.TempDir(), "requests.json")
 		run(t, ".", nil, "node", "catalog-gui.mjs", action, c.baseURL, c.nodeID, name, pool.Name, evidence)
@@ -78,9 +80,18 @@ func runCatalogGUI(t testT, c *apiClient) {
 		}
 	}
 	browser("install")
-	id := findStack()
-	if id == "" {
-		t.Fatal("app library did not create the stack")
+	id, internalID := findStack(name), findStack(internalName)
+	if id == "" || internalID == "" {
+		t.Fatal("app library did not create both database stacks")
+	}
+	c.waitStackState(internalID, "RunningPrimary")
+	internal := c.object("GET", "/api/v1/stacks/"+internalID+"/status", nil, 200)
+	if internal["stack_ip"] != "" {
+		t.Fatal("unchecked External IP assigned a stack address")
+	}
+	var reserved []json.RawMessage
+	if err := c.doJSON("GET", "/api/v1/network/allocations?stack_id="+internalID, c.token, "", nil, &reserved); err != nil || len(reserved) != 0 {
+		t.Fatalf("expected no internal-only allocation, got %d: %v", len(reserved), err)
 	}
 	c.waitStackState(id, "RunningPrimary")
 	verify := func(port string) string {
