@@ -178,6 +178,7 @@ func defineLab(fixture *applianceFixture) {
 		mesh.check(t, first, second, third)
 		thirdID = third.nodeID()
 		third.configurePool(3, thirdID)
+		verifyPrivateMesh(t, first, second, third, web, secondWeb)
 
 		third.link(false)
 		third.assertSharedWritesUnavailable()

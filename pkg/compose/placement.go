@@ -59,6 +59,7 @@ func rewriteStackNodes(project map[string]any, policy StackExtension, destinatio
 	extension["nodes"] = nodes
 	if isolated {
 		delete(extension, "failover")
+		delete(extension, "network")
 	}
 	services, _ := project["services"].(map[string]any)
 	for _, raw := range services {

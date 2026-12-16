@@ -2994,6 +2994,26 @@ export interface components {
             revision: string;
             live: components["schemas"]["HostNetworkLive"];
             change?: components["schemas"]["HostNetworkChange"];
+            overlay?: {
+                prefix?: string;
+                /** Format: ipv6 */
+                address?: string;
+                error?: string;
+                stacks?: {
+                    [key: string]: unknown;
+                };
+                peers?: {
+                    node?: string;
+                    /** Format: ipv6 */
+                    address?: string;
+                    connected?: boolean;
+                    /**
+                     * @description Unix timestamp in seconds
+                     * @example 1794659400
+                     */
+                    last_handshake?: number;
+                }[];
+            };
         };
         HostNetworkUpdate: {
             revision: string;
@@ -5690,12 +5710,39 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Combined stack status. */
+            /** @description Combined stack status. Private IPv6 is independent of the published IPv4 address. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        stack_id: string;
+                        state: string;
+                        stack_ip: string;
+                        active_operation?: {
+                            [key: string]: unknown;
+                        } | null;
+                        containers?: {
+                            [key: string]: unknown;
+                        }[] | null;
+                        /** Format: ipv6 */
+                        private_ipv6?: string;
+                        private_prefix?: string;
+                        /** @enum {string} */
+                        private_network_status?: "pending" | "inactive" | "ready" | "degraded" | "unavailable";
+                        private_network_error?: string;
+                        private_ports?: {
+                            service: string;
+                            /** @enum {string} */
+                            protocol: "tcp" | "udp";
+                            port: number;
+                            target: number;
+                            published?: string;
+                        }[];
+                    };
+                };
             };
         };
     };

@@ -18,11 +18,17 @@ import (
 	"github.com/floatlab/floatlab-core/internal/hostmesh"
 	"github.com/floatlab/floatlab-core/internal/lab"
 	"github.com/floatlab/floatlab-core/internal/update"
+	"github.com/vishvananda/netlink"
 )
 
 const meshKeyPath = "/floatlab/system/etc/hostmesh/wireguard.key"
 
 var meshMu sync.Mutex
+
+// The most recently applied trust snapshot. Only lab enrollment creates
+// interfaces and chooses WireGuard peers. Stack updates may narrow or extend
+// their AllowedIPs within the same lab under meshMu.
+var activeMesh hostmesh.Plan
 
 // Keep the key outside the lab enrollment bundle, the rqlite bind mount
 // and the management rollback tree. Only the public half crosses IPC.
@@ -130,6 +136,27 @@ func configureHostMesh(ctx context.Context, nodeID string, members []lab.Member)
 	if err != nil {
 		return err
 	}
+	if plan.Address != "" && activeMesh.Address == "" {
+		// Move the standalone source address from loopback onto flwg0.
+		loop, err := netlink.LinkByName("lo")
+		if err != nil {
+			return err
+		}
+		if err = installHostAddress(loop, netip.Addr{}); err != nil {
+			return err
+		}
+	}
+	return applyHostMesh(ctx, plan, meshKeyPath)
+}
+
+func applyHostMesh(ctx context.Context, plan hostmesh.Plan, keyPath string) error {
+	if plan.Address == activeMesh.Address {
+		plan.StackRoutes = make(map[string][]string)
+		for _, l := range plan.Links {
+			plan.StackRoutes[l.Address] = activeMesh.StackRoutes[l.Address]
+		}
+	}
+	activeMesh = hostmesh.Plan{}
 	// Withdraw access for retired peers before touching any links. The
 	// entire ruleset is submitted as one atomic nft transaction.
 	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
@@ -137,7 +164,11 @@ func configureHostMesh(ctx context.Context, nodeID string, members []lab.Member)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("host mesh firewall: %w: %s", err, out)
 	}
-	return hostmesh.Reconcile(ctx, plan, meshKeyPath)
+	if err := hostmesh.Reconcile(ctx, plan, keyPath); err != nil {
+		return err
+	}
+	activeMesh = plan
+	return nil
 }
 
 func meshRules(plan hostmesh.Plan) string {
@@ -158,18 +189,21 @@ table inet floatlab_hostmesh {
 	rules.WriteString(` }
  chain ingress { type filter hook prerouting priority -115; policy accept;
 `)
-	// Never let an authenticated peer use this host as a router or reach
-	// services bound only to a physical address. Leave ICMPv6 intact.
+	// Host traffic keeps its original permission. Only the workload
+	// firewall can mark traffic for forwarding to or from a stack.
 	for _, l := range plan.Links {
 		fmt.Fprintf(&rules, "  iifname %q ip6 saddr %s ip6 daddr %s accept\n", l.Name, l.Address, plan.Address)
+		fmt.Fprintf(&rules, "  iifname %q meta mark 0x464c accept\n", l.Name)
 	}
 	rules.WriteString("  iifname \"flwg*\" drop\n")
 	if plan.Address != "" {
+		rules.WriteString("  iifname \"flovsvc\" meta mark 0x464c accept\n")
 		prefix := netip.PrefixFrom(netip.MustParseAddr(plan.Address), 64).Masked()
 		fmt.Fprintf(&rules, "  iifname != \"lo\" ip6 saddr %s drop\n  iifname != \"lo\" ip6 daddr %s drop\n", prefix, prefix)
 	}
 	rules.WriteString(` }
  chain forward { type filter hook forward priority -25; policy accept;
+  meta mark 0x464c accept
   iifname "flwg*" drop
   oifname "flwg*" drop
  }

@@ -14,6 +14,7 @@ import (
 
 	managementapi "github.com/floatlab/floatlab-core/api/openapi"
 	"github.com/floatlab/floatlab-core/internal/failover"
+	"github.com/floatlab/floatlab-core/internal/lab"
 	"github.com/floatlab/floatlab-core/pkg/config"
 	"github.com/floatlab/floatlab-core/pkg/hostclient"
 	"github.com/floatlab/floatlab-core/pkg/logs"
@@ -26,6 +27,9 @@ import (
 )
 
 type Server struct {
+	overlayMu      sync.Mutex
+	overlayMembers func() lab.State
+
 	startedAt     time.Time
 	cfg           *Config
 	router        *chi.Mux
@@ -56,6 +60,7 @@ type Server struct {
 }
 
 type Config struct {
+	Overlay         bool
 	DevMode         bool
 	ListenAddr      string
 	UIDir           string

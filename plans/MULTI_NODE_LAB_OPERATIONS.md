@@ -45,8 +45,9 @@ can change when membership changes. No public UDP forwarding is required.
 
 Each lab persists a random ULA `/56`. The first `/64` contains host identities.
 Hostd assigns the node's stable `/128` to `flwg0`, a local dummy device.
-Each active remote host gets one WireGuard interface, one allowed source
-`/128` and one explicit IPv6 route. Each route selects the local host address
+Each active remote host gets one WireGuard interface and an explicit route
+for its management `/128` and each ready stack `/80`. The same addresses form
+the peer’s WireGuard AllowedIPs. Each route selects the local host address
 as its source. Links use MTU 1280 and a 25-second keepalive. The port
 allocator has 256 slots, including the local slot. This is an allocation
 limit, not a tested lab size.
@@ -80,10 +81,19 @@ take over an enrolled identity. Normal lab certificate rotation leaves this
 key unchanged. Existing labs without mesh metadata keep their existing
 transport. Joining one of those labs does not enable the mesh.
 
-This implements the direct host links in [RFD-0012](../rfd/rfd-0012.md).
+### Private stack routing
+
+Each new stack reserves a /80 from the lab prefix. The service address ends
+in `::1`. Test a declared port from an enrolled host with
+`curl -g "http://[$STACK_IPV6]:8080/"`. Check `ip -6 route get "$STACK_IPV6"`
+and `nft list table inet floatlab_overlay` on the owner. An offline appliance
+can consume cached reservations until they run out. Restore quorum to refill.
+See [private IPv6 access](../README.md#floatlab-net---networking-management)
+for the Compose declarations and caller policy.
+
 Existing API, consensus, SSH and replication endpoints retain their current
-addresses and authentication. Workload prefixes, transit forwarding, NAT
-traversal, relays and public ingress are outside this host-only implementation.
+addresses and authentication. [RFD-0012](../rfd/rfd-0012.md) describes the
+remaining proposals for NAT traversal, relays and public ingress.
 
 ## Join an empty appliance
 

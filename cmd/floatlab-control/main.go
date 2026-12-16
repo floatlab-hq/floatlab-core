@@ -273,6 +273,10 @@ func run(cmd *cobra.Command, args []string) error {
 		if err := ipam.MigratePools(ctx, db, hosts); err != nil {
 			log.Warn("network pool migration incomplete", zap.Error(err))
 		}
+		if err := srv.PrepareOverlay(ctx); err != nil {
+			log.Warn("using cached private networking", zap.Error(err))
+		}
+		launch(func() { srv.RunOverlay(ctx) })
 		if err := srv.RestoreWorkloadsOnStartup(ctx); err != nil {
 			log.Warn("workload startup reconciliation incomplete", zap.Error(err))
 		}
@@ -364,6 +368,7 @@ func run(cmd *cobra.Command, args []string) error {
 		}
 	}
 	srv = control.NewServer(&control.Config{
+		Overlay:         !preflight,
 		DevMode:         devMode,
 		ListenAddr:      listenAddr,
 		UIDir:           uiDir,

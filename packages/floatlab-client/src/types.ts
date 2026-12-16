@@ -1,5 +1,6 @@
 import type { components, operations } from "./schema";
 
+export type StackStatus = operations["getStackStatus"]["responses"][200]["content"]["application/json"];
 export type Stack = components["schemas"]["Stack"];
 export type Container = components["schemas"]["Container"] & { service?: string };
 export type Node = components["schemas"]["Node"];
@@ -88,6 +89,7 @@ export interface CommandRuntime {
 export interface FloatLabApi {
   listStacks(): Promise<Stack[]>;
   getStack(id: string): Promise<Stack>;
+  getStackStatus?(id: string): Promise<StackStatus>;
   getStackConfig(id: string): Promise<string>;
   getStackStats(id: string, range: string): Promise<StackMetricSeries[]>;
   execContainer(stackId: string, containerId: string, command: string[], idempotencyKey: string): Promise<ExecResult>;

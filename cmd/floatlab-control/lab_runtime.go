@@ -153,7 +153,10 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 		SyncConfig: func(ctx context.Context) error {
 			configMu.Lock()
 			defer configMu.Unlock()
-			return cacheLab(ctx, labDB, local)
+			if err := cacheLab(ctx, labDB, local); err != nil {
+				return err
+			}
+			return srv.PrepareOverlay(ctx)
 		},
 		ExportSecrets: func(context.Context) (map[string]string, error) { return srv.ExportLabSecrets(), nil },
 		ImportSecrets: func(ctx context.Context, secrets map[string]string) error {
@@ -218,11 +221,19 @@ func startLab(ctx context.Context, srv *control.Server, labDB, local *rqlite.Cli
 			return nil
 		},
 	}
+	standalone, err := local.Query(ctx, rqlite.Statement{SQL: "SELECT prefix FROM overlay_lab WHERE singleton=1"})
+	if err != nil {
+		return err
+	}
+	if len(standalone.Values) > 0 {
+		cfg.InitialMeshPrefix = standalone.Values[0][0].(string)
+	}
 	service, err = lab.Open(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	srv.SetLabJoinGate(service.JoinPending)
+	srv.SetOverlayMembers(service.Snapshot)
 	if err = service.ResumeJoin(ctx); err != nil {
 		return fmt.Errorf("resume lab enrollment: %w", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/floatlab/floatlab-core/internal/ipam"
+	"github.com/floatlab/floatlab-core/internal/overlay"
 	"github.com/floatlab/floatlab-core/internal/worker"
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/config"
@@ -46,6 +47,7 @@ type replicaFailoverPreview struct {
 	EligiblePools     *[]string                      `json:"eligible_network_pool_ids,omitempty"`
 	Datasets          []worker.BackupRestoreSnapshot `json:"datasets"`
 	stack             *config.Stack
+	privatePrefix     netip.Prefix
 	ownerGeneration   int64
 	guids             map[string]string
 	sourceAddress     string
@@ -195,6 +197,12 @@ func (s *Server) handleReplicaFailover(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 	} else {
+		if s.cfg.Overlay && preview.privatePrefix.IsValid() {
+			if err := overlay.Bind(ctx, s.cfg.LabDB, preview.SourceNodeID, id, preview.privatePrefix); err != nil {
+				writeError(w, 409, err.Error())
+				return
+			}
+		}
 		if req.Name != "" {
 			writeError(w, 400, "a takeover retains the original stack name")
 			return
@@ -321,6 +329,12 @@ func (s *Server) previewReplicaFailover(ctx context.Context, id string) (replica
 			return err
 		}
 		if preview.Mode == "takeover" {
+			if s.cfg.Overlay {
+				preview.privatePrefix, err = overlay.Lookup(ctx, db, id)
+				if err != nil {
+					return fmt.Errorf("read replicated private IPv6 allocation: %w", err)
+				}
+			}
 			sourceGuard, err = db.LocalMigrationDone(ctx, workloadStartupMigration)
 			if err != nil {
 				return err

@@ -59,7 +59,7 @@ func TestMeshNamespace(t *testing.T) {
 	command("ip", "link", "set", "counterpart", "up")
 	a := Link{"flwgabc", "fd00::2", remote, "127.0.0.1:51820", 51821}
 	b := Link{"flwgdef", "fd00::3", other, "192.0.2.3:51820", 51822}
-	plan := Plan{"fd00::1", []Link{a, b}}
+	plan := Plan{Address: "fd00::1", Links: []Link{a, b}}
 	apply := func() {
 		t.Helper()
 		if err := Reconcile(t.Context(), plan, path); err != nil {

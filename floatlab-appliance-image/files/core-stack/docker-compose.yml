@@ -62,6 +62,9 @@ services:
       - "9443:9443"
       - "8443:8443"
       - "0.0.0.0:8080:8080"
+    # Keep the enrolled host's WireGuard private key outside the project mount.
+    tmpfs:
+      - /floatlab/system/etc/hostmesh:ro,noexec,nosuid,nodev
     volumes:
       - /run/floatlab:/run/floatlab
       - /var/run/docker.sock:/var/run/docker.sock

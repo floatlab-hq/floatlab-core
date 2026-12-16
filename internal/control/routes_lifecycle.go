@@ -58,7 +58,22 @@ func (s *Server) handleStackStatus(w http.ResponseWriter, r *http.Request) {
 	if result, err := s.db.Query(r.Context(), rqlite.Statement{SQL: `SELECT stack_ip FROM stack_runtime WHERE stack_id=?`, Params: []interface{}{id}}); err == nil && len(result.Values) > 0 {
 		stackIP, _ = result.Values[0][0].(string)
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"stack_id": id, "state": state, "stack_ip": stackIP, "active_operation": active, "containers": containers})
+	reply := map[string]any{"stack_id": id, "state": state, "stack_ip": stackIP, "active_operation": active, "containers": containers}
+	if s.cfg != nil && s.cfg.Overlay {
+		network := s.privateStatus(r.Context(), id)
+		if network.Address.IsValid() {
+			reply["private_ipv6"] = network.Address
+			reply["private_prefix"] = network.Prefix
+		}
+		if network.State != "" {
+			reply["private_ports"] = network.Ports
+			reply["private_network_status"] = network.State
+		}
+		if network.Error != "" {
+			reply["private_network_error"] = network.Error
+		}
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (s *Server) handleStackEvents(w http.ResponseWriter, r *http.Request) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApiError, idempotencyKey, type operations, type Container, type FloatLabApi, type HostNetworkApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
-import { isMap, parseDocument } from 'yaml'
+import { ApiError, idempotencyKey, type operations, type StackStatus, type Container, type FloatLabApi, type HostNetworkApi, type HttpApi, type LogLine, type Node, type Stack, type StackMetricSeries } from '@floatlab/client'
+import { isMap, isSeq, parseDocument } from 'yaml'
 import { writeNetworkPool, type Assignment } from '../../compose/placement'
 import type { TerminalApi } from '../../api/client'
 import { formatStorage } from '../../dashboard/format-storage'
@@ -13,6 +13,7 @@ import StackSnapshots from './StackSnapshots.vue'
 import StackStorage from './StackStorage.vue'
 import ComposeEditor from '../ComposeEditor.vue'
 import DetailPanel from '../DetailPanel.vue'
+import UiCheckbox from '../UiCheckbox.vue'
 import UiButton from '../UiButton.vue'
 import UiDropdown from '../UiDropdown.vue'
 import UiInput from '../UiInput.vue'
@@ -195,6 +196,49 @@ async function loadTab() {
 }
 watch([tab, range, logContainer], () => { void loadTab() }, { immediate: true })
 
+const network = ref<StackStatus>()
+const callers = ref<Stack[]>([])
+const callerError = ref(false)
+async function refreshNetwork() {
+  const id = props.stack.id
+  if (!props.api.getStackStatus || props.stack.replica) return
+  const value = await props.api.getStackStatus(id).catch(() => undefined)
+  if (active && props.stack.id === id) network.value = value
+}
+watch(() => [props.stack.id, props.stack.replica], () => {
+  network.value = undefined
+  void refreshNetwork()
+}, { immediate: true })
+watch(tab, async value => {
+  if (value !== 'edit') return
+  callerError.value = false
+  try {
+    const stacks = await props.api.listStacks()
+    if (active) callers.value = stacks.filter(s => s.id !== props.stack.id)
+  } catch { callerError.value = true }
+}, { immediate: true })
+const allowPath = ['x-fl-stack', 'network', 'allow_from']
+const allowed = computed(() => {
+  const doc = parseDocument(draft.value)
+  const header = doc.get('x-fl-stack')
+  if (doc.errors.length || !isMap(header) || header.anchor) return
+  const policy = header.get('network')
+  if (policy !== undefined && (!isMap(policy) || policy.anchor)) return
+  const list = doc.getIn(allowPath)
+  if (list === undefined) return [] as string[]
+  if (!isSeq(list) || list.anchor) return
+  const ids: unknown[] = list.toJSON()
+  return ids.every((v): v is string => typeof v === 'string') ? ids : undefined
+})
+function selectCaller(id: string, grant: boolean) {
+  if (!allowed.value) return
+  const doc = parseDocument(draft.value)
+  const ids = allowed.value.filter(value => value !== id)
+  if (grant) ids.push(id)
+  doc.setIn(allowPath, doc.createNode(ids))
+  draft.value = doc.toString()
+}
+
 const repairPools = ref<{ value: string; label: string }[]>([])
 const needsPool = computed(() => tab.value === 'edit' && props.stack.state === 'Failed' && !props.stack.replica &&
   compose.value && composeNetwork(compose.value).ports.length && !parseDocument(compose.value).has('x-fl-network-pool'))
@@ -341,7 +385,8 @@ function appAction(action: string) {
   else if (action === 'delete' || action === 'purge' || action === 'snapshots') openTab(action)
   else emit('action', action)
 }
-onMounted(() => { timer = setInterval(() => { if (document.visibilityState === 'visible' && ['logs', 'metrics'].includes(tab.value) && !tabLoading.value) void loadTab() }, 5_000) })
+onMounted(() => { timer = setInterval(() => { if (document.visibilityState === 'visible' && tab.value === 'containers') void refreshNetwork()
+  if (document.visibilityState === 'visible' && ['logs', 'metrics'].includes(tab.value) && !tabLoading.value) void loadTab() }, 5_000) })
 onBeforeUnmount(() => { active = false; clearInterval(timer); clearTimeout(applyTimer); containerGeneration++; tabGeneration++ })
 const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Starting', paused: 'Paused', error: 'Error' }
 </script>
@@ -366,6 +411,15 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
         <li v-for="warning in visibleImageWarnings" :key="warning">{{ warning }}</li>
       </ul>
       <template v-if="tab === 'containers'">
+        <section v-if="network?.private_network_status" aria-label="Private network">
+          <h3>Private IPv6 · {{ network.private_network_status }}</h3>
+          <code v-if="network.private_ipv6">{{ network.private_ipv6 }}</code>
+          <p v-if="network.private_prefix">{{ network.private_prefix }}</p>
+          <p v-for="port in network.private_ports" :key="port.protocol + port.port">
+            {{ port.port }}/{{ port.protocol }} → {{ port.service }}:{{ port.target }}
+          </p>
+          <p v-if="network.private_network_error" role="status">{{ network.private_network_error }}</p>
+        </section>
         <p v-if="error" role="alert">{{ error }}</p>
         <p v-else-if="loading">Loading containers…</p>
         <p v-else-if="!containers.length">No containers</p>
@@ -430,6 +484,18 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
           <UiSelect v-if="repairPools.length" id="repair-pool" v-model="repairPool" :options="repairPools" :disabled="saving" />
           <p v-else>For published ports, set x-fl-network-pool to a pool on the primary host or configure its default pool.</p>
         </template>
+        <fieldset v-if="allowed" :disabled="saving">
+          <legend>Private network access</legend>
+          <p>Lab hosts can connect. Select other apps that can reach all declared private ports.</p>
+          <p v-if="callerError" role="status">Could not load apps. Edit allow_from in Compose.</p>
+          <label v-for="caller in callers" :key="caller.id" class="private-caller">
+            <UiCheckbox :model-value="allowed.includes(caller.id)" @update:model-value="selectCaller(caller.id, $event)" />
+            {{ caller.name }} · {{ nodes.find(n => n.id === caller.primary_node)?.name ?? caller.primary_node }}
+          </label>
+          <label v-for="id in allowed.filter(value => !callers.some(c => c.id === value))" :key="id" class="private-caller">
+            <UiCheckbox :model-value="true" @update:model-value="selectCaller(id, $event)" /> {{ id }}
+          </label>
+        </fieldset>
         <div class="compose-layout">
           <ComposeEditor id="app-compose-editor" v-model="draft" :disabled="saving || compose === undefined" @validity="composeValid = $event" @keydown.esc.stop />
           <ComposePlacement :model-value="compose ?? ''" :nodes="nodes" :fallback="fallbackPlacement" read-only />
@@ -471,6 +537,7 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
   </DetailPanel>
 </template>
 <style scoped>
+.private-caller { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .workload-plates, .workload-actions, .tab-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .workload-plates, .tab-controls { margin-bottom: 16px; }
 .container-detail { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }

@@ -7,6 +7,18 @@ const document = (text: string) => TextDocument.create('file:///editor/compose.y
 const messages = async (text: string) => (await validate(document(text))).map(value => typeof value.message === 'string' ? value.message : value.message.value)
 
 describe('Compose language service', () => {
+  it('accepts private network grants by stack ID and rejects names', async () => {
+    const yaml = (id: string) => `x-fl-stack:
+  nodes: {alpha: {type: primary}}
+  network:
+    allow_from: [${id}]
+services:
+  web: {image: nginx, expose: [80]}
+`
+    expect(await messages(yaml('8e3e1425-c55e-46fc-b120-a9c23797d099'))).toEqual([])
+    expect(await messages(yaml('reports'))).not.toHaveLength(0)
+  })
+
   it('validates the bundled Compose schema even when the pasted file disables validation in a modeline', async () => {
     const invalid = await validate(document('# yaml-language-server: $schema=none\nservices:\n  app:\n    imge: alpine\n'))
     expect(invalid).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('imge'), severity: 1 })]))

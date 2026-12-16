@@ -7,6 +7,7 @@ import (
 
 // StackExtension holds the x-fl-stack top-level Compose extension.
 type StackExtension struct {
+	Network  PrivateNetwork        `json:"network,omitempty"`
 	Nodes    map[string]NodePolicy `json:"nodes"`
 	Failover FailoverConfig        `json:"failover"`
 	Storage  StorageConfig         `json:"storage"`

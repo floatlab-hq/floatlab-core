@@ -30,6 +30,7 @@ import (
 // Each handler is a thin wrapper that shells out or calls a system API.
 type Dispatcher struct {
 	network    *hostnetwork.Manager
+	overlay    *overlayManager
 	srv        *ipc.Server
 	log        *zap.Logger
 	docker     *docker.Client // nil if Docker daemon is unavailable at startup
@@ -46,6 +47,7 @@ func newDispatcher(srv *ipc.Server, dc *docker.Client, log *zap.Logger) *Dispatc
 
 func (d *Dispatcher) register() {
 	d.registerNetwork()
+	d.registerOverlay()
 	d.handle("docker.exec.run", func(ctx context.Context, raw json.RawMessage) (any, error) {
 		if d.docker == nil {
 			return nil, fmt.Errorf("docker client not available")
@@ -285,6 +287,11 @@ func (d *Dispatcher) composeDown(ctx context.Context, raw json.RawMessage) (any,
 	}
 	if p.ProjectOnly {
 		composePath = ""
+	}
+	if d.overlay != nil {
+		d.overlay.mu.Lock()
+		defer d.overlay.mu.Unlock()
+		d.overlay.closeStack(p.StackID)
 	}
 	err = d.docker.ComposeDown(ctx, p.StackID, composePath, p.RemoveVolumes)
 	return map[string]string{"status": "down"}, err

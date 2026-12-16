@@ -1563,7 +1563,8 @@
                             "format": "uuid"
                           }
                         }
-                      ]
+                      ],
+                      "accept": "application/json"
                     },
                     "api": [
                       {

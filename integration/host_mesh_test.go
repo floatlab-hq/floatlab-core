@@ -102,7 +102,7 @@ check_peer() {
     case "$link" in flwg*) ;; *) exit 1 ;; esac
     test "$(wg show "$link" public-key)" = "$local_key"
     test "$(wg show "$link" peers)" = "$2"
-    test "$(wg show "$link" allowed-ips | cut -f2)" = "$1/128"
+    wg show "$link" allowed-ips | cut -f2 | tr ' ' '\n' | grep -Fx "$1/128"
     port=$(wg show "$link" listen-port)
     test "$port" -gt 0
     case " $ports " in *" $port "*) exit 1 ;; esac

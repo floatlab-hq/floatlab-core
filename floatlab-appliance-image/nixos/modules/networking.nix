@@ -8,7 +8,13 @@
   # A port with no matching membership rule stays closed.
   networking.firewall.extraCommands = ''
     ip46tables -A nixos-fw -p udp --dport 51820:52075 -m mark --mark 0x464c5747 -j nixos-fw-accept
+    ip6tables -C FORWARD -m mark --mark 0x464c -j ACCEPT 2>/dev/null ||
+      ip6tables -I FORWARD -m mark --mark 0x464c -j ACCEPT
   '';
+  networking.firewall.extraStopCommands = ''
+    ip6tables -D FORWARD -m mark --mark 0x464c -j ACCEPT 2>/dev/null || true
+  '';
+  boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
   boot.kernelModules = [ "wireguard" ];
   systemd.network.enable = true;
   systemd.network.wait-online.extraArgs = [ "--interface=floatlab-lan:routable" "--ipv4" ];

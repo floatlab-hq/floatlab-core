@@ -177,6 +177,22 @@ components:
           $ref: '#/components/schemas/HostNetworkLive'
         change:
           $ref: '#/components/schemas/HostNetworkChange'
+        overlay:
+          type: object
+          properties:
+            prefix: {type: string}
+            address: {type: string, format: ipv6}
+            error: {type: string}
+            stacks: {type: object, additionalProperties: true}
+            peers:
+              type: array
+              items:
+                type: object
+                properties:
+                  node: {type: string}
+                  address: {type: string, format: ipv6}
+                  connected: {type: boolean}
+                  last_handshake: {type: integer, description: Unix timestamp in seconds, example: 1794659400}
     HostNetworkUpdate:
       type: object
       required:

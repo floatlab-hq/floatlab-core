@@ -17,6 +17,9 @@ func Validate(ps *ParsedStack) error {
 }
 
 func (s StackExtension) validate() error {
+	if err := s.Network.validate(); err != nil {
+		return err
+	}
 	primary := 0
 	priorities := map[string]map[int]string{"secondary": {}, "backup": {}}
 	for name, node := range s.Nodes {

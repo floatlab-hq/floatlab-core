@@ -210,7 +210,10 @@ func (s *Server) handleImportStackArchive(w http.ResponseWriter, r *http.Request
 		writeError(w, 400, err.Error())
 		return
 	}
-	if _, err := compose.ParseLifecycleAt(source, name, staging); err != nil {
+	if spec, err := compose.ParseLifecycleAt(source, name, staging); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	} else if _, err = spec.PrivatePorts(); err != nil {
 		writeError(w, 400, err.Error())
 		return
 	}
@@ -222,6 +225,10 @@ func (s *Server) handleImportStackArchive(w http.ResponseWriter, r *http.Request
 	now := time.Now().UTC()
 	stack := &config.Stack{ID: uuid.NewString(), Name: name, PrimaryNodeID: node, ZFSDataset: dataset, ComposeYAML: source, FailoverMode: "manual", CreatedAt: now, UpdatedAt: now}
 	opID := operationID(r.Context())
+	if err := s.reservePrivate(r.Context(), stack.ID); err != nil {
+		writeError(w, 503, err.Error())
+		return
+	}
 	payload := worker.StackArchiveImportPayload{OperationID: opID, StackID: stack.ID, NodeID: node, Dataset: dataset, Staging: staging}
 	if err := s.db.Execute(r.Context(), []rqlite.Statement{
 		config.StackInsert(stack),

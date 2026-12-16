@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/floatlab/floatlab-core/internal/ipam"
+	"github.com/floatlab/floatlab-core/internal/overlay"
 	"github.com/floatlab/floatlab-core/internal/worker"
 	"github.com/floatlab/floatlab-core/pkg/compose"
 	"github.com/floatlab/floatlab-core/pkg/config"
@@ -128,6 +129,13 @@ func (s *Server) handleStackMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	generation = max(generation, owner.generation)
+	if s.cfg.Overlay {
+		prefix, e := overlay.Lookup(ctx, s.db, id)
+		if e != nil || (prefix.IsValid() && overlay.Bind(ctx, s.cfg.LabDB, s.cfg.LocalNodeID, id, prefix) != nil) {
+			writeError(w, 409, "waiting for private IPv6 allocation before move")
+			return
+		}
+	}
 	failedUpgrades, err := failedWorkloadUpgrades(ctx, s.db, id)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())

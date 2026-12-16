@@ -477,6 +477,42 @@ FloatLab manages host interfaces and IP reservations. New 0.6.0 labs also
 create a [direct WireGuard host mesh](plans/MULTI_NODE_LAB_OPERATIONS.md#wireguard-host-mesh)
 with a persistent IPv6 address for each enrolled host.
 
+Every new stack receives a private IPv6 /80. Upgrades leave existing stacks
+unchanged. Find a new stack's stable service address
+in **Containers → Private IPv6**, or run
+`lab api stacks getStackStatus --path-id STACK_UUID`. The status includes
+`private_ipv6`, `private_prefix`, `private_ports` and `private_network_status`.
+A stopped stack retains its allocation. After a move, reconnect using the same
+address once the new owner reports `ready`.
+
+For private-only services, declare `expose` and omit `ports`. No IPv4 pool is
+required. For example, this destination accepts connections from enrolled hosts
+and the selected caller app on TCP 80.
+
+```yaml
+x-fl-stack:
+  nodes:
+    alpha: {type: primary}
+  network:
+    allow_from: ["8e3e1425-c55e-46fc-b120-a9c23797d099"]
+services:
+  web:
+    image: nginx:alpine
+    expose: ["80"]
+```
+
+Use **Edit Compose → Private network access** to select caller stacks and
+**Save & Apply** to update the policy. An empty list allows only lab hosts.
+Use square brackets around a literal IPv6 address in URLs, for example
+`http://[fd12:3456:789a:7c02:1::1]/`. A mapping such as `ports: ["8080:80"]`
+also publishes on private port 8080. Its existing IPv4 listener stays public
+and requires an eligible IPv4 pool. Private access rules do not restrict it.
+
+Hostd uses the existing mesh links. Inspect `overlay.peers` in the node network
+settings for handshake timestamps and stack status for unhealthy backends or
+port conflicts. Standalone hosts and labs without WireGuard metadata support
+local access only. See [RFD 0012](rfd/rfd-0012.md) for allocation and routing.
+
 ### FloatLab Watch - Monitoring and Alerting
 
 See the [management alert rule catalogue](internal/control/ALERT_RULES.md) for
@@ -610,7 +646,7 @@ Enrollment is part of the main `lab` CLI and [management API specification](api/
 On a new 0.6.0 lab, active members automatically get a WireGuard link to each
 other. Check **Lab membership → Members** for their IPv6 addresses. The
 [mesh operations guide](plans/MULTI_NODE_LAB_OPERATIONS.md#wireguard-host-mesh)
-covers UDP access, verification and the limits of host-only routing.
+covers UDP access, verification and stack routing.
 
 Select the target appliance with `FLOATLAB_URL` and authenticate with that appliance's administrator session or `FLOATLAB_TOKEN`. The first `lab` in these shell commands is the executable; in its interactive prompt or the web command palette, enter `lab invite`, `lab join …`, `lab members`, or `lab status`. The dashboard's Add host action opens `lab invite` in the same palette.
 

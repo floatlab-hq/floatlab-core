@@ -99,6 +99,7 @@ type Config struct {
 	ImportSecrets                                                   func(context.Context, map[string]string) error
 	SyncConfig                                                      func(context.Context) error
 	ApplyTrust                                                      func(context.Context, []Member) error
+	InitialMeshPrefix                                               string
 	WireGuardPublicKey                                              string
 	SSHHostKey                                                      string
 	SSHReplicationKey                                               string
@@ -173,7 +174,12 @@ func Open(ctx context.Context, cfg Config) (*Service, error) {
 	block, _ := pem.Decode(cert)
 	m := Member{WireGuardPublicKey: cfg.WireGuardPublicKey, NodeID: cfg.NodeID, PeerURL: cfg.PeerURL, RaftAddress: cfg.RaftAddress, RQLiteAddress: cfg.RQLiteAddress, CertificateFingerprint: fingerprint(block.Bytes), Status: "active", SSHHostKey: cfg.SSHHostKey, SSHReplicationKey: cfg.SSHReplicationKey}
 	if cfg.WireGuardPublicKey != "" {
-		m.MeshPrefix = newMeshPrefix()
+		// Enabling peer transport on a standalone appliance must preserve
+		// the /56 already used by its local workloads.
+		m.MeshPrefix = cfg.InitialMeshPrefix
+		if m.MeshPrefix == "" {
+			m.MeshPrefix = newMeshPrefix()
+		}
 		if err = validateMesh([]Member{m}, nil, cfg.NodeID, cfg.WireGuardPublicKey); err != nil {
 			return nil, err
 		}

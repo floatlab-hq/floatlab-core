@@ -1,4 +1,4 @@
-import type { Container, ExecResult, FloatLabApi, HostNetworkApi, HostNetworkStatus, HostNetworkChange, NetworkPool, LogLine, Node, Stack, StackMetricSeries, UpdateApi, UpdateRelease, UpdateStatus } from "./types";
+import type { StackStatus, Container, ExecResult, FloatLabApi, HostNetworkApi, HostNetworkStatus, HostNetworkChange, NetworkPool, LogLine, Node, Stack, StackMetricSeries, UpdateApi, UpdateRelease, UpdateStatus } from "./types";
 import type { AuditEntry, DashboardApi, StackMoveApi, FailoverApi, TokenResponse, RaftHealth, Notification, NodeStats, StorageStats } from "./types";
 import type { LabApi, LabDNSApi, BackupApi, BackupRestoreApi } from "./types";
 import type { AlertsApi } from "./types";
@@ -135,6 +135,7 @@ export function createApiClient(options: ApiClientOptions): FloatLabApi & HostNe
     createNetworkPool: (pool, key) => mutation<NetworkPool>("/settings/network-pools", "POST", key, pool),
     updateNetworkPool: (id, pool, key) => mutation<NetworkPool>(`/settings/network-pools/${encodeURIComponent(id)}`, "PUT", key, pool),
     deleteNetworkPool: (id, key) => mutation<void>(`/settings/network-pools/${encodeURIComponent(id)}`, "DELETE", key),
+    getStackStatus: (id) => send<StackStatus>(`/stacks/${encodeURIComponent(id)}/status`),
     listStacks: () => send<Stack[]>("/stacks"), getStack: (id) => send<Stack>(`/stacks/${encodeURIComponent(id)}`),
     getStackConfig: id => send<string>(`/stacks/${encodeURIComponent(id)}/config`, { headers: { accept: "application/yaml" } }, true),
     getStackStats: (id, range) => send<StackMetricSeries[]>(`/stats/stacks/${encodeURIComponent(id)}${query({ range })}`),

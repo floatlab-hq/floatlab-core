@@ -48,6 +48,16 @@ func (s *Server) handleHostNetwork(w http.ResponseWriter, r *http.Request) {
 		networkError(w, err)
 		return
 	}
+	if s.cfg != nil && s.cfg.Overlay {
+		var network map[string]json.RawMessage
+		if json.Unmarshal(result, &network) == nil && network != nil {
+			if status, e := s.hosts.Execute(r.Context(), chi.URLParam(r, "id"), "net.overlay.status", nil); e == nil {
+				network["overlay"] = status
+			}
+			writeJSON(w, http.StatusOK, network)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, json.RawMessage(result))
 }
 func (s *Server) handleApplyHostNetwork(w http.ResponseWriter, r *http.Request) {

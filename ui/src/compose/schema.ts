@@ -38,6 +38,16 @@ addFloatLabOptions(schema, {
           },
         },
       },
+      network: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          allow_from: {
+            description: 'Stack UUIDs allowed to connect to this app’s declared private ports. Lab hosts always have access.',
+            type: 'array', uniqueItems: true,
+            items: { type: 'string', pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' },
+          },
+        },
+      },
       failover: {
         type: 'object', additionalProperties: false,
         properties: {

@@ -210,6 +210,9 @@ func validateCompose(source, name string) (string, *compose.LifecycleSpec, error
 	if len(spec.Extension.Nodes) == 0 {
 		return "", nil, errors.New("compose: x-fl-stack.nodes requires one primary")
 	}
+	if _, err := spec.PrivatePorts(); err != nil {
+		return "", nil, err
+	}
 	return canonical, spec, nil
 }
 
@@ -458,6 +461,10 @@ func (s *Server) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		AutoTriggerAfter: autoTrigger,
 	}
 
+	if err := s.reservePrivate(r.Context(), st.ID); err != nil {
+		writeError(w, 503, err.Error())
+		return
+	}
 	if err := s.store.CreateStack(r.Context(), st); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -852,6 +859,10 @@ func (s *Server) handleCreateAndStartStack(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	stack := &config.Stack{ID: uuid.NewString(), Name: name, PrimaryNodeID: executionNode, BackupNodeID: secondary, ComposeYAML: source, ZFSDataset: dataset, FailoverMode: mode, AutoTriggerAfter: delay}
+	if err := s.reservePrivate(r.Context(), stack.ID); err != nil {
+		writeError(w, 503, err.Error())
+		return
+	}
 	if err := s.store.CreateStack(r.Context(), stack); err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return

@@ -1037,7 +1037,34 @@ paths:
       operationId: getStackStatus
       tags: [stacks]
       responses:
-        '200': {description: Combined stack status.}
+        '200':
+          description: Combined stack status. Private IPv6 is independent of the published IPv4 address.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stack_id, state, stack_ip]
+                properties:
+                  stack_id: {type: string, format: uuid}
+                  state: {type: string}
+                  stack_ip: {type: string}
+                  active_operation: {type: object, nullable: true, additionalProperties: true}
+                  containers: {type: array, nullable: true, items: {type: object, additionalProperties: true}}
+                  private_ipv6: {type: string, format: ipv6}
+                  private_prefix: {type: string}
+                  private_network_status: {type: string, enum: [pending, inactive, ready, degraded, unavailable]}
+                  private_network_error: {type: string}
+                  private_ports:
+                    type: array
+                    items:
+                      type: object
+                      required: [service, protocol, port, target]
+                      properties:
+                        service: {type: string}
+                        protocol: {type: string, enum: [tcp, udp]}
+                        port: {type: integer, minimum: 1, maximum: 65535}
+                        target: {type: integer, minimum: 1, maximum: 65535}
+                        published: {type: string}
 
   /stacks/{id}/config:
     parameters:

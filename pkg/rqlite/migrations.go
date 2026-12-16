@@ -6,6 +6,9 @@ import "context"
 // Safe to call on every startup (uses CREATE TABLE IF NOT EXISTS).
 func Migrate(ctx context.Context, c *Client) error {
 	stmts := []Statement{
+		{SQL: `CREATE TABLE IF NOT EXISTS overlay_lab (singleton INTEGER PRIMARY KEY CHECK(singleton=1), prefix TEXT NOT NULL UNIQUE)`},
+		{SQL: `CREATE TABLE IF NOT EXISTS overlay_allocations (prefix TEXT PRIMARY KEY, issued_to TEXT NOT NULL, stack_id TEXT UNIQUE, ready_node TEXT NOT NULL DEFAULT '', generation INTEGER NOT NULL DEFAULT 0)`},
+		{SQL: `CREATE TABLE IF NOT EXISTS overlay_cache (singleton INTEGER PRIMARY KEY CHECK(singleton=1), snapshot TEXT NOT NULL)`},
 		{SQL: `CREATE TABLE IF NOT EXISTS lab_dns (
 			id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL,
 			provider TEXT NOT NULL, domain TEXT NOT NULL, hostname TEXT NOT NULL,

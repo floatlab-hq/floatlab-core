@@ -6,10 +6,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"net/netip"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/floatlab/floatlab-core/internal/hostmesh"
+	"github.com/floatlab/floatlab-core/pkg/rqlite"
 )
 
 func meshKey(t *testing.T) string {
@@ -145,5 +147,22 @@ func TestMeshRecoveryRetainsAllocationAndQuarantinesPeer(t *testing.T) {
 	replacement.Status = "active"
 	if err := reopened.writeMember(ctx, replacement, true); err == nil {
 		t.Fatal("reassigned a revoked key")
+	}
+}
+
+func TestFirstMeshPreservesStandalonePrefix(t *testing.T) {
+	dir := t.TempDir()
+	db, err := rqlite.OpenLocal(filepath.Join(dir, "lab.sqlite"), "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	prefix := "fd12:3456:789a:7c00::/56"
+	s, err := Open(t.Context(), Config{NodeID: "owner", WireGuardPublicKey: meshKey(t), InitialMeshPrefix: prefix, PeerURL: "https://192.0.2.1:9443", RaftAddress: "192.0.2.1:4002", RQLiteAddress: "192.0.2.1:4001", DataDir: filepath.Join(dir, "identity"), DB: db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot().Members[0].MeshPrefix; got != prefix {
+		t.Fatalf("standalone lab renumbered to %s", got)
 	}
 }

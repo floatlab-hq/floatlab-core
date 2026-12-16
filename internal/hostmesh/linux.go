@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"strconv"
@@ -34,10 +35,11 @@ func (d device) owned() bool {
 }
 
 type route struct {
-	Dst     string `json:"dst"`
-	Dev     string `json:"dev"`
-	Src     string `json:"prefsrc"`
-	Gateway string `json:"gateway"`
+	Dst      string          `json:"dst"`
+	Dev      string          `json:"dev"`
+	Src      string          `json:"prefsrc"`
+	Protocol json.RawMessage `json:"protocol"`
+	Gateway  string          `json:"gateway"`
 }
 
 // Reconcile converges the dedicated host-only devices to a validated plan.
@@ -144,6 +146,10 @@ func (run meshCommands) prepare(want map[string]Link, devices []device, state me
 	for _, r := range routes {
 		dst := strings.TrimSuffix(r.Dst, "/128")
 		if d, ok := state.current[r.Dev]; ok && d.Name != managementDev {
+			// Workload /80 routes have their own owner and lifecycle.
+			if p, err := netip.ParsePrefix(r.Dst); err == nil && p.Bits() == 80 && p.Addr().Is6() && strings.Trim(string(r.Protocol), "\"") == "198" {
+				continue
+			}
 			if dst != want[r.Dev].Address || r.Src != address || r.Gateway != "" || state.hasRoute[r.Dev] {
 				reset[r.Dev] = true
 			}
@@ -214,10 +220,10 @@ ListenPort = %d
 
 [Peer]
 PublicKey = %s
-AllowedIPs = %s/128
+AllowedIPs = %s
 Endpoint = %s
 PersistentKeepalive = 25
-`, strings.TrimSpace(string(key)), l.ListenPort, l.PublicKey, l.Address, l.Endpoint)
+`, strings.TrimSpace(string(key)), l.ListenPort, l.PublicKey, strings.Join(append([]string{l.Address + "/128"}, plan.StackRoutes[l.Address]...), ","), l.Endpoint)
 		if _, err := run(config, "wg", "syncconf", l.Name, "/dev/stdin"); err != nil {
 			_ = run.ip("link", "set", "dev", l.Name, "down")
 			return err

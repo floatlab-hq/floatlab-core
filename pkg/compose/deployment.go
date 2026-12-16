@@ -74,6 +74,9 @@ func (spec *LifecycleSpec) ValidateDeployment() error {
 			published[key] = name
 		}
 	}
+	if _, err := spec.PrivatePorts(); err != nil {
+		return err
+	}
 	source, err := spec.runtimeYAML("192.0.2.1")
 	if err != nil {
 		return err

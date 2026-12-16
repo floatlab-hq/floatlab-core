@@ -23,6 +23,8 @@ const (
 type Plan struct {
 	Address string
 	Links   []Link
+	// StackRoutes is keyed by the authenticated peer management address.
+	StackRoutes map[string][]string
 }
 
 type Link struct {
@@ -109,6 +111,11 @@ func Address(prefix, nodeID string) (string, error) {
 	return netip.AddrFrom16(b).String(), nil
 }
 
+func LinkName(nodeID string) string {
+	hash := sha256.Sum256([]byte(nodeID))
+	return fmt.Sprintf("flwg%x", hash[:5])
+}
+
 // Build produces reciprocal link configurations from the same committed set
 // on every node. A port identifies the remote member, even on the return path.
 func Build(localID, publicKey string, members []Member) (Plan, error) {
@@ -136,8 +143,7 @@ func Build(localID, publicKey string, members []Member) (Plan, error) {
 		if err != nil {
 			return Plan{}, err
 		}
-		hash := sha256.Sum256([]byte(m.NodeID))
-		name := fmt.Sprintf("flwg%x", hash[:5])
+		name := LinkName(m.NodeID)
 		if names[name] || ips[ip] {
 			return Plan{}, errors.New("duplicate mesh link identity or endpoint")
 		}

@@ -43,6 +43,8 @@ func defineStackMove(fixture *applianceFixture) {
 			source.client.waitStackState(started.StackID, "RunningPrimary")
 			stackPath := "/api/v1/stacks/" + started.StackID
 			targetsPath := "/api/v1/storage/replication/" + started.StackID + "/targets"
+			privateAddress := privateEndpoint(t, source, started.StackID)
+			assertPrivateHTTP(t, destination, privateAddress, 8088, "/", "")
 			sourceAddress, err := stackMoveAddress(source, stackPath)
 			if err != nil || !sourceAddress.Is4() || sourceAddress.Compare(source.firstIP) < 0 || sourceAddress.Compare(source.lastIP) > 0 {
 				t.Fatalf("source workload address %s is outside the source pool: %v", sourceAddress, err)
@@ -184,6 +186,10 @@ func defineStackMove(fixture *applianceFixture) {
 			})
 
 			destinationAddress := address.Load().(netip.Addr)
+			if got := privateEndpoint(t, destination, started.StackID); got != privateAddress {
+				t.Fatalf("private endpoint changed on move: %s -> %s", privateAddress, got)
+			}
+			assertPrivateHTTP(t, source, privateAddress, 8088, file, payload)
 			destination.client.waitStackState(started.StackID, "RunningPrimary")
 			for _, entry := range []*labGuest{source, destination} {
 				var stack struct {

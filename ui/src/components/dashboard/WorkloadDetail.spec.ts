@@ -12,6 +12,23 @@ vi.mock('../ComposeEditor.vue', () => ({ default: {
 enableAutoUnmount(afterEach)
 afterEach(() => vi.useRealTimers())
 describe('Workload detail', () => {
+  it('shows private endpoints and changes the destination allowlist in the Compose draft', async () => {
+    const caller = { ...stack, name: 'reader', id: '8e3e1425-c55e-46fc-b120-a9c23797d099' }
+    const source = 'services: {web: {image: nginx, expose: [80]}}\nx-fl-stack:\n  nodes: {lab-alpha: {type: primary}}\n'
+    const api: FloatLabApi = interactiveFixtureApi([{ ...stack, compose_file: source }, caller])
+    api.getStackStatus = async () => ({ stack_id: stack.id, state: stack.state, stack_ip: '', private_ipv6: 'fd01:2:3:4::1', private_network_status: 'ready', private_ports: [{ port: 80, target: 80, protocol: 'tcp', service: 'web' }] })
+    const wrapper = mount(WorkloadDetail, { props: { stack, api } })
+    await flushPromises()
+    expect(wrapper.get('[aria-label="Private network"]').text()).toContain('fd01:2:3:4::1')
+    expect(wrapper.text()).toContain('80/tcp → web:80')
+    await wrapper.setProps({ initialTab: 'edit' })
+    await flushPromises()
+    const checkbox = wrapper.get('.private-caller input')
+    await checkbox.setValue(true)
+    expect(wrapper.get('textarea').element.value).toContain(caller.id)
+    await checkbox.setValue(false)
+    expect(wrapper.get('textarea').element.value).not.toContain(caller.id)
+  })
   it('offers recovery for failed peer apps and placement changes on the primary', async () => {
     const api = interactiveFixtureApi([stack])
     const wrapper = mount(WorkloadDetail, { props: { api, stack: { ...stack, state: 'Failed' }, initialTab: 'compose' } })
