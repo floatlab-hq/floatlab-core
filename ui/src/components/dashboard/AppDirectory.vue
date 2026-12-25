@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import type { Container } from '@floatlab/client'
-import { IconArrowDown, IconArrowUp, IconBox, IconDotsVertical } from '@tabler/icons-vue'
+import AppSymbol from './AppSymbol.vue'
+import { IconSortAscending, IconSortDescending, IconArrowDown, IconArrowUp, IconBox, IconDotsVertical } from '@tabler/icons-vue'
 import type { DirectoryApp } from '../../dashboard/types'
 import { formatStorage } from '../../dashboard/format-storage'
 import UiDropdown from '../UiDropdown.vue'
@@ -10,9 +11,9 @@ import UiCheckbox from '../UiCheckbox.vue'
 import UiAssetIcon from './UiAssetIcon.vue'
 import AppPlateActions from './AppPlateActions.vue'
 
-const props = defineProps<{ apps: DirectoryApp[]; activeAppId?: string; selectedIds?: string[]; selectedCells?: string[]; headingsOnly?: boolean; sortColumn?: string; sortReversed?: boolean; hideHeadings?: boolean; spreadsheet?: boolean; hiddenMetrics?: string[]; readonly?: boolean; managed?: boolean; loadContainers?: (id: string) => Promise<Container[]> }>()
+const props = defineProps<{ apps: DirectoryApp[]; compact?: boolean; selectedId?: string; activeAppId?: string; selectedIds?: string[]; selectedCells?: string[]; headingsOnly?: boolean; sortColumn?: string; sortReversed?: boolean; hideHeadings?: boolean; spreadsheet?: boolean; hiddenMetrics?: string[]; readonly?: boolean; managed?: boolean; loadContainers?: (id: string) => Promise<Container[]> }>()
 type Column = 'State' | 'Address' | 'Host node' | 'Storage' | 'App' | 'IP address' | 'Ports' | 'Runtime' | 'Replication' | 'Backup' | 'CPU' | 'Mem' | 'Disk' | 'Net'
-const columns = computed<Column[]>(() => props.spreadsheet ? ['App', 'Runtime', 'IP address', 'Replication', ...(['CPU', 'Mem', 'Disk', 'Net', 'Storage'] as const).filter(column => !props.hiddenMetrics?.includes(column))] : ['App', 'State', 'Address', 'Host node', 'Replication', 'Backup', 'Storage'])
+const columns = computed<Column[]>(() => props.compact ? ['App', 'IP address', 'Ports', 'Runtime', 'Replication', 'Backup'] : props.spreadsheet ? ['App', 'Runtime', 'IP address', 'Replication', ...(['CPU', 'Mem', 'Disk', 'Net', 'Storage'] as const).filter(column => !props.hiddenMetrics?.includes(column))] : ['App', 'State', 'Address', 'Host node', 'Replication', 'Backup', 'Storage'])
 const metricKeys = { CPU: 'cpu', Mem: 'memory', Disk: 'disk', Net: 'network', Storage: 'storage' } as const
 function metric(app: DirectoryApp, column: keyof typeof metricKeys) {
   const value = column === 'Storage' ? app.storageUsedBytes : app.metrics?.[metricKeys[column] as 'cpu' | 'memory' | 'disk' | 'network']
@@ -80,6 +81,7 @@ function draggable(app: DirectoryApp) { return !app.replica && !app.actionPendin
 async function openRow(event: globalThis.MouseEvent, id: string) {
   const row = event.currentTarget as HTMLElement
   if (props.readonly || (event.target as HTMLElement).closest('button, a, input, [data-numeric-cell], .dropdown-trigger')) return
+  if (props.compact) row.focus({ preventScroll: true })
   select(id)
   await nextTick()
   if (row.offsetParent) row.focus({ preventScroll: true })
@@ -87,7 +89,40 @@ async function openRow(event: globalThis.MouseEvent, id: string) {
 </script>
 
 <template>
-  <div class="directory-scroll" :class="{ spreadsheet }" :style="spreadsheet ? { '--app-columns': `minmax(220px, 272fr) 112px minmax(180px, 228fr) minmax(200px, 392fr) ${columns.filter(column => column in metricKeys).map(column => ['Net', 'Storage'].includes(column) ? '128px' : '76px').join(' ')}` } : undefined">
+  <div v-if="compact" ref="directory" class="app-list" @keydown="navigate">
+    <div v-if="$slots.heading" class="list-heading">
+      <slot name="heading" />
+      <UiDropdown v-if="apps.length > 1" label="Sort apps" :items="columns.map(id => ({ id, label: id }))" @select="sort($event as Column)">
+        <template #trigger="{ toggle, open, controls }">
+          <UiButton
+            variant="plain" class="sort-apps" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls"
+            :aria-label="`Sort apps by ${sortBy}, ${descending ? 'descending' : 'ascending'}`" title="Sort apps" @click="toggle"
+          >
+            <component :is="descending ? IconSortDescending : IconSortAscending" :size="17" aria-hidden="true" />
+          </UiButton>
+        </template>
+      </UiDropdown>
+      <slot name="actions" />
+    </div>
+    <div
+      v-for="app in sortedApps" :key="app.id" class="app-row app-link" :data-app-id="app.id"
+      :class="{ readonly, selected: selectedId === app.id }" :tabindex="readonly ? undefined : 0"
+      role="group" :aria-label="app.name" :aria-current="selectedId === app.id || undefined"
+      @click="openRow($event, app.id)" @keydown.enter.self="!readonly && emit('open', app.id)" @keydown.space.self.prevent="!readonly && emit('open', app.id)"
+    >
+      <AppSymbol :name="app.name" :logo="app.logo" />
+      <div class="app-caption">
+        <span v-if="readonly">{{ app.name }}</span>
+        <UiButton v-else variant="plain" class="app-open" tabindex="-1" :aria-label="`Open ${app.name}`" @click="emit('open', app.id)">{{ app.name }}</UiButton>
+        <small v-if="app.hostSwitch === 'restoreStack' || app.state === 'RunningBackup'" class="standby-note">Serving from standby</small>
+      </div>
+      <span v-for="kind in ['replication', 'backup', 'runtime'] as const" :key="kind" :class="`app-${kind}`">
+        <AppPlateActions :app="app" :kind="kind" condensed :readonly="readonly" @action="emit('command', app.id, $event)" />
+      </span>
+    </div>
+    <p v-if="!apps.length" class="directory-empty">No apps</p>
+  </div>
+  <div v-else class="directory-scroll" :class="{ spreadsheet }" :style="spreadsheet ? { '--app-columns': `minmax(220px, 272fr) 112px minmax(180px, 228fr) minmax(200px, 392fr) ${columns.filter(column => column in metricKeys).map(column => ['Net', 'Storage'].includes(column) ? '128px' : '76px').join(' ')}` } : undefined">
     <div ref="directory" class="app-directory" role="table" aria-label="Apps" @keydown="navigate">
       <slot name="header" />
       <div v-if="!hideHeadings" class="app-columns" role="row"><span v-for="column in columns" :key="column" role="columnheader" :aria-sort="sortBy === column ? descending ? 'descending' : 'ascending' : 'none'"><UiButton variant="plain" class="column-sort" :aria-label="`Sort by ${column}`" @click="sort(column)">{{ spreadsheet ? column === 'Runtime' ? 'Status' : column === 'IP address' ? 'IP / Ports' : column === 'Replication' ? 'HA' : column : column }}<component :is="descending ? IconArrowDown : IconArrowUp" v-if="sortBy === column" :size="12" aria-hidden="true" /></UiButton></span><span v-if="!spreadsheet" role="columnheader" aria-label="Actions" /></div>
@@ -189,4 +224,22 @@ async function openRow(event: globalThis.MouseEvent, id: string) {
 .app-metric[data-numeric-cell] { align-self: stretch; display: flex; align-items: center; user-select: none; touch-action: none; cursor: cell; }
 .spreadsheet .app-metric.cell-selected { background: color-mix(in srgb, var(--omarchy-accent) 18%, var(--surface-recessed)); box-shadow: inset 0 0 0 1px var(--omarchy-accent); }
 @media (hover: none) { .row-checkbox, .row-handle { opacity: 1; pointer-events: auto; }.row-selector:has(.row-checkbox) .app-logo { opacity: 0; } }
+.app-list { container-type: inline-size; }
+.list-heading { display: flex; align-items: center; gap: 4px; padding: 0 6px 6px; }
+.sort-apps { display: grid; place-items: center; width: 32px; min-height: 36px; color: var(--dim); }
+.sort-apps:hover { color: var(--text-primary); }
+.app-list .app-link { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto auto auto; gap: 0; align-items: center; min-height: 58px; margin: 0; padding: 6px 8px; background: transparent; border-radius: 11px; }
+.app-list .app-link:not(.readonly):hover { background: var(--surface-canvas); }
+.app-list .app-link.selected { background: var(--selection-bg); box-shadow: inset 3px 0 var(--omarchy-accent); }
+.app-caption { display: grid; min-width: 0; padding-inline: 10px 3px; overflow-wrap: anywhere; }
+.app-caption .app-open { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.app-link :is(.app-runtime, .app-replication, .app-backup) { display: flex; }
+.app-link .app-runtime { margin-left: 6px; }
+@container (max-width: 320px) {
+  .app-list .app-link { grid-template-columns: 34px auto auto minmax(0,1fr) auto; row-gap: 2px; }
+  .app-symbol { grid-row: 1/3; }
+  .app-link .app-replication { margin-left: 6px; }
+  .app-caption { grid-column: 2/5; }
+  .app-link .app-runtime { grid-column: 5; grid-row: 1/3; }
+}
 </style>

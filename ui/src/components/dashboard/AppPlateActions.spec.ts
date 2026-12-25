@@ -106,3 +106,11 @@ it('does not present an unsupported paused app as a busy transition or allow an 
   expect(resume.attributes('disabled')).toBeDefined()
   expect(resume.attributes('title')).toContain('not supported')
 })
+
+it('keeps the runtime menu active in condensed mode', async () => {
+  const wrapper = render()
+  await wrapper.setProps({ condensed: true })
+  expect(wrapper.get('.plate-card').text()).toBe('node-01')
+  await wrapper.get('.plate-card').trigger('click')
+  expect(wrapper.get('[role=menu]').text()).toContain('App details')
+})

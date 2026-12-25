@@ -16,3 +16,4 @@ export const Empty: StoryObj<typeof meta> = { args: { events: [] } }
 export const ReadOnly: StoryObj<typeof meta> = { args: { readonly: true } }
 
 export const Spreadsheet: StoryObj<typeof meta> = { args: { dense: true } }
+export const Mobile: StoryObj<typeof meta> = { globals: { viewport: { value: 'mobile1' } }, args: { readonly: true } }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IconAlertTriangle, IconDotsVertical } from '@tabler/icons-vue'
+import { IconPlayerPlayFilled, IconAlertTriangle, IconDotsVertical } from '@tabler/icons-vue'
 import type { HostItem } from '../../dashboard/types'
 import UiButton from '../UiButton.vue'
 import UiDropdown from '../UiDropdown.vue'
@@ -8,7 +8,7 @@ import UiNodePlate from './UiNodePlate.vue'
 import UiHealthMark from './UiHealthMark.vue'
 const healthLabels = { ready: 'Online', stopped: 'Offline', standby: 'Standby', degraded: 'Degraded', unknown: 'Unknown' }
 
-defineProps<{ hosts: HostItem[] }>()
+defineProps<{ hosts: HostItem[]; compact?: boolean; selectedId?: string }>()
 const emit = defineEmits<{ tools: [hostId: string]; inspect: [hostId: string]; connect: [hostId: string, target: 'network' | 'host'] }>()
 function openRow(event: globalThis.MouseEvent, id: string) {
   if ((event.target as HTMLElement).closest('button, a')) return
@@ -17,7 +17,29 @@ function openRow(event: globalThis.MouseEvent, id: string) {
 </script>
 
 <template>
-  <div class="directory-scroll">
+  <div v-if="compact" class="host-list">
+    <UiButton
+      v-for="host in hosts" :key="host.id" variant="plain" class="host-row host-link"
+      :aria-label="`Inspect ${host.name}`" :aria-current="selectedId === host.id || undefined"
+      :title="`${host.name} · ${host.health} · CPU ${host.cpu}`" @click="emit('inspect', host.id)"
+    >
+      <UiHealthMark :state="host.health" />
+      <span class="host-name">{{ host.name }}</span>
+      <IconAlertTriangle v-if="host.backupAttention" :size="15" aria-label="Backup attention" />
+      <span class="host-count" :aria-label="`${host.apps} apps`"><IconPlayerPlayFilled :size="10" aria-hidden="true" />{{ host.apps }}</span>
+      <span class="host-meters">
+        <span
+          v-for="(value, key) in { Memory: host.memory, Disk: host.disk }" :key="key"
+          :aria-label="value === undefined ? key + ' unavailable' : key + ' ' + Math.round(value) + '%'"
+          :title="value === undefined ? key + ' unavailable' : key + ' ' + Math.round(value) + '%'"
+        >
+          {{ key === 'Memory' ? 'MEM' : 'DISK' }}
+          <ResourceTrack v-if="value !== undefined" :percent="value" slim /><span v-else>—</span>
+        </span>
+      </span>
+    </UiButton>
+  </div>
+  <div v-else class="directory-scroll">
     <div class="host-directory" role="table" aria-label="Nodes">
       <div class="host-columns" role="row">
         <span v-for="label in ['Node', 'State', 'CPU', 'Memory', 'Disk', 'HA', 'Role']" :key="label" role="columnheader">{{ label }}</span>
@@ -62,4 +84,12 @@ function openRow(event: globalThis.MouseEvent, id: string) {
 .host-metric { flex-wrap: wrap; }
 .backup-attention { color: var(--status-warning); }
 .host-row .button { padding-inline: 4px; }
+.host-list { display: grid; gap: 6px; grid-template-columns: minmax(0,1fr); }
+.host-list .host-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 6px 12px; border-radius: 11px; background: var(--surface-canvas); text-align: left; }
+.host-link .host-name { flex: 1; overflow-wrap: anywhere; font-size: 13px; }
+.host-link:hover { background: var(--surface-default); }
+.host-link[aria-current] { background: var(--selection-bg); box-shadow: inset 3px 0 var(--omarchy-accent); }
+.host-count { display: inline-flex; align-items: center; gap: 5px; border-radius: 16px; padding: 2px 9px; background: var(--surface-default); font-size: 11px; }
+.host-meters { width: clamp(80px, 26cqi, 126px); flex: none; color: var(--dim); font: 500 10px/14px var(--font-mono); --meter-color: var(--dim); }
+.host-meters > span { display: grid; grid-template-columns: 30px 1fr; align-items: center; }
 </style>

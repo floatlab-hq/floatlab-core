@@ -8,7 +8,7 @@ const meta: Meta<typeof CommandConsole> = { title: '2. Pattern/Command Console',
 export default meta
 export const Default: StoryObj<typeof meta> = {}
 export const Inline: StoryObj<typeof meta> = {
-  render: args => ({ components: { CommandConsole, DashboardNavigation }, setup: () => ({ args }), template: '<DashboardNavigation><template #command><CommandConsole :api="args.api" inline /></template></DashboardNavigation>' }),
+  render: args => ({ components: { CommandConsole, DashboardNavigation }, setup: () => ({ args }), template: '<DashboardNavigation><template #command><CommandConsole v-bind="args" inline /></template></DashboardNavigation>' }),
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open command palette' }))
   },
@@ -77,5 +77,17 @@ export const UpdateManagementActions: StoryObj<typeof meta> = {
     await userEvent.type(command, 'upd')
     await userEvent.tab()
     await userEvent.tab()
+  },
+}
+
+export const InlineClosed: StoryObj<typeof meta> = { render: Inline.render }
+
+export const Search: StoryObj<typeof meta> = {
+  render: Inline.render,
+  args: { destinations: [{ kind: 'app', name: 'Plex', id: 'stack-1' }, { kind: 'host', name: 'Plex host', id: 'node-1' }] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'Open command palette' }))
+    await userEvent.type(await canvas.findByRole('combobox'), 'plex')
   },
 }

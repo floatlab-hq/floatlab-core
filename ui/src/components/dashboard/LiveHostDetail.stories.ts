@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { userEvent, within } from 'storybook/test'
 import LiveHostDetail from './LiveHostDetail.vue'
+import { hosts, apps } from '../../dashboard/fixtures'
 import { node } from '../../dashboard/live-fixtures'
 const args = { node, apps: [], api: { request: async (path: string) => path.endsWith('/health') ? { status: 'reachable', latency_ms: 4 } : path.endsWith('/stacks') ? [] : node } }
 const meta: Meta<typeof LiveHostDetail> = { title: '2. Pattern/Live Host Detail', component: LiveHostDetail, args, render: args => ({ components: { LiveHostDetail }, setup: () => ({ args }), template: '<LiveHostDetail v-bind="args" />' }) }
@@ -53,3 +54,4 @@ export const Diagnostics: StoryObj<typeof meta> = {
     await userEvent.click(await canvas.findByText('Docker control logs'))
   },
 }
+export const WithReadings: StoryObj<typeof meta> = { args: { host: { ...hosts[0]!, cpu: '18.1%' }, apps } }

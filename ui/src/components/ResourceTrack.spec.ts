@@ -46,3 +46,9 @@ describe('ResourceTrack', () => {
     )
   })
 })
+
+it('supports a slim track without changing the reading', () => {
+  const view = mount(ResourceTrack, { props: { percent: 41, slim: true } })
+  expect(view.classes()).toContain('slim')
+  expect(view.get('b').attributes('style')).toContain('41%')
+})

@@ -63,6 +63,23 @@ The form uses the current appliance and session. It asks for confirmation before
 writes. Paste Compose directly into the multiline field. For structured values
 such as invitations, network configuration and snapshot lists, paste JSON.
 
+On desktop, select a host or app in the sidebar to replace the lab summary with
+its details. Close the panel to see resource readings and the three latest events.
+At 900px and below, the overview and details share one screen. Use **Back to
+overview** or browser Back to return to the list. Search by host or app name
+in the command field, or use the arrow keys to move between app rows.
+
+The footer switches between Everfloat (the default) and the other Omarchy
+palettes. **Events** opens the full history. The app host control opens runtime
+actions. The sync and cloud icons open replication and backup menus. Select
+the app itself for containers, network addresses, ports, logs, metrics, Compose,
+inspection and image upgrades. Containers expose start/stop, logs, inspection
+and command execution. Cached peer entries restrict changes.
+
+Choose **Table view** for grouped hosts, bulk actions and drag-to-move.
+Choose **Overview** to return to the sidebar. **App library** and **Import archive**
+open the corresponding workflows from **Add app** directly.
+
 ## Where to find management features
 
 The [API coverage map](docs/api-coverage.md) lists every management operation
@@ -157,6 +174,10 @@ on the same FloatLab origin. Disabling this browser removes its server
 destination before unsubscribing locally. Push destinations can also be renamed,
 disabled, or deleted independently through their saved settings.
 
+Storybook's **Live Dashboard** includes interactive empty, stopped, running,
+creation, workload-action, and cached-peer views. **Create App** and **Workload
+Detail** document their individual states. These use isolated in-memory fixtures;
+they do not contact or mutate a real appliance.
 
 ## Contracts and checks
 
@@ -171,7 +192,7 @@ Run `pnpm --dir ui test`, `pnpm --dir ui typecheck`, `pnpm --dir ui lint`
 
 `pnpm --dir ui storybook` starts Storybook; `storybook:build` writes
 storybook-static/.
-The gallery uses fixtures and never require live infrastructure credentials.
+The gallery uses fixtures and never requires live infrastructure credentials.
 Themes, fonts and original component documentation are preserved.
 
 ## Publish Storybook locally

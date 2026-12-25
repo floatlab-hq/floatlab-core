@@ -11,3 +11,5 @@ const meta: Meta<typeof HostDirectory> = {
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
+
+export const Sidebar: StoryObj<typeof meta> = { args: { compact: true, selectedId: 'node-01' } }

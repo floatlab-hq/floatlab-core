@@ -6,16 +6,17 @@ import ComposeEditor from "./ComposeEditor.vue";
 import UiSelect from "./UiSelect.vue";
 import ApiForm from "./ApiForm.vue";
 import { labOperations } from "../forms/lab-api";
-import { IconSparklesFilled } from '@tabler/icons-vue';
+import { IconSearch } from '@tabler/icons-vue';
 import '../command-console.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 
-const props = defineProps<{ api: FloatLabApi; inline?: boolean }>();
-const emit = defineEmits<{ completed: []; mutation: [path: string] }>();
+type Destination = { id: string; name: string; kind: 'host' | 'app' };
+const props = defineProps<{ api: FloatLabApi; inline?: boolean; destinations?: Destination[] }>();
+const emit = defineEmits<{ completed: []; mutation: [path: string]; navigate: [destination: Destination] }>();
 
 const open = ref(false);
 const query = ref("");
-const completions = ref<Completion[]>([]);
+const completions = ref<(Completion & { destination?: Destination })[]>([]);
 const active = ref(0);
 const result = ref<CommandResult>();
 const running = ref(false);
@@ -101,8 +102,12 @@ async function updateCompletions() {
   const request = ++completionRequest;
   const next = await engine.complete(query.value).catch(() => []);
   if (request !== completionRequest) return;
-  completions.value = next;
-  active.value = Math.min(active.value, Math.max(next.length - 1, 0));
+  const search = query.value.trim().toLowerCase();
+  const matches = search ? props.destinations?.filter(item => item.name.toLowerCase().includes(search)) ?? [] : [];
+  completions.value = [...next, ...matches.map(destination => ({
+    value: destination.name, description: destination.kind === 'host' ? 'Open host' : 'Open app', destination,
+  }))];
+  active.value = Math.min(active.value, Math.max(completions.value.length - 1, 0));
 }
 
 function show() {
@@ -124,6 +129,7 @@ function close(restoreFocus = true) {
     result.value = undefined;
   }
   open.value = false;
+  completionRequest++;
   completions.value = [];
   if (restoreFocus) void nextTick(() => {
     if (previousFocus.value?.isConnected && previousFocus.value !== document.body) previousFocus.value.focus();
@@ -159,6 +165,14 @@ function submitLab(values: Record<string, unknown>) {
 function acceptCompletion() {
   const completion = completions.value[active.value];
   if (!completion) return;
+  if (completion.destination) {
+    query.value = "";
+    result.value = undefined;
+    clearDownload();
+    close(false);
+    emit('navigate', completion.destination);
+    return;
+  }
   query.value = applyCompletion(query.value, completion);
   active.value = 0;
   if (completion.appendSpace) void updateCompletions();
@@ -196,6 +210,7 @@ function launch(args: string[], run = true) {
 }
 
 function onInput() {
+  completions.value = [];
   active.value = 0;
   void updateCompletions();
 }
@@ -228,7 +243,8 @@ function onKeydown(event: KeyboardEvent) {
     input.value?.$el.focus();
   } else if (event.key === "Enter") {
     event.preventDefault();
-    void execute();
+    if (completions.value[active.value]?.destination) acceptCompletion();
+    else void execute();
   }
 }
 
@@ -361,7 +377,7 @@ onBeforeUnmount(() => {
       title="Command palette: /, ⌘K, Ctrl+Shift+P"
       @click="show"
     >
-      <template v-if="inline"><span class="command-title">Command Palette <span class="command-hint">Search apps, hosts, actions, cli and more</span></span><IconSparklesFilled :size="12" aria-hidden="true" /></template>
+      <template v-if="inline"><IconSearch :size="18" aria-hidden="true" /><span class="command-title">Search or run a command…</span><kbd>/</kbd></template>
       <template v-else>⌘K <span>/</span></template>
     </UiButton>
 
@@ -437,7 +453,7 @@ onBeforeUnmount(() => {
                 role="combobox"
                 autocomplete="off"
                 spellcheck="false"
-                placeholder="Type a FloatLab command…"
+                :placeholder="destinations ? 'Search hosts, apps or commands…' : 'Type a FloatLab command…'"
                 aria-autocomplete="list"
                 aria-controls="palette-options"
                 :aria-expanded="completions.length > 0"
@@ -455,7 +471,7 @@ onBeforeUnmount(() => {
               <li
                 v-for="(completion, index) in completions"
                 :id="`palette-option-${index}`"
-                :key="completion.value"
+                :key="completion.destination ? completion.destination.kind + completion.destination.id : completion.value"
                 role="option"
                 :aria-selected="index === active"
                 :class="{ active: index === active }"

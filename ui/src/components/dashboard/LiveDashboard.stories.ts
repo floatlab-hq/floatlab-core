@@ -78,13 +78,21 @@ export const InstallApp: StoryObj<typeof meta> = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Install app' }))
   },
 }
-export const ImportArchive: StoryObj<typeof meta> = {
+export const RestoreApp: StoryObj<typeof meta> = {
   args:{api:{...interactiveFixtureApi(),exportStackArchive:async () => new Response('archive'),importStackArchive:async () => ({operation_id:'import-example',stack_id:'imported',status:'pending'})}},
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await userEvent.click(await canvas.findByRole('button', { name: 'Add app' }))
     await userEvent.click(await canvas.findByRole('button', { name: 'Restore app' }))
   },
+}
+export const AppLibrary: StoryObj<typeof meta> = {
+  args: { api: { ...interactiveFixtureApi([]), request: async path => path === '/app-catalog' ? [{ id: 'mariadb', title: 'MariaDB' }] : path.endsWith('/network') ? { requires_network: true, pools: [{ name: 'LAB', start_ip: '192.0.2.10', end_ip: '192.0.2.20' }] } : { operation_id: 'install', stack_id: 'db' }, getOperation: async () => ({ operation_id: 'install', state: 'succeeded' as const, checkpoint: 'succeeded', actor: 'admin', action: 'start', created_at: node.created_at, updated_at: node.updated_at }) } },
+  play: async ({ canvasElement }) => { await userEvent.click(await within(canvasElement).findByRole('button', { name: 'App library' })) },
+}
+export const ImportArchive: StoryObj<typeof meta> = {
+  args:{api:{...interactiveFixtureApi(),exportStackArchive:async () => new Response('archive'),importStackArchive:async () => ({operation_id:'import-example',stack_id:'imported',status:'pending'})}},
+  play:async ({canvasElement}) => {await userEvent.click(await within(canvasElement).findByRole('button',{name:'Import archive'}))},
 }
 export const WorkloadActions: StoryObj<typeof meta> = {
   args: { api: interactiveFixtureApi([stack]) },
@@ -181,5 +189,52 @@ export const QueuedRemoval: StoryObj<typeof meta> = {
     await userEvent.click(await canvas.findByRole('button', { name: 'plex runtime: Running' }))
     await userEvent.click(await within(canvasElement.ownerDocument.body).findByRole('menuitem', { name: 'Terminate app…' }))
     await userEvent.click(await canvas.findByRole('button', { name: 'Terminate app' }))
+  },
+}
+
+export const HostSelection: StoryObj<typeof meta> = {
+  args: { api: interactiveFixtureApi([stack]) },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Inspect lab-alpha' }))
+  },
+}
+export const MobileApp: StoryObj<typeof meta> = { ...WorkloadActions, globals: { viewport: { value: 'mobile1' } } }
+
+const demoNodes = ['Study', 'Lounge', 'Garage'].map((name, i) => ({
+  ...node, name, hostname: name.toLowerCase() + '.local', id: 'node-' + (i + 1),
+}))
+const demoApps = ['Home Assistant', 'Immich', 'Jellyfin', 'Nextcloud', 'Postgres', 'Vaultwarden', 'Frigate', 'Portainer']
+const metric = (name: string, value: number) => ({ name, labels: {}, points: [{ ts: 1, value }] })
+
+export const Overview: StoryObj<typeof meta> = {
+  args: {
+    api: {
+      ...interactiveFixtureApi(demoApps.map((name, i) => ({
+        ...stack, name, id: 'stack-' + (i + 1), primary_node: demoNodes[i % 3]!.id,
+        secondary_node: i < 5 ? demoNodes[(i + 1) % 3]!.id : undefined,
+        state: i === 1 ? 'Failed' : i === 7 ? 'Idle' : 'RunningPrimary',
+      }))),
+      listNodes: async () => demoNodes,
+      getNodeStats: async id => ({
+        node_id: id, range: '1h', series: {
+          cpu_usage_percent: metric('cpu_usage_percent', id === 'node-1' ? 14 : 36),
+          memory_used_bytes: metric('memory_used_bytes', id === 'node-2' ? 12e9 : 6e9),
+          memory_total_bytes: metric('memory_total_bytes', 16e9),
+        },
+      }),
+      getStorageStats: async id => ({
+        node_id: id, range: '1h', series: {
+          zfs_pool_alloc_bytes: metric('zfs_pool_alloc_bytes', id === 'node-3' ? 720e9 : 450e9),
+          zfs_pool_size_bytes: metric('zfs_pool_size_bytes', 1e12),
+        },
+      }),
+      getNodeLogs: async () => [],
+      getUpdateStatus: async () => null,
+      listUpdateReleases: async () => [],
+      listNotifications: async () => [
+        { id: '1', node_id: 'node-2', severity: 'critical', title: 'Container', body: 'Immich failed to start', state: 'unread', created_at: node.updated_at },
+        { id: '2', node_id: 'node-3', severity: 'info', title: 'App started', body: 'Jellyfin is running', state: 'unread', created_at: node.created_at },
+      ],
+    },
   },
 }

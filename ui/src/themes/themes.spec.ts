@@ -29,12 +29,12 @@ describe('Omarchy themes', () => {
       }
     }
     applyTheme('unknown', root)
-    expect(root.dataset.theme).toBe('everforest')
+    expect(root.dataset.theme).toBe('everfloat')
   })
 
-  it('applies Everforest to the document by default', () => {
-    applyTheme('everforest')
-    expect(window.document.documentElement.dataset.theme).toBe('everforest')
+  it('applies Everfloat to the document by default', () => {
+    applyTheme()
+    expect(window.document.documentElement.dataset.theme).toBe('everfloat')
   })
 
   it.each(requiredColors)('rejects invalid %s', (key) => {

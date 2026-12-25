@@ -8,10 +8,11 @@ export const themes = Object.fromEntries(Object.entries(files).map(([path, sourc
   return [id, { id, name: id.split('-').map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' '), colors: parsePalette(source) }]
 }))
 
-export const activeTheme = shallowRef(themes.everforest!)
+export const defaultTheme = 'everfloat'
+export const activeTheme = shallowRef(themes[defaultTheme]!)
 
-export function applyTheme(id: string, root: HTMLElement = window.document.documentElement) {
-  const theme = themes[id] ?? themes.everforest!
+export function applyTheme(id: string = defaultTheme, root: HTMLElement = window.document.documentElement) {
+  const theme = themes[id] ?? themes[defaultTheme]!
   // Clear optional palette keys so they cannot leak from the previous theme.
   for (const key of Array.from(root.style)) {
     if (key.startsWith('--omarchy-')) root.style.removeProperty(key)

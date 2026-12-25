@@ -3,7 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import type { Node, LogLine, NodeStats, components, HttpApi, HostNetworkApi, Stack, UpdateApi } from '@floatlab/client'
 import { latest, percentage } from '../../dashboard/live'
 import { formatStorage } from '../../dashboard/format-storage'
-import type { DirectoryApp, PoolSummary, StorageDataset } from '../../dashboard/types'
+import type { HostItem, DirectoryApp, PoolSummary, StorageDataset } from '../../dashboard/types'
 import DetailPanel from '../DetailPanel.vue'
 import UiTabs from '../UiTabs.vue'
 import HostRegistration from './HostRegistration.vue'
@@ -12,9 +12,11 @@ import ApplianceUpdates from './ApplianceUpdates.vue'
 import UiButton from '../UiButton.vue'
 import { useManagementRequest } from './management'
 import AppDirectory from './AppDirectory.vue'
-import UiNodePlate from './UiNodePlate.vue'
+import { IconServer } from '@tabler/icons-vue'
+import ResourceTrack from '../ResourceTrack.vue'
 const props = defineProps<{
   node: Node
+  host?: HostItem
   api?: HttpApi
   networkApi?: HostNetworkApi
   updateApi?: UpdateApi
@@ -25,7 +27,7 @@ const props = defineProps<{
   logs?: LogLine[]
   loading?: boolean
 }>()
-const emit = defineEmits<{ close: []; changed: []; unauthorized: []; openApp: [id: string] }>()
+const emit = defineEmits<{ close: []; changed: []; unauthorized: []; openApp: [id: string]; command: [id: string, action: string] }>()
 const diagnostics = ref<components['schemas']['ServiceDiagnostics']>()
 const eventSources = [['control_logs', 'Docker control logs'], ['journal', 'System journal']] as const
 watch(() => props.node.id, () => { diagnostics.value = undefined })
@@ -126,7 +128,13 @@ function metricTrend(points: MetricPoint[]) {
 </script>
 <template>
   <DetailPanel :title="node.name" @close="$emit('close')">
-    <template #identity><UiNodePlate :name="node.name" /></template>
+    <template #identity><IconServer :size="25" aria-hidden="true" /></template>
+    <div v-if="host" class="host-resources">
+      <div v-for="(value, name) in { CPU: host.cpu, Memory: host.memory, Disk: host.disk }" :key="name">
+        {{ name }} <strong>{{ typeof value === 'number' ? Math.round(value) + '%' : value ?? '—' }}</strong>
+        <ResourceTrack v-if="value !== undefined && Number.isFinite(parseFloat(String(value)))" slim :percent="parseFloat(String(value))" />
+      </div>
+    </div>
     <UiTabs v-model="tab" :tabs="tabs" label="Host detail">
       <template #default="{ active }">
         <template v-if="active === 'overview'">
@@ -147,7 +155,7 @@ function metricTrend(points: MetricPoint[]) {
           </dl>
         </template>
         <template v-else-if="active === 'apps'">
-          <AppDirectory :apps="apps" readonly />
+          <AppDirectory :apps="apps" compact @open="emit('openApp', $event)" @command="(id, action) => emit('command', id, action)" />
           <UiButton v-if="api" variant="surface" :disabled="busy" @click="checkHost('stacks')">Check app assignments</UiButton>
           <p v-if="assignments && !assignments.length">No apps assigned</p>
           <dl v-if="assignments?.length">
@@ -238,9 +246,20 @@ function metricTrend(points: MetricPoint[]) {
       </template>
     </UiTabs>
     <p v-if="error" role="alert">{{ error }}</p>
+    <details v-if="$slots.default" class="maintenance">
+      <summary>Appliance updates</summary>
+      <slot />
+    </details>
   </DetailPanel>
 </template>
 <style scoped>
+.host-resources { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; margin-bottom: 24px; color: var(--dim); }
+.host-resources strong { display: block; margin: 4px 0 12px; font: 500 18px var(--font-mono); color: var(--text-primary); }
+.host-resources div:nth-child(2) { --meter-color: var(--omarchy-blue); }
+.host-resources div:last-child { --meter-color: var(--omarchy-yellow); }
+.maintenance { margin-top: 24px; border-top: 1px solid var(--line); }
+summary { padding-block: 16px; font-weight: 600; cursor: pointer; }
+dt { color: var(--dim); }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; overflow-wrap: anywhere; }
 dd { margin: 0; } pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .dataset-row { margin-block: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-default); }

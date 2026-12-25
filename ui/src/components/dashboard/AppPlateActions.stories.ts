@@ -27,3 +27,4 @@ export const Spreadsheet: StoryObj<typeof meta> = { args: { compact: true } }
 export const Takeover: StoryObj<typeof meta> = { args: { compact: true, kind: 'replication', app: { ...meta.args!.app!, state: 'RunningBackup', replication: { label: 'In use', host: 'fl-main' } } } }
 
 export const Exportable: StoryObj<typeof meta> = { args: { kind: 'runtime', app: { ...meta.args!.app!, state: 'Stopped', archiveAvailable: true } } }
+export const Condensed: StoryObj<typeof meta> = { args: { condensed: true } }

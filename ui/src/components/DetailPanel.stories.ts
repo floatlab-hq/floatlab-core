@@ -8,3 +8,5 @@ return {  } }, template: '<DetailPanel title="Host detail"><p>Reusable detail, s
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
+
+export const Mobile: StoryObj<typeof meta> = { globals: { viewport: { value: 'mobile1' } } }

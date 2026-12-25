@@ -148,3 +148,21 @@ it('inspects service, network and log summaries and clears unavailable results',
   await flushPromises()
   expect(wrapper.get('[role=alert]').text()).toBe('Host offline')
 })
+
+it('shows only available readings and links associated apps to their actions', async () => {
+  const { hosts, apps } = await import('../../dashboard/fixtures')
+  const wrapper = mount(LiveHostDetail, {
+    props: { node, host: { ...hosts[0]!, cpu: '15.1%', memory: undefined }, apps: [apps[0]!] },
+    slots: { default: 'Update settings' }, global: { stubs: { Teleport: true } },
+  })
+  expect(wrapper.findAll('.resource-track')).toHaveLength(2)
+  expect(wrapper.get('.host-resources').text()).toContain('15.1%')
+  expect(wrapper.get('details').text()).toContain('Update settings')
+  await wrapper.findAll('[role=tab]')[1]!.trigger('click')
+  await wrapper.get('.app-row').trigger('click')
+  expect(wrapper.emitted('openApp')).toEqual([['postgres']])
+  await wrapper.get('.app-runtime button').trigger('click')
+  await wrapper.findAll('[role=menuitem]').find(item => item.text() === 'View logs')!.trigger('click')
+  expect(wrapper.emitted('command')).toEqual([['postgres', 'logs']])
+  wrapper.unmount()
+})

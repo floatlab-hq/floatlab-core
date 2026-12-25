@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import UiFlipCount from '../UiFlipCount.vue'
-import { IconSettings, IconSparklesFilled } from '@tabler/icons-vue'
+import { IconSettings, IconSearch, IconBell } from '@tabler/icons-vue'
 import UiButton from '../UiButton.vue'
 import UiAssetIcon from './UiAssetIcon.vue'
 
 const props = withDefaults(defineProps<{ errorCount?: number; warningCount?: number; eventsOpen?: boolean; live?: boolean }>(), { errorCount: 0, warningCount: 0, eventsOpen: false })
 const eventSummary = computed(() => `${props.errorCount} recent errors, ${props.warningCount} recent warnings`)
-const emit = defineEmits<{ (event: 'command' | 'settings' | 'notifications' | 'events' | 'nodeKey' | 'logout'): void; (event: 'manage', name: string): void }>()
+const emit = defineEmits<{ (event: 'overview' | 'command' | 'settings' | 'notifications' | 'events' | 'nodeKey' | 'logout'): void; (event: 'manage', name: string): void }>()
 const management = [
   ['members', 'Lab members'], ['network', 'Network settings'], ['system', 'System settings'],
   ['activity', 'Activity & logs'],
@@ -35,20 +35,19 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 
 <template>
   <header class="dashboard-navigation">
-    <a class="dashboard-brand" href="#dashboard" aria-label="FloatLab dashboard">
-      <UiAssetIcon src="/assets/dashboard/figma/direction/logo.svg" :size="30" />
+    <a class="dashboard-brand" href="#dashboard" aria-label="FloatLab dashboard" @click.prevent="emit('overview')">
+      <UiAssetIcon src="/assets/dashboard/imgFloatLabLogo.svg" :size="34" />
       <span>FloatLab</span>
     </a>
     <div class="dashboard-command-container">
       <slot name="command">
         <UiButton class="dashboard-command" variant="surface" aria-haspopup="dialog" aria-label="Command Palette" @click="$emit('command')">
-          <span class="command-title">Command Palette <span class="command-hint">Search apps, hosts, actions, cli and more</span></span>
-          <IconSparklesFilled :size="12" aria-hidden="true" />
+          <IconSearch :size="18" aria-hidden="true" /><span class="command-title">Search or run a command…</span><kbd>/</kbd>
         </UiButton>
       </slot>
     </div>
     <UiButton variant="surface" class="dashboard-events" :class="{ 'has-errors': errorCount > 0, 'has-warnings': !errorCount && warningCount > 0 }" :aria-label="`Events: ${eventSummary}`" :aria-expanded="eventsOpen" :title="eventSummary" @click="$emit('events')">
-      <span>Events</span><UiFlipCount :count="errorCount || warningCount" />
+      <IconBell :size="18" aria-hidden="true" /><span>Events</span><UiFlipCount v-if="errorCount || warningCount" :count="errorCount || warningCount" />
     </UiButton>
     <div ref="settingsRoot" class="dashboard-settings-container" @keydown.esc.stop="closeSettings(true)" @focusout="focusOut">
       <UiButton variant="surface" class="dashboard-settings" aria-label="Settings" :aria-expanded="settingsOpen" :aria-controls="settingsId" @click="settingsOpen = !settingsOpen"><IconSettings :size="20" aria-hidden="true" /></UiButton>
@@ -66,19 +65,24 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 </template>
 
 <style scoped>
-.dashboard-navigation { display: flex; align-items: center; gap: 10px; height: 48px; font-family: var(--font-ui); }
-.dashboard-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text-primary); text-decoration: none; font-size: 24px; font-weight: 600; line-height: 35px; }
+.dashboard-navigation { display: flex; align-items: center; gap: var(--space-3); height: var(--height-control); padding-inline: 6px; }
+.dashboard-brand { display: inline-flex; align-items: center; gap: var(--space-3); color: var(--text-primary); text-decoration: none; font-size: 18px; font-weight: 600; letter-spacing: -.04em; line-height: var(--line-heading); }
 .dashboard-brand .asset-icon { color: var(--omarchy-accent); }
-.dashboard-command-container { margin-left: auto; min-width: 0; }.dashboard-command-container:has(.command-console) { flex: 1; }
-.dashboard-command { width: 32px; min-height: 32px; padding: 0; justify-content: center; border-radius: 8px; background: transparent; }.command-title { display: none; }
-.command-hint { color: var(--text-placeholder); }
-.dashboard-events { gap: 5px; min-height: 32px; padding: 0 8px; border-radius: 8px; background: transparent; font-size: 12px; }.dashboard-events > span:first-child { display: none; }
+.dashboard-command-container { flex: 1; min-width: 0; max-width: 650px; margin-inline: auto; }
+.dashboard-command { width: 100%; justify-content: flex-start; min-width: 0; text-align: left; }
+.dashboard-command kbd { margin-left: auto; }
+.dashboard-events { gap: 10px; }
 .dashboard-events.has-errors { color: var(--status-error); }
 .dashboard-events.has-warnings { color: var(--status-warning); }
 .dashboard-settings-container { position: relative; }
-.dashboard-settings { width: 32px; min-height: 32px; padding: 0; border-radius: 8px; background: transparent; }
-.dashboard-settings-dropdown { position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); display: grid; min-width: 220px; max-height: 75vh; overflow-y: auto; padding: 4px; background: var(--surface-recessed); border: 1px solid var(--line); border-radius: var(--radius); }
+.dashboard-settings { width: var(--height-control); padding: 0; }
+.dashboard-settings-dropdown { box-shadow: 0 12px 32px var(--backdrop); position: absolute; z-index: 5; right: 0; top: calc(100% + 8px); display: grid; min-width: 220px; max-height: 75dvh; overflow-y: auto; padding: 4px; background: var(--surface-recessed); border: 1px solid var(--line); border-radius: var(--radius); }
 .dashboard-settings-dropdown .button { text-align: left; }
-@media (max-width: 800px) { .command-hint { display: none; } }
-@media (max-width: 500px) { .command-title { display: none; } .dashboard-command { padding: 0; justify-content: center; } }
+@media (max-width: 720px) {
+  .dashboard-brand, .dashboard-events > span:first-of-type, .dashboard-command kbd { display: none; }
+  .dashboard-navigation { gap: 6px; padding: 0; }
+  .dashboard-events { gap: 4px; padding: 0 10px; }
+  .dashboard-command { padding: 0 8px; overflow: hidden; }
+  .command-title { overflow: hidden; text-overflow: ellipsis; }
+}
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { IconDownload, IconFileImport, IconFilePlus } from '@tabler/icons-vue'
 import { ApiError, CommandEngine, idempotencyKey, type DashboardApi, type FloatLabApi, type Node, type Stack, type NodeStats, type StorageStats, type Notification, type RaftHealth, type LogLine, type StackMetricSeries, type UpdateApi, type BackupApi, type BackupRestoreApi, type BackupTarget, type components } from '@floatlab/client'
 import type { Alert, AlertsApi, LabDNSApi, LabDNSStatus, StackMoveApi, Operation, HostNetworkApi, NetworkPool, HttpApi, FailoverApi, FailoverPreview, FailoverRequest } from '@floatlab/client'
@@ -62,9 +62,6 @@ const errors = ref<string[]>([])
 const selected = ref('')
 const selectedApp = ref('')
 const creating = ref(false)
-const catalogNotice = ref('')
-const catalogWarning = ref('')
-const catalogFailure = ref('')
 const utility = ref('')
 const commandConsole = ref<InstanceType<typeof CommandConsole>>()
 const hosts = computed(() => nodes.value.map(node => hostItem(node, stacks.value, stats.value[node.id], storage.value[node.id])))
@@ -73,8 +70,20 @@ const pendingActions = ref(new Set<string>())
 type OperationProgress = { name: string; host: string; published?: boolean; address?: string; operationId?: string; state: Operation['state']; checkpoint?: string; error?: string }
 const moves = ref<Record<string, OperationProgress>>({})
 const failovers = ref<Record<string, OperationProgress>>({})
+const installs = ref<Record<string, OperationProgress & { warnings: string }>>({})
+function installed(name: string, warnings: string, operationId: string, id: string) {
+  installs.value[id] = { name, warnings, operationId, state: 'pending', host: '' }
+  if (utility.value === 'install-app') void close()
+  void refresh()
+  void pollOperation(id, 'install')
+}
+function installMessage(install: OperationProgress) {
+  if (install.state === 'succeeded') return install.name + ' started' + (install.address ? ' · ' + install.address : '')
+  if (install.state === 'failed') return install.name + ' installation failed'
+  return 'Installing ' + install.name + '…'
+}
 const removals = ref<Record<string, OperationProgress & { purge: boolean }>>({})
-const operations = { move: moves, failover: failovers, removal: removals }
+const operations = { move: moves, failover: failovers, removal: removals, install: installs }
 const pollingOperations = new Set<string>()
 const moveDestination = ref('')
 const movePool = ref('')
@@ -139,12 +148,17 @@ const apps = computed(() => stacks.value.map(stack => {
     ...protectionStatus(stack, nodes.value, protection.value[stack.id]?.targets ?? [], protection.value[stack.id]?.jobs ?? [], protection.value[stack.id]?.error),
   }
 }))
+const destinations = computed(() => [
+  ...hosts.value.map(({ id, name }) => ({ id, name, kind: 'host' as const })),
+  ...apps.value.map(({ id, name }) => ({ id, name, kind: 'app' as const })),
+])
 const events = computed(() => [
   ...notifications.value.map(notification => ({ ts: notification.created_at, event: labEvent(notification, nodes.value) })),
   ...activity.value.map(entry => ({ ts: entry.ts, event: auditEvent(entry, stacks.value, nodes.value) })),
 ].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, 50).map(value => value.event))
 const selectedNode = computed(() => nodes.value.find(node => node.id === selected.value))
 const selectedStack = computed(() => stacks.value.find(stack => stack.id === selectedApp.value))
+const detailOpen = computed(() => Boolean(selectedNode.value || selectedStack.value || utility.value))
 const selectedApps = computed(() => apps.value.filter(app => stacks.value.some(stack => stack.id === app.id && (stack.primary_node === selected.value || stack.secondary_node === selected.value))))
 const selectedItem = computed(() => apps.value.find(app => app.id === selectedApp.value))
 const selectedMove = computed(() => moves.value[selectedApp.value])
@@ -162,8 +176,6 @@ let protectionTimer: ReturnType<typeof setInterval> | undefined
 let operationTimer: ReturnType<typeof setInterval> | undefined
 let protectionGeneration = 0
 let protectionLoading = false
-let catalogInstall: { name: string; operationId: string; stackId: string } | undefined
-let pollingCatalog = false
 async function refreshProtection() {
   if (!active || protectionLoading || !backupApi.value) return
   protectionLoading = true
@@ -233,6 +245,7 @@ async function refresh() {
     refreshLabDNS(),
   ])
   if (!active) return
+  if ((selected.value && !selectedNode.value) || (selectedApp.value && !selectedStack.value)) await close()
   await refreshProtection()
   await Promise.all(nodes.value.map(node => Promise.all([
     read(`${node.name} metrics`, props.api.getNodeStats(node.id), value => { stats.value[node.id] = value }),
@@ -314,7 +327,7 @@ async function pollOperation(id: string, mode: keyof typeof operations) {
     progress.checkpoint = status.checkpoint
     progress.error = status.error
     if (!isPending(progress)) void refresh()
-    if (mode === 'move' && status.state === 'succeeded' && progress.published && props.api.request) {
+    if (status.state === 'succeeded' && (mode === 'install' || (mode === 'move' && progress.published)) && props.api.request) {
       const result = await props.api.request(`/stacks/${encodeURIComponent(id)}/status`).catch(() => undefined)
       if (active && result && typeof result === 'object' && 'stack_ip' in result && typeof result.stack_ip === 'string') {
         progress.address = result.stack_ip
@@ -493,6 +506,7 @@ function workloadCommand(args: string[], run = true) {
   commandConsole.value?.launch(args, run)
 }
 function action(name: string, id?: string) {
+  if (name === 'overview') { void close(); return }
   if (name === 'logout') { emit('logout'); return }
   if (name === 'command') { commandConsole.value?.show(); return }
   if (id && name === 'app-snapshot-create') { void runAction(['snapshot', 'create', id], id); return }
@@ -521,43 +535,30 @@ function action(name: string, id?: string) {
   rememberOpener()
   selected.value = ''; selectedApp.value = ''; utility.value = name
 }
-function catalogAccepted(name: string, warnings: string, operationId: string, stackId: string) {
-  catalogNotice.value = `Install requested for ${name}.`
-  catalogWarning.value = warnings
-  catalogFailure.value = ''
-  catalogInstall = { name, operationId, stackId }
-  if (utility.value === 'install-app') void close()
-  void refresh()
-  void pollCatalogInstall()
-}
-async function pollCatalogInstall() {
-  const install = catalogInstall
-  if (!active || !install || pollingCatalog) return
-  pollingCatalog = true
-  try {
-    const operation = await props.api.getOperation(install.operationId)
-    if (!active || catalogInstall !== install) return
-    if (operation.state === 'failed') {
-      catalogFailure.value = `Could not install and start ${install.name}. ${operation.error || 'See the app details for its current state.'}`
-      catalogNotice.value = ''
-    } else if (operation.state === 'succeeded') {
-      const status = await props.api.request?.('/stacks/' + encodeURIComponent(install.stackId) + '/status').catch(() => undefined)
-      if (!active || catalogInstall !== install) return
-      const address = status && typeof status === 'object' && 'stack_ip' in status && typeof status.stack_ip === 'string' ? status.stack_ip : ''
-      catalogNotice.value = install.name + ' is running.' + (address ? ' ' + address : '')
-    } else return
-    catalogInstall = undefined
-    void refresh()
-  } catch (error) {
-    if (active && error instanceof ApiError && error.status === 401) emit('logout')
-  } finally { pollingCatalog = false }
-}
 async function close() { selected.value = ''; selectedApp.value = ''; utility.value = ''; await nextTick(); origin?.focus({ preventScroll: true }) }
 function restoreFocus() { if (!creating.value) origin?.focus({ preventScroll: true }) }
 async function closeCreate() { creating.value = false; await nextTick(); restoreFocus() }
+// Keep one history entry for the mobile pane, even when changing tabs or tools.
+let mobileEntry = false
+watch(detailOpen, open => {
+  if (open && window.matchMedia?.('(max-width: 900px)').matches) {
+    window.history.pushState({ ...window.history.state, labDetail: true }, '')
+    mobileEntry = true
+  } else if (!open && mobileEntry) {
+    mobileEntry = false
+    if (window.history.state?.labDetail) window.history.back()
+  }
+})
+function backToOverview() {
+  if (!mobileEntry) return
+  mobileEntry = false
+  void close()
+}
+onMounted(() => window.addEventListener('popstate', backToOverview))
+onBeforeUnmount(() => window.removeEventListener('popstate', backToOverview))
 function visibleRefresh() { if (document.visibilityState === 'visible') void refresh() }
 onMounted(() => { void refresh(); timer = setInterval(visibleRefresh, 30_000); protectionTimer = setInterval(refreshActiveJobs, 5_000); operationTimer = setInterval(() => {
-  void pollCatalogInstall()
+  for (const id of Object.keys(installs.value)) void pollOperation(id, 'install')
   for (const id of Object.keys(moves.value)) void pollOperation(id, 'move')
   for (const id of Object.keys(failovers.value)) void pollOperation(id, 'failover')
   for (const id of Object.keys(removals.value)) void pollOperation(id, 'removal')
@@ -566,11 +567,13 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
 </script>
 <template>
   <main class="live-dashboard">
-    <LabDashboard :active-app-id="selectedApp" :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :events-open="utility === 'events'" lab-name="My lab" live :loading="loading" :detail-open="Boolean(selectedNode || selectedStack || utility)" @bulk="bulkAction" @move="dropMove" @action="action" @closed="restoreFocus">
-      <template #command><CommandConsole ref="commandConsole" :api="api" inline @completed="refresh" @mutation="acceptedMutation" /></template>
+    <LabDashboard :selected-app="selectedApp" :selected-host="selected" :hosts="hosts" :apps="apps" :load-containers="id => api.listContainers(id)" :events="events" :events-open="utility === 'events'" lab-name="My lab" live :loading="loading" :detail-open="detailOpen" @bulk="bulkAction" @move="dropMove" @action="action" @closed="restoreFocus">
+      <template #command><CommandConsole ref="commandConsole" :api="api" :destinations="destinations" inline @navigate="item => action(item.kind === 'host' ? 'host-inspect' : 'app-open', item.id)" @completed="refresh" @mutation="acceptedMutation" /></template>
       <template #messages>
-        <p v-if="catalogNotice" role="status">{{ catalogNotice }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
-        <p v-if="catalogFailure" role="alert">{{ catalogFailure }} <span v-if="catalogWarning">{{ catalogWarning }}</span></p>
+        <div v-for="(install, id) in installs" :key="'install-' + id" :role="install.state === 'failed' ? 'alert' : 'status'">
+          {{ installMessage(install) }}<span v-if="install.error"> · {{ install.error }}</span><span v-if="install.warnings"> · {{ install.warnings }}</span>
+          <UiButton v-if="!isPending(install)" variant="plain" @click="delete installs[id]">Dismiss</UiButton>
+        </div>
         <div v-if="errors.length" role="alert"><p v-for="error in errors" :key="error">{{ error }}</p></div>
         <section v-if="setupAlerts.length" aria-labelledby="setup-heading" class="setup-alerts">
           <h2 id="setup-heading">Lab setup</h2>
@@ -589,12 +592,14 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
           <span v-if="removal.error"> · {{ removal.error }}</span>
           <UiButton v-if="!isPending(removal)" variant="plain" size="small" @click="delete removals[id]">Dismiss</UiButton>
         </div>
-        <template v-for="(move, id) in moves" :key="id">
+        <template v-for="(move, id) in moves" :key="'move-' + id">
           <div v-if="utility !== 'move' || selectedApp !== id" role="status">{{ moveMessage(move) }}<span v-if="move.error"> · {{ move.error }}</span></div>
         </template>
-        <template v-for="(failover, id) in failovers" :key="id">
+        <template v-for="(failover, id) in failovers" :key="'failover-' + id">
           <div v-if="utility !== 'failover' || selectedApp !== id" :role="failover.state === 'failed' ? 'alert' : 'status'">{{ failoverMessage(failover) }}<span v-if="failover.error"> · {{ failover.error }}</span></div>
         </template>
+      </template>
+      <template #empty-events>
         <p v-if="!events.length && !loading">{{ errors.some(error => /^(Events|Activity):/.test(error)) ? 'Events unavailable' : 'No recent events' }}</p>
       </template>
       <template #hosts-empty>
@@ -636,10 +641,11 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
             </UiButton>
           </div>
         </DetailPanel>
-        <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="catalogAccepted" @unauthorized="emit('logout')" />
+        <DetailPanel v-if="utility === 'install-app' && !api.request" title="App library" @close="close">App library unavailable</DetailPanel>
+        <AppCatalog v-if="utility === 'install-app' && api.request" :request="api.request" :nodes="nodes" @close="close" @accepted="installed" @unauthorized="emit('logout')" />
         <LabDNSSettings v-if="utility === 'lab-dns' && labDNS && api.configureLabDNS" :status="labDNS" :save="api.configureLabDNS" @close="close" @saved="labDNS = $event" @unauthorized="emit('logout')" />
         <DetailPanel v-if="utility === 'node-key'" title="Node key" @close="close"><dl class="node-key"><template v-for="host in hosts" :key="host.id"><dt><UiNodePlate :name="host.name" /></dt><dd>{{ host.name }}<span>{{ host.address || 'Address unavailable' }}</span></dd></template></dl><p v-if="!hosts.length">No registered hosts</p></DetailPanel>
-        <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><UiButton variant="surface" @click="action('activity')">Activity &amp; logs</UiButton><LabEventLog :events="events" readonly /></DetailPanel>
+        <DetailPanel v-if="utility === 'events'" title="Recent lab events" @close="close"><UiButton variant="surface" @click="action('activity')">Activity &amp; logs</UiButton><LabEventLog v-if="events.length" :events="events" readonly /><p v-else>{{ errors.some(error => /^(Events|Activity):/.test(error)) ? 'Events unavailable' : 'No recent events' }}</p></DetailPanel>
         <DetailPanel v-if="utility === 'notifications'" title="Notification destinations" @close="close"><NotificationDestinations v-if="notificationApi" :api="notificationApi" /><p v-else>Notification settings are unavailable from this client.</p></DetailPanel>
         <DetailPanel v-if="utility === 'import-app'" title="Import app archive" @close="close"><StackArchive v-if="archiveApi" :api="archiveApi" @imported="refresh" /><p v-else>Archive import is unavailable from this client.</p></DetailPanel>
         <DetailPanel v-if="utility === 'export' && selectedStack" title="Export app archive" @close="close"><StackArchive v-if="archiveApi" :key="selectedStack.id" :api="archiveApi" :stack="selectedStack" /><p v-else>Archive export is unavailable from this client.</p></DetailPanel>
@@ -709,7 +715,7 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
           <p v-if="!protection[selectedStack.id]?.jobs.length">No replication jobs</p>
           <ul class="replication-history"><li v-for="job in protection[selectedStack.id]?.jobs" :key="String(job.id)"><UiPlateCard kind="replication" :label="String(job.state)" :busy="['running', 'idle', 'pending'].includes(String(job.state))" :detail="String(job.error || job.started_at || job.created_at || '')" disabled /><span>{{ job.dataset }} → {{ nodes.find(node => node.id === job.dest_node_id)?.name ?? job.dest_node_id }}</span><p v-if="job.error" role="alert">{{ job.error }}</p></li></ul>
         </DetailPanel>
-        <LiveHostDetail v-if="selectedNode" :key="selectedNode.id" :node="selectedNode" :api="http" :network-api="networkApi" :update-api="updateApi" :apps="selectedApps" :load-pool="loadPool" :load-datasets="loadDatasets" :stats="stats[selected]" :logs="logs[selected]" :loading="loading" @changed="refresh" @open-app="inspectApp" @unauthorized="emit('logout')" @close="close" />
+        <LiveHostDetail v-if="selectedNode" :key="selectedNode.id" :node="selectedNode" :host="hosts.find(host => host.id === selected)" :api="http" :network-api="networkApi" :update-api="updateApi" :apps="selectedApps" :load-pool="loadPool" :load-datasets="loadDatasets" :stats="stats[selected]" :logs="logs[selected]" :loading="loading" @command="(id, name) => action(`app-${name}`, id)" @changed="refresh" @open-app="inspectApp" @unauthorized="emit('logout')" @close="close" />
       </template>
       <template #footer-actions>
         <div class="dashboard-controls">
@@ -722,8 +728,9 @@ onBeforeUnmount(() => { active = false; protectionGeneration++; clearInterval(ti
   </main>
 </template>
 <style scoped>
-.live-dashboard { width: 100%; margin: 0; padding: 0; min-height: 100vh; }
-.dashboard-controls { display: flex; align-items: center; gap: 16px; margin-left: auto; flex-wrap: wrap; }
+.dashboard-controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.live-dashboard { background: var(--void); width: 100%; margin: 0; padding: 0; min-height: 100dvh; }
+
 .node-key { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; }
 .node-key dd { margin: 0; overflow-wrap: anywhere; }
 .node-key dd span { display: block; margin-top: 4px; color: var(--text-placeholder); font-size: var(--text-meta); }

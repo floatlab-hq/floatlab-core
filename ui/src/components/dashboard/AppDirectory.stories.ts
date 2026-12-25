@@ -62,3 +62,8 @@ export const Spreadsheet: StoryObj<typeof meta> = { args: { spreadsheet: true } 
 export const Compressed: StoryObj<typeof meta> = { args: { spreadsheet: true }, decorators: [() => ({ template: '<div style="width:440px;max-width:100%"><story /></div>' })] }
 
 export const SharedHeading: StoryObj<typeof meta> = { args: { spreadsheet: true, headingsOnly: true, apps: [], hiddenMetrics: ['Storage'] } }
+
+export const Sidebar: StoryObj<typeof meta> = {
+  args: { compact: true, selectedId: 'postgres', apps: stateExamples },
+  render: args => ({ components: { AppDirectory }, setup: () => ({ args }), template: '<div style="max-width:400px"><AppDirectory v-bind="args"><template #heading>Apps</template></AppDirectory></div>' }),
+}

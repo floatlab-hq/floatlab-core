@@ -11,6 +11,7 @@ describe('Dashboard navigation', () => {
   it('summarizes severity, opens events, and exposes the active state', async () => {
     const wrapper = mount(DashboardNavigation)
     const events = wrapper.get('.dashboard-events')
+    expect(events.find('.flip-count').exists()).toBe(false)
     expect(events.attributes('aria-label')).toBe('Events: 0 recent errors, 0 recent warnings')
     expect(events.classes()).not.toContain('has-errors')
     await wrapper.setProps({ warningCount: 2 })
@@ -26,6 +27,8 @@ describe('Dashboard navigation', () => {
   it('offers the command palette and settings actions', async () => {
     const wrapper = mount(DashboardNavigation)
     expect(wrapper.get('a').attributes('aria-label')).toBe('FloatLab dashboard')
+    await wrapper.get('a').trigger('click')
+    expect(wrapper.emitted('overview')).toHaveLength(1)
     await wrapper.get('.dashboard-command').trigger('click')
     await wrapper.get('.dashboard-settings').trigger('click')
     expect(wrapper.emitted('command')).toHaveLength(1)

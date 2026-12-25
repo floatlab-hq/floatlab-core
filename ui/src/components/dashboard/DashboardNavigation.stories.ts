@@ -6,7 +6,7 @@ import DashboardNavigation from './DashboardNavigation.vue'
 const meta: Meta<typeof DashboardNavigation> = {
   title: '2. Pattern/Dashboard Navigation', component: DashboardNavigation,
   args: { live: true },
-  argTypes: { onManage: { action: 'manage' }, onCommand: { action: 'command' }, onSettings: { action: 'settings' }, onNotifications: { action: 'notification destinations' }, onLogout: { action: 'logout' }, onNodeKey: { action: 'node key' } },
+  argTypes: { onOverview: { action: 'overview' }, onManage: { action: 'manage' }, onCommand: { action: 'command' }, onSettings: { action: 'settings' }, onNotifications: { action: 'notification destinations' }, onLogout: { action: 'logout' }, onNodeKey: { action: 'node key' } },
   parameters: { layout: 'padded' },
   render: (args) => ({ components: { DashboardNavigation }, setup: () => ({ args }), template: '<DashboardNavigation v-bind="args" />' }),
 }
@@ -21,3 +21,5 @@ export const ErrorsStacking: StoryObj<typeof meta> = {
   }),
 }
 export const Warnings: StoryObj<typeof meta> = { args: { warningCount: 4 } }
+
+export const Mobile: StoryObj<typeof meta> = { globals: { viewport: { value: 'mobile1' } }, args: { warningCount: 2 } }

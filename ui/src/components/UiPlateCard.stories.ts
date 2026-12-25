@@ -26,3 +26,5 @@ export const QuietRunning: StoryObj<typeof meta> = { args: { compact: true, quie
 export const QuietStopped: StoryObj<typeof meta> = { args: { compact: true, quiet: true, label: 'Stopped', active: false, host: '' } }
 export const QuietPaused: StoryObj<typeof meta> = { args: { compact: true, quiet: true, label: 'Paused', active: false, host: '' } }
 export const QuietReplica: StoryObj<typeof meta> = { args: { compact: true, quiet: true, kind: 'replication', label: 'Synced', host: 'fl-main', mode: 'standby' } }
+export const Condensed: StoryObj<typeof meta> = { args: { condensed: true } }
+export const CondensedProgress: StoryObj<typeof meta> = { args: { ...Syncing.args, condensed: true } }

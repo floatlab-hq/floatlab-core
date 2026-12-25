@@ -2,7 +2,7 @@ import type { Preview } from '@storybook/vue3-vite'
 import '../src/styles.css'
 import '../src/themes/setup'
 import '../src/stories/foundations.css'
-import { applyTheme, themes } from '../src/themes'
+import { applyTheme, defaultTheme, themes } from '../src/themes'
 
 const preview: Preview = {
   globalTypes: {
@@ -14,7 +14,7 @@ const preview: Preview = {
       },
     },
   },
-  initialGlobals: { theme: 'everfloat' },
+  initialGlobals: { theme: defaultTheme },
   decorators: [(story, context) => {
     applyTheme(context.globals.theme as string)
     return { components: { story }, template: '<div class="storybook-canvas"><story /></div>' }

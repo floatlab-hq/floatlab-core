@@ -130,3 +130,9 @@ describe('Appliance updates', () => {
     expect(api.listUpdateReleases).not.toHaveBeenCalled()
   })
 })
+
+it('uses the enclosing disclosure heading when embedded', () => {
+  const view = mount(ApplianceUpdates, { props: { api: fixture(), nodeId: 'local', embedded: true } })
+  expect(view.find('h2').exists()).toBe(false)
+  expect(view.find('[aria-label="Appliance updates"]').exists()).toBe(true)
+})

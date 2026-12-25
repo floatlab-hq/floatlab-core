@@ -20,3 +20,5 @@ export const HostRollback: StoryObj<typeof meta> = {
 }
 export const Disconnected: StoryObj<typeof meta> = { args: { api: { ...api, getUpdateStatus: async () => { throw new Error('Management is restarting') } } } }
 export const RecoveryFailed: StoryObj<typeof meta> = { args: { api: { ...api, getUpdateStatus: async () => ({ ...status, state: 'recovery_failed', phase: 'restoring', rollback_error: 'Dataset is busy' }) } } }
+
+export const Embedded: StoryObj<typeof meta> = { args: { embedded: true } }

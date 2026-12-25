@@ -449,3 +449,14 @@ it('saves canonical Compose without redeploying and can then apply the saved fil
   await wrapper.findAll('button').find(control => control.text() === 'Apply saved Compose')!.trigger('click'); await flushPromises()
   expect(apply).toHaveBeenCalledWith(stack.id, canonical, expect.any(String), canonical)
 })
+
+it('moves the published address, ports and host into app details', async () => {
+  const configured = { ...stack, state: 'RunningBackup' as const, secondary_node: node.id, compose_file: 'services: { web: { ports: ["8080:80"] } }' }
+  const api = { ...interactiveFixtureApi([configured]), getStackStatus: async () => ({ stack_id: configured.id, stack_ip: '192.0.2.10', state: configured.state }) }
+  const view = mount(WorkloadDetail, { props: { stack: configured, api, nodes: [node] } })
+  await flushPromises()
+  const meta = view.get('.workload-meta').text()
+  for (const text of ['192.0.2.10', '8080', node.name, 'Serving from standby']) expect(meta).toContain(text)
+  expect(view.get('.workload-plates').text()).toContain('Running')
+  expect(view.text()).not.toContain('RunningBackup')
+})

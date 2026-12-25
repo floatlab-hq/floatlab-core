@@ -20,6 +20,7 @@ import UiInput from '../UiInput.vue'
 import UiPlateCard from '../UiPlateCard.vue'
 import UiSelect from '../UiSelect.vue'
 import UiTabs from '../UiTabs.vue'
+import AppSymbol from './AppSymbol.vue'
 import AppPlateActions from './AppPlateActions.vue'
 import ComposePlacement from './ComposePlacement.vue'
 import { appItem, composeNetwork } from '../../dashboard/live'
@@ -95,7 +96,7 @@ function applyMigration() {
   })
 }
 const item = computed(() => {
-  const app = props.app ?? appItem(props.stack, [])
+  const app = props.app ?? appItem(props.stack, props.nodes)
   return saving.value ? { ...app, actionPending: true } : app
 })
 const message = ref('')
@@ -392,8 +393,19 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
 </script>
 <template>
   <DetailPanel :title="stack.name" @close="emit('close')">
-    <p role="status">{{ stack.state }}</p>
-    <div class="workload-plates" aria-label="App state and protection"><AppPlateActions compact :app="item" @action="appAction" /></div>
+    <template #identity><AppSymbol :name="stack.name" :logo="item.logo" /></template>
+    <div class="workload-meta">
+      <span v-if="stack.state === 'RunningBackup'" role="status">Serving from standby</span>
+      <span v-if="item.host">{{ item.host }}</span>
+      <code v-if="network?.stack_ip || (item.address && item.address !== '—')">{{ network?.stack_ip || item.address }}</code>
+      <code v-if="item.ports?.length">Ports {{ item.ports.join(', ') }}</code>
+    </div>
+    <div class="workload-plates" aria-label="App state and protection">
+      <div v-for="kind in ['runtime', 'replication', 'backup'] as const" :key="kind">
+        <span>{{ kind }}</span>
+        <AppPlateActions :app="item" :kind="kind" @action="appAction" />
+      </div>
+    </div>
     <DeploymentRecovery v-if="stack.state === 'Failed' && http" :key="stack.id" :stack="stack" :api="http" @unauthorized="emit('unauthorized')" @updated="emit('updated')" />
     <p v-if="stack.replica">Cached peer view. {{ stack.state === 'Failed' && http ? 'Recovery requests go to the primary node.' : "Make changes on the app's primary node." }}</p>
     <form v-else-if="removal" aria-label="Confirm app removal" @submit.prevent="removeApp">
@@ -537,10 +549,20 @@ const containerLabels = { running: 'Running', stopped: 'Stopped', starting: 'Sta
   </DetailPanel>
 </template>
 <style scoped>
+.workload-meta { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; color: var(--dim); margin: -12px 0 18px; }
+.workload-meta:empty { display: none; }
+.workload-meta code { font: 12px var(--font-mono); }
+.container-detail h3 { font-size: 15px; margin: 4px 0; }
+.container-detail p { color: var(--dim); margin: 4px 0 16px; }
+.workload-actions { align-items: center; }
 .private-caller { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .workload-plates, .workload-actions, .tab-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.workload-plates { gap: 14px; }
+.workload-plates > div { display: grid; gap: 4px; }
+.workload-plates > div > span:first-child { text-transform: capitalize; font-size: 12px; color: var(--dim); }
 .workload-plates, .tab-controls { margin-bottom: 16px; }
-.container-detail { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
+.container-detail + .container-detail { border-top: 1px solid var(--line); }
+.container-detail { padding: 12px 0; overflow-wrap: anywhere; }
 pre { max-height: 480px; overflow: auto; padding: 12px; background: var(--surface-canvas); font-size: var(--text-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 .metric-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
 .inspection { display: grid; grid-template-columns: minmax(7rem, 25%) minmax(0, 1fr); gap: var(--space-3); overflow-wrap: anywhere; }
@@ -549,7 +571,8 @@ pre { max-height: 480px; overflow: auto; padding: 12px; background: var(--surfac
 dd { margin: 0; }
 form, .compose-edit { display: grid; gap: 12px; }
 .compose-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 26%); align-items: start; gap: 12px; }
-@media (max-width: 780px) { .compose-layout { grid-template-columns: minmax(0, 1fr); } }
+fieldset { min-width: 0; }
+@container (max-width: 660px) { .compose-layout { grid-template-columns: minmax(0, 1fr); } }
 .image-field { display: grid; gap: 6px; }
 .upgrade-policy { margin-top: 24px; }
 p { overflow-wrap: anywhere; }

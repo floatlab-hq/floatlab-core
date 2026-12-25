@@ -17,3 +17,14 @@ describe('Split view', () => {
     expect(wrapper.find('.split-detail').exists()).toBe(false)
   })
 })
+
+it('keeps the overview mounted and swaps the idle slot for details', async () => {
+  const view = mount(SplitView, { slots: { default: '<input>', idle: 'Summary', detail: 'Selection' } })
+  const input = view.get('input').element
+  expect(view.text()).toBe('Summary')
+  await view.setProps({ open: true })
+  expect(view.text()).toBe('Selection')
+  await view.setProps({ open: false })
+  expect(view.text()).toBe('Summary')
+  expect(view.get('input').element).toBe(input)
+})

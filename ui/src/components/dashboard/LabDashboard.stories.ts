@@ -33,6 +33,7 @@ const meta: Meta<typeof LabDashboard> = {
       const selectedStack = computed(() => previewStacks.find(stack => stack.id === selectedId.value))
       function action(name: string, id?: string) {
         args.onAction?.(name, id)
+        if (name === 'overview') { void close(); return }
         if (['host-inspect', 'host-tools'].includes(name) && id) panel.value = 'host'
         else if (['app-open', 'app-logs'].includes(name) && id) { panel.value = 'app'; initialTab.value = name === 'app-logs' ? 'logs' : 'containers' }
         else if (name === 'events') panel.value = 'events'
@@ -57,7 +58,7 @@ const meta: Meta<typeof LabDashboard> = {
       async function close() { panel.value = ''; await nextTick(); origin?.focus({ preventScroll: true }) }
       return { args, previewApps, destination, bulk, move, confirmMove, panel, selectedId, selectedHost, selectedApp, selectedStack, api, action, close, initialTab }
     },
-    template: `<LabDashboard v-bind="args" :apps="previewApps" :active-app-id="panel === 'app' || panel === 'move' ? selectedId : ''" @bulk="bulk" @move="move" :detail-open="Boolean(panel)" :events-open="panel === 'events'" @action="action"><template #detail><HostDetail v-if="panel === 'host' && selectedHost" :key="selectedHost.id" :host="selectedHost" :apps="previewApps" @close="close" @action="action" /><WorkloadDetail v-if="panel === 'app' && selectedStack" :key="selectedStack.id" :app="selectedApp" :stack="selectedStack" :api="api" :initial-tab="initialTab" @close="close" @action="name => action('app-' + name, selectedApp?.id)" /><DetailPanel v-if="panel === 'move'" title="Move app" @close="close"><p>Move {{ selectedApp?.name }} to {{ args.hosts.find(host => host.id === destination)?.name }}?</p><UiButton @click="confirmMove">Move app</UiButton></DetailPanel><DetailPanel v-if="panel === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="args.events" readonly /></DetailPanel></template></LabDashboard>`,
+    template: `<LabDashboard v-bind="args" :apps="previewApps" :selected-host="panel === 'host' ? selectedId : ''" :selected-app="panel === 'app' || panel === 'move' ? selectedId : ''" @bulk="bulk" @move="move" :detail-open="Boolean(panel)" :events-open="panel === 'events'" @action="action"><template #detail><HostDetail v-if="panel === 'host' && selectedHost" :key="selectedHost.id" :host="selectedHost" :apps="previewApps" @close="close" @action="action" /><WorkloadDetail v-if="panel === 'app' && selectedStack" :key="selectedStack.id" :app="selectedApp" :stack="selectedStack" :api="api" :initial-tab="initialTab" @close="close" @action="name => action('app-' + name, selectedApp?.id)" /><DetailPanel v-if="panel === 'move'" title="Move app" @close="close"><p>Move {{ selectedApp?.name }} to {{ args.hosts.find(host => host.id === destination)?.name }}?</p><UiButton @click="confirmMove">Move app</UiButton></DetailPanel><DetailPanel v-if="panel === 'events'" title="Recent lab events" @close="close"><LabEventLog :events="args.events" readonly /></DetailPanel></template></LabDashboard>`,
   }),
 }
 export default meta
@@ -84,6 +85,7 @@ export const EventsStacking: StoryObj<typeof meta> = {
 
 export const BulkSelection: StoryObj<typeof meta> = { play: async ({ canvasElement }) => {
   const canvas = within(canvasElement)
+  await userEvent.click(await canvas.findByRole('button', { name: 'Table view' }))
   await userEvent.click(await canvas.findByRole('checkbox', { name: /^Select prometheus$/ }))
   await userEvent.click(await canvas.findByRole('checkbox', { name: /^Select traefik$/ }))
 } }

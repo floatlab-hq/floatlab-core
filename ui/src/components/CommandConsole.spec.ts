@@ -95,6 +95,8 @@ describe("CommandPalette", () => {
   });
   it('opens inside its header box and closes without an overlay', async () => {
     const wrapper = mountPalette(api(), true);
+    expect(wrapper.get('.palette-inline-trigger').text()).toContain('Search or run a command');
+    expect(wrapper.get('kbd').text()).toBe('/');
     await wrapper.get('[aria-label="Open command palette"]').trigger('click');
     await settle();
     expect(wrapper.get('.palette-inline').find('#palette-input').exists()).toBe(true);
@@ -396,3 +398,20 @@ describe("CommandPalette", () => {
     expect(fake.upgradeStack).toHaveBeenCalledWith("stack-1", { web: "nginx:2" }, expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/));
   });
 });
+
+it('offers matching destinations without dispatching a command', async () => {
+  const view = mountPalette(api(), true)
+  const destinations = [{ kind: 'host' as const, name: 'Office', id: 'one' }, { kind: 'app' as const, name: 'office-db', id: 'two' }]
+  await view.setProps({ destinations })
+  view.vm.show()
+  await settle()
+  const field = view.get('#palette-input')
+  await field.setValue('OFFICE')
+  await settle()
+  expect(view.findAll('[role=option]').map(option => option.text())).toEqual(['OfficeOpen host', 'office-dbOpen app'])
+  await field.trigger('keydown', { key: 'ArrowDown' })
+  await field.trigger('keydown', { key: 'Enter' })
+  expect(view.emitted('navigate')).toEqual([[destinations[1]]])
+  expect(view.emitted('completed')).toBeUndefined()
+  expect(view.find('#palette-input').exists()).toBe(false)
+})

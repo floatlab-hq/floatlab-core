@@ -21,16 +21,22 @@ const labels = { error: 'ERR', info: 'INFO', warning: 'WARN' }
 </template>
 
 <style scoped>
-.lab-event-log { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
-.lab-event-row { display: grid; grid-template-columns: 35px 160px auto 102px minmax(0, 1fr) 12px; align-items: center; gap: var(--space-4); min-height: var(--height-plate); padding: 0 var(--space-4); border-radius: var(--radius); background: var(--surface-default); color: var(--text-secondary); font-size: var(--text-control); line-height: var(--line-body); }
-.error { color: var(--status-error); }
-.warning { color: var(--status-warning); font-style: normal; }
-.event-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lab-event-row time { overflow-wrap: anywhere; font-size: var(--text-meta); }
-.event-action { color: var(--text-secondary); }
-@media (max-width: 800px) { .lab-event-row { grid-template-columns: 35px 100px auto minmax(0, 1fr) 12px; } .event-source { display: none; } }
-
-@container (max-width: 700px) { .lab-event-row { grid-template-columns: 40px minmax(0,1fr) 12px; gap: 8px; padding: 0 8px; } .lab-event-row > :first-child, .lab-event-row :deep(.node-plate), .event-source { display: none; } }
+.lab-event-log { container-type: inline-size; }
+.lab-event-row { display: grid; grid-template-columns: 34px 158px auto minmax(0,1fr) auto; align-items: center; gap: 4px 12px; padding: 12px 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.lab-event-row + .lab-event-row { border-top: 1px solid var(--line); }
+.lab-event-row > span:first-child { font: 500 11px var(--font-mono); }
+.error > span:first-child { color: var(--status-error); }
+.warning { color: var(--text-secondary); font-style: normal; }
+.warning > span:first-child { color: var(--status-warning); }
+.lab-event-row time { color: var(--dim); font-size: 12px; }
+.event-source { font-weight: 600; }
+.event-message { grid-column: 4; color: var(--dim); }
+.event-action { grid-column: 5; grid-row: 1; }
+@container (max-width: 610px) {
+  .lab-event-row { grid-template-columns: 34px minmax(0,1fr) auto auto; gap: 6px; }
+  .event-action { grid-column: 4; }
+  .event-source, .event-message { grid-column: 1/-1; }
+}
 .lab-event-log.dense { gap: 0; }
 .dense .lab-event-row { min-height: 30px; border-bottom: 1px solid var(--surface-default); border-radius: 0; background: transparent; font-size: 10px; padding: 0; }
 .dense .lab-event-row time { font-size: 10px; }

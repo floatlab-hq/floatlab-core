@@ -50,3 +50,6 @@ export const Snapshots: StoryObj<typeof meta> = { args: { initialTab: 'snapshots
 export const Storage: StoryObj<typeof meta> = { args: { initialTab: 'storage', nodes: storageNodes, api: { ...interactiveFixtureApi([stack]), ...storageApi } } }
 export const Terminate: StoryObj<typeof meta> = { args: { initialTab: 'delete' } }
 export const Purge: StoryObj<typeof meta> = { args: { initialTab: 'purge', stack: { ...stack, state: 'Terminated' } } }
+export const Published: StoryObj<typeof meta> = {
+  args: { stack: { ...stack, compose_file: 'services: { web: { ports: ["8080:80"] } }' } },
+}

@@ -9,3 +9,5 @@ return { value, tabs } }, template: '<UiTabs v-model="value" :tabs="tabs" label=
 }
 export default meta
 export const Default: StoryObj<typeof meta> = {}
+
+export const Mobile: StoryObj<typeof meta> = { globals: { viewport: { value: 'mobile1' } } }

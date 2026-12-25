@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 const props = withDefaults(
-  defineProps<{ percent: number; history?: number[]; danger?: boolean; reverse?: boolean; compact?: boolean }>(),
+  defineProps<{ percent: number; history?: number[]; danger?: boolean; reverse?: boolean; compact?: boolean; slim?: boolean }>(),
   { history: undefined, danger: false, reverse: false, compact: false },
 )
 const clamp = (value: number) => Math.min(100, Math.max(0, value))
@@ -20,7 +20,12 @@ const historyClip = computed(() => {
     <div class="history" :style="{ clipPath: historyClip }"></div>
     <i class="live-track"><b :style="{ width: `${width}%` }"></b></i>
   </div>
-  <i v-else class="resource-track" :class="{ danger, reverse, compact }">
+  <i v-else class="resource-track" :class="{ danger, reverse, compact, slim }">
     <b :style="{ width: `${width}%` }"></b>
   </i>
 </template>
+
+<style scoped>
+.resource-track.slim { width: 100%; height: 5px; border-radius: 5px; background: var(--text-20); }
+.resource-track.slim b { border-radius: inherit; background: var(--meter-color, var(--omarchy-accent)); }
+</style>

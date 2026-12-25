@@ -41,3 +41,13 @@ describe('Host directory', () => {
   })
 
 })
+
+it('renders selectable hosts with app counts and available meters', async () => {
+  const view = mount(HostDirectory, { props: { compact: true, hosts: [hosts[0]!, { ...hosts[1]!, disk: undefined }], selectedId: hosts[0]!.id } })
+  expect(view.get('[aria-current]').text()).toContain('node-01')
+  expect(view.get('[aria-label="3 apps"]').text()).toBe('3')
+  expect(view.findAll('.resource-track')).toHaveLength(3)
+  expect(view.get('[aria-label="Disk unavailable"]').text()).toContain('—')
+  await view.get('[aria-label="Inspect node-02"]').trigger('click')
+  expect(view.emitted('inspect')).toEqual([['node-02']])
+})

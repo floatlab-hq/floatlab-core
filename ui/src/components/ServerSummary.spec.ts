@@ -42,8 +42,8 @@ describe('ServerSummary', () => {
         .filter((track) => track.attributes('data-series'))
         .map((track) => [track.attributes('data-series'), track.props()]),
     ).toEqual([
-      ['networkUp', { percent: 120, history: [], reverse: true, danger: false, compact: false }],
-      ['networkDown', { percent: -10, history: [], reverse: false, danger: false, compact: false }],
+      ['networkUp', { percent: 120, history: [], reverse: true, danger: false, compact: false, slim: false }],
+      ['networkDown', { percent: -10, history: [], reverse: false, danger: false, compact: false, slim: false }],
     ])
   })
 

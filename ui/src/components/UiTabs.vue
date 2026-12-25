@@ -22,9 +22,10 @@ function navigate(event: KeyboardEvent, current: string) {
   </div>
 </template>
 <style scoped>
-.tab-list { display: flex; gap: 2px; overflow-x: auto; background: var(--surface-default); }
-.tab-list button { flex-shrink: 0; height: 40px; border: 0; border-radius: var(--radius); padding: 0 14px; color: var(--text-secondary); background: var(--surface-default); font: inherit; font-size: var(--text-control); cursor: pointer; }
-.tab-list button[aria-selected="true"] { background: var(--omarchy-accent); color: var(--surface-canvas); }
+.tab-list { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tab-list button { flex-shrink: 0; height: 40px; border: 0; border-radius: var(--radius); padding: 0 10px; color: var(--dim); background: transparent; font: inherit; font-size: var(--text-control); cursor: pointer; }
+.tab-list button[aria-selected="true"] { box-shadow: inset 0 -2px var(--omarchy-accent); color: var(--text-primary); border-radius: 0; }
+.tab-list button:enabled:hover { color: var(--text-primary); background: var(--green-06); }
 .tab-list button:disabled { opacity: .5; cursor: default; }
 .tab-list button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -3px; }
 [role="tabpanel"] { padding-top: 18px; }

@@ -4,7 +4,7 @@ import { idempotencyKey } from '@floatlab/client'
 import type { UpdateAction, UpdateApi, UpdateComponent, UpdateRelease, UpdateStatus } from '@floatlab/client'
 import UiButton from '../UiButton.vue'
 import UiSelect from '../UiSelect.vue'
-const props = defineProps<{ api: UpdateApi; nodeId: string }>()
+const props = defineProps<{ api: UpdateApi; nodeId: string; embedded?: boolean }>()
 const component = ref<UpdateComponent>('management')
 const releases = ref<UpdateRelease[]>([])
 const release = ref('')
@@ -60,7 +60,7 @@ onBeforeUnmount(() => { active = false; generation++; clearInterval(timer) })
 </script>
 <template>
   <section aria-label="Appliance updates" class="appliance-updates">
-    <h2>Appliance updates</h2>
+    <h2 v-if="!embedded">Appliance updates</h2>
     <label>Component <UiSelect v-model="component" :disabled="busy" :options="[{ value: 'management', label: 'Management stack' }, { value: 'host', label: 'Host OS' }]" /></label>
     <label>Release <UiSelect v-model="release" :disabled="busy" :options="releases.map(item => ({ value: item.tag_name, label: item.tag_name + (item.prerelease ? ' (prerelease)' : '') }))" /></label>
     <div class="actions">
@@ -90,8 +90,8 @@ onBeforeUnmount(() => { active = false; generation++; clearInterval(timer) })
   </section>
 </template>
 <style scoped>
-.appliance-updates { display: grid; gap: 12px; margin-top: 20px; }
-label, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.appliance-updates { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; margin-top: 20px; }
+label, .actions { min-width: 0; justify-content: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
 dd { margin: 0; }
 </style>

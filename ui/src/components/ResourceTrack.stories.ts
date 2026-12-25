@@ -9,3 +9,5 @@ const meta: Meta<typeof ResourceTrack> = {
 export default meta
 export const Compact: StoryObj<typeof meta> = {}
 export const Standard: StoryObj<typeof meta> = { args: { compact: false } }
+
+export const Slim: StoryObj<typeof meta> = { args: { compact: false, slim: true } }

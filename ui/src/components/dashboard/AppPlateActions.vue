@@ -4,7 +4,7 @@ import type { DirectoryApp, TransferStatus } from '../../dashboard/types'
 import UiDropdown from '../UiDropdown.vue'
 import UiPlateCard from '../UiPlateCard.vue'
 
-const props = defineProps<{ app: DirectoryApp; quiet?: boolean; compact?: boolean; kind?: 'runtime' | 'replication' | 'backup'; hideRuntimeHost?: boolean; readonly?: boolean }>()
+const props = defineProps<{ app: DirectoryApp; quiet?: boolean; condensed?: boolean; compact?: boolean; kind?: 'runtime' | 'replication' | 'backup'; hideRuntimeHost?: boolean; readonly?: boolean }>()
 const emit = defineEmits<{ action: [action: string] }>()
 const running = computed(() => ['Running', 'RunningPrimary', 'RunningBackup'].includes(props.app.state))
 const canStop = computed(() => running.value || props.app.state === 'Failing')
@@ -50,9 +50,9 @@ function items(kind: string) {
 
 <template>
   <span v-for="plateKind in kinds" :key="plateKind" class="app-plate-action" :data-plate-kind="plateKind">
-    <UiPlateCard v-if="readonly" :compact="compact" :quiet="quiet" :mode="plateKind === 'replication' && status(plateKind).host ? app.state === 'RunningBackup' || status(plateKind).label === 'In use' ? 'takeover' : 'standby' : undefined" v-bind="status(plateKind)" :kind="plateKind" :active="plateKind === 'runtime' && running" :motion="plateKind === 'runtime' ? app.runtimeMotion : undefined" disabled :aria-label="`${app.name} ${plateKind}: ${plateKind === 'backup' && status(plateKind).label === 'Synced' ? 'Backed up' : status(plateKind).label}`" />
+    <UiPlateCard v-if="readonly" :compact="compact" :condensed="condensed" :quiet="quiet" :mode="plateKind === 'replication' && status(plateKind).host ? app.state === 'RunningBackup' || status(plateKind).label === 'In use' ? 'takeover' : 'standby' : undefined" v-bind="status(plateKind)" :kind="plateKind" :active="plateKind === 'runtime' && running" :motion="plateKind === 'runtime' ? app.runtimeMotion : undefined" disabled :aria-label="`${app.name} ${plateKind}: ${plateKind === 'backup' && status(plateKind).label === 'Synced' ? 'Backed up' : status(plateKind).label}`" />
     <UiDropdown v-else :label="`${app.name} ${plateKind}`" :heading="app.name" :summary="status(plateKind).label" :items="items(plateKind)" @select="emit('action', $event)">
-      <template #trigger="{ toggle, open, controls }"><UiPlateCard :compact="compact" :quiet="quiet" :mode="plateKind === 'replication' && status(plateKind).host ? app.state === 'RunningBackup' || status(plateKind).label === 'In use' ? 'takeover' : 'standby' : undefined" v-bind="status(plateKind)" :disabled="app.actionPending" :kind="plateKind" :active="plateKind === 'runtime' && running" :motion="plateKind === 'runtime' ? app.runtimeMotion : undefined" :aria-label="`${app.name} ${plateKind}: ${plateKind === 'backup' && status(plateKind).label === 'Synced' ? 'Backed up' : status(plateKind).label}`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
+      <template #trigger="{ toggle, open, controls }"><UiPlateCard :compact="compact" :condensed="condensed" :quiet="quiet" :mode="plateKind === 'replication' && status(plateKind).host ? app.state === 'RunningBackup' || status(plateKind).label === 'In use' ? 'takeover' : 'standby' : undefined" v-bind="status(plateKind)" :disabled="app.actionPending" :kind="plateKind" :active="plateKind === 'runtime' && running" :motion="plateKind === 'runtime' ? app.runtimeMotion : undefined" :aria-label="`${app.name} ${plateKind}: ${plateKind === 'backup' && status(plateKind).label === 'Synced' ? 'Backed up' : status(plateKind).label}`" aria-haspopup="menu" :aria-expanded="open" :aria-controls="controls" @click="toggle" /></template>
     </UiDropdown>
   </span>
 </template>

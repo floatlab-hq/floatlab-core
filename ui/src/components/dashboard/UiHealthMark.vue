@@ -15,6 +15,7 @@ defineProps<{ state: Health }>()
 <style scoped>
 .health-mark { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; flex: 0 0 auto; color: var(--text-secondary); }
 .health-dot { width: 6px; height: 6px; border: 1px solid currentColor; border-radius: 50%; background: currentColor; }
+.ready { color: var(--status-success); }
 .stopped .health-dot { background: transparent; }
 .standby { color: var(--status-success); }
 .degraded { color: var(--status-warning); }
