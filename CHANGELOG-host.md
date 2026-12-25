@@ -10,6 +10,13 @@
 - Reject stale replication work, preserve interrupted receives when inspection is inconclusive, and verify the source snapshot before reusing a clone.
 - No in-place host upgrade sources are qualified for this release.
 
+## 0.6.0-rc.1
+
+- Test this release candidate on a fresh installation with management 0.6.0-rc.1. No in-place upgrade from 0.5.0 is qualified.
+- New labs use WireGuard links between enrolled hosts. Private stack IPv6 endpoints follow the host mesh.
+- Stop and restart Compose projects while retaining their containers, volumes and addresses.
+- Track ZFS data and snapshot usage separately and check replication work against the source snapshot.
+
 ## 0.5.0
 
 - Track archive-import ownership on workload datasets so interrupted imports can safely resume or clean up.

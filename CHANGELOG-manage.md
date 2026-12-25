@@ -11,6 +11,14 @@
 - Sign in with an authenticator or single-use recovery code. Review the impact of a host rollback before confirming. A changed transaction cancels the open confirmation.
 - Queue manual backup jobs together after validating every selected destination. Replication history reports the original source and the worker's first start time. Recovery rejects inconsistent staged dataset trees.
 
+## 0.6.0-rc.1
+
+- Test this release candidate on a fresh installation with host 0.6.0-rc.1. No in-place upgrade from 0.5.0 is qualified.
+- Search for hosts and apps, inspect resources and recent events in the dashboard, and switch to Table view for bulk actions and moves.
+- Install catalogue apps with private IPv6 access by default. Enable External IP to publish ports on an IPv4 pool.
+- Manage lab membership, WireGuard networking, backups, recovery and Compose placement from the dashboard. Sign in with an authenticator or a recovery code when two-factor authentication is enabled.
+- Stop and restart stacks without removing their resources. `lab delete` retains project data for re-provisioning. `lab delete --purge` removes the stack and its owned data.
+
 ## 0.5.0
 
 - Redesign the dashboard around nodes and their apps, with workload metrics, multi-select actions, and drag-to-move.

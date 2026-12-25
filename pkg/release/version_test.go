@@ -54,6 +54,8 @@ func TestCheckHost(t *testing.T) {
 		// Older daemons lack compose.stop, required for stop and teardown.
 		{hostReply{raw: `{"host_version":"0.5.0"}`}, "incompatible"},
 		{hostReply{raw: `{"host_version":"0.5.99"}`}, "incompatible"},
+		{hostReply{raw: `{"host_version":"0.6.0-beta.1"}`}, "incompatible"},
+		{hostReply{raw: `{"host_version":"0.6.0-rc.1"}`}, "compatible"},
 		{hostReply{raw: `{"host_version":"0.6.0","git_commit":"abc"}`}, "compatible"},
 		{hostReply{raw: `{"host_version":"0.6.1"}`}, "compatible"},
 		{hostReply{raw: `{"host_version":"0.7.0"}`}, "incompatible"},
